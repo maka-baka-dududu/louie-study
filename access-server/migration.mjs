@@ -1,6 +1,6 @@
 // Owner-only migration and chunked uploads. No public sharing permissions are created.
-export const MAX_FILE=250*1024*1024,CHUNK=4*1024*1024;
-export function uploadMetadata(v){return v&&typeof v.id==='string'&&/^[\w-]{1,160}$/.test(v.id)&&typeof v.name==='string'&&v.name.length>0&&v.name.length<=500&&typeof v.mime==='string'&&/^[\w.+-]+\/[\w.+-]+$/.test(v.mime)&&Number.isSafeInteger(v.size)&&v.size>0&&v.size<=MAX_FILE+(v.encrypted===true?16384:0)&&/^[a-f0-9]{64}$/.test(v.sha256||'')}
+export const MAX_FILE=20*1024*1024*1024,CHUNK=4*1024*1024;
+export function uploadMetadata(v){return v&&typeof v.id==='string'&&/^[\w-]{1,160}$/.test(v.id)&&typeof v.name==='string'&&v.name.length>0&&v.name.length<=500&&typeof v.mime==='string'&&/^[\w.+-]+\/[\w.+-]+$/.test(v.mime)&&Number.isSafeInteger(v.size)&&v.size>0&&v.size<=MAX_FILE+(v.encrypted===true?4096+28*Math.ceil(MAX_FILE/(1024*1024)):0)&&/^[a-f0-9]{64}$/.test(v.sha256||'')}
 export function chunkRange(value,size,length){const m=/^bytes (\d+)-(\d+)\/(\d+)$/.exec(value||'');if(!m)return false;const [start,end,total]=m.slice(1).map(Number);return total===size&&Number.isSafeInteger(start)&&Number.isSafeInteger(end)&&start>=0&&end>=start&&end<size&&end-start+1===length&&length<=CHUNK}
 export async function migrationRoute(request,env,identity,path,H){
  if(!path.startsWith('/api/migration/')&&!path.startsWith('/api/uploads'))return null;

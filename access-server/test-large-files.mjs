@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import {create,encryptedUploadSource,decryptFile,decryptFileToWritable} from './vault-core.mjs';
+import {uploadMetadata,MAX_FILE,CHUNK,chunkRange} from './migration.mjs';
+import {storageSummary} from './storage.mjs';
+assert.equal(MAX_FILE,20*1024**3);assert.equal(storageSummary({usage:'1'}, {data:{materials:[]},files:{}}).singleFileLimit,MAX_FILE);
+const meta={id:'big-file',name:'file.bin',mime:'application/octet-stream',size:MAX_FILE,sha256:'a'.repeat(64)};assert(uploadMetadata(meta));assert(!uploadMetadata({...meta,size:MAX_FILE+1}));assert(uploadMetadata({...meta,encrypted:true,size:MAX_FILE+4096+28*Math.ceil(MAX_FILE/1024**2)}));assert(chunkRange(`bytes ${MAX_FILE-CHUNK}-${MAX_FILE-1}/${MAX_FILE}`,MAX_FILE,CHUNK));
+const v=await create('large-file-test'),data=new Uint8Array(5*1024**2+177);for(let i=0;i<data.length;i++)data[i]=i%251;
+const source=await encryptedUploadSource(v.key,v.config.id,'source-test',new Blob([data]));const pieces=[];for(let pos=0;pos<source.size;pos+=CHUNK)pieces.push(await source.slice(pos,Math.min(pos+CHUNK,source.size)).arrayBuffer());const encrypted=new Blob(pieces);assert.deepEqual(new Uint8Array(await(await decryptFile(v.key,v.config.id,'source-test',encrypted)).arrayBuffer()),data);assert.deepEqual(new Uint8Array(await source.slice(999999,2000111).arrayBuffer()),new Uint8Array(await encrypted.slice(999999,2000111).arrayBuffer()));assert.deepEqual(await source.slice(1000,1800).arrayBuffer(),await source.slice(1000,1800).arrayBuffer(),'retries return identical authenticated ciphertext');
+let closed=false,aborted=false,writes=[];await decryptFileToWritable(v.key,v.config.id,'source-test',encrypted,{write:async b=>writes.push(new Uint8Array(b)),close:async()=>{closed=true},abort:async()=>{aborted=true}});assert(closed&&!aborted);assert.deepEqual(new Uint8Array(await new Blob(writes).arrayBuffer()),data);
+await assert.rejects(decryptFileToWritable(v.key,v.config.id,'wrong-id',encrypted,{write:async()=>{},close:async()=>{},abort:async()=>{aborted=true}}));assert(aborted);
+// Verify 20 GiB offsets without allocating a 20 GiB fixture or uploading personal data.
+let maxRead=0;const sparse={size:MAX_FILE,slice(start,end){maxRead=Math.max(maxRead,end-start);assert(end-start<=1024**2);return new Blob([new Uint8Array(end-start)])}};const huge=await encryptedUploadSource(v.key,v.config.id,'huge-test',sparse);assert(huge.size>MAX_FILE);assert.equal((await huge.slice(huge.size-2048,huge.size).arrayBuffer()).byteLength,2048);assert(maxRead<=1024**2);
+console.log('20 GiB boundaries, encrypted overhead, high offsets, bounded reads, repeatable resume bytes, streamed decryption and authentication failure abort passed; no real files uploaded.');
