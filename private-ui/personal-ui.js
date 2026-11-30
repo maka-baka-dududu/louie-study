@@ -19,6 +19,7 @@ const divinationProject = {
 function normalizePersonal(){db.personal??={profile:{name:'Louie',intro:'',about:'',links:[]},tracks:trackTemplates.map(t=>({...t,subjects:[...t.subjects],goal:'',milestones:[]})),activeTrack:'exam'};db.personal.profile.links??=[];db.personal.activeTrack??='exam';
   db.personal.excerpts??=[];
   const tracks=db.personal.tracks;
+  if(window.LouieAccessRole==='edit'&&tracks.length<30&&!tracks.some(t=>t.id==='work'))tracks.push({id:'work',name:'工作',icon:'▣',kind:'life',subjects:['工作学习','重要文件','会议记录','收获复盘'],goal:'工作学习、重要文件、会议记录与收获复盘。',milestones:[]});
   if(tracks.length<30&&!tracks.some(t=>t.id==='cantonese')){const t=trackTemplates.find(t=>t.id==='cantonese');tracks.push({...t,subjects:[...t.subjects],goal:'从粤拼和声调开始，练习日常会话、听力与跟读。',milestones:[]});}
   if(window.LouieAccessRole!=='read'&&tracks.length<30&&!tracks.some(t=>t.id==='savings'))tracks.push({id:'savings',name:'个人账户',icon:'＋',kind:'life',subjects:['攒钱目标','收支记录','预算管理','存钱复盘'],goal:'设定攒钱目标，记录收支和进展。',milestones:[]});
   if(tracks.length<30&&!tracks.some(t=>t.id==='sidebusiness'))tracks.push({id:'sidebusiness',name:'我的副业',icon:'↗',kind:'life',subjects:['挣钱思路','市场调研','技能变现','小成本试验','收支复盘'],goal:'研究可行的挣钱方式，记录成本、投入和实际结果。',milestones:[]});
