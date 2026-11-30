@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import vm from 'node:vm';
+const source=await fs.readFile(new URL('./discipline-ui.js',import.meta.url),'utf8');
+const c={window:{LouieAccessRole:'edit',LouiePrivatePage:true},db:{personal:{}},validData:()=>true,projectNavItems:()=>[],projectNavLabel:()=>'',trackView:()=>'',personalTrackId:'selfdiscipline',navigationProject:'selfdiscipline',today:()=> '2026-11-30',plusDay:()=> '2026-11-01',esc:String,document:{createElement:()=>({}),head:{append(){}}}};
+vm.createContext(c);vm.runInContext(source,c);
+assert(c.trackView().includes('至少记录两个不同日期'));
+const entry=(id,date,count=1)=>({id,date,count,note:''});
+c.db.personal.disciplineEntries=[entry('a','2026-11-01'),entry('b','2026-11-04',3),entry('c','2026-11-04'),entry('d','2026-11-10'),entry('future','2026-12-02')];
+const before=JSON.stringify(c.db),html=c.trackView();assert.equal(JSON.stringify(c.db),before);
+assert(html.includes('2026-11-01 → 2026-11-04：3 天'));assert(html.includes('2026-11-04 → 2026-11-10：6 天'));assert(html.includes('20<em>天'));assert(html.includes('4.5<em>天'));assert(html.includes('6<em>天'));assert.equal((html.match(/<circle /g)||[]).length,2);
+c.db.personal.disciplineEntries=[entry('one','2026-11-01'),entry('two','2026-11-02')];assert(c.trackView().includes('<circle '));assert(!c.trackView().includes('NaN'));
+c.db.personal.disciplineEntries=Array.from({length:40},(_,i)=>entry('day-'+i,new Date(Date.UTC(2026,9,i+1)).toISOString().slice(0,10)));assert.equal((c.trackView().match(/<circle /g)||[]).length,30);
+c.window.LouiePrivatePage=false;assert(!c.trackView().includes('<svg'));c.window.LouiePrivatePage=true;c.window.LouieAccessRole='read';assert(!c.trackView().includes('<svg'));
+console.log('Interval chart: empty/single interval, unique-day grouping, arithmetic, recent limit, no mutation and private-only rendering passed');
