@@ -79,7 +79,7 @@
     }else{const response=await fetch('/api/bootstrap',{cache:'no-store'});if(response.status===401){location.replace('/');return}result=await response.json();if(!response.ok)throw Error(result.error||'私人资料未准备好')}
     window.LouieAccessRole=result.role;window.LouieGateway=true;window.LouieLocal=result;window.LouiePublicSite=result.role==='read';window.LouiePublished={data:result.data,files:{}};
     await loadApp();const finalExtensions=[['passkey-ui.js','LouiePasskeysReady'],['galaxy-ui.js','LouieGalaxyReady'],['exam-research-ui.js','LouieExamResearchReady'],['drive-core.js','LouieDriveCore'],['discipline-ui.js','LouieDisciplineReady'],['private-space-ui.js','LouiePrivateSpaceReady'],['work-ui.js','LouieWorkReady'],['daily-checklist-ui.js','LouieDailyChecklistReady'],['access-ui.js?v=responsive-1','LouieAccessReady'],['naiwa-ui.js','LouieNaiwaReady'],['responsive-ui.js','LouieResponsiveReady']];await Promise.all(finalExtensions.map(([src,flag])=>loadExtension(src,flag)));
-    if(privatePage){window.LouieVault.install();window.openPrivateSpace();const remaining=Math.max(0,result.privateUntil-Date.now());setTimeout(()=>location.replace('/private'),remaining)}
+    if(privatePage){window.LouieVault.install();window.openPrivateSpace();const remaining=Math.max(0,result.privateUntil-Date.now());setTimeout(()=>{window.LouiePrivateLocking=true;location.replace('/private')},remaining)}
     document.body.classList.remove('access-pending','booting');document.getElementById('accessStartup')?.remove();
   }catch(error){document.querySelector('#nav').replaceChildren();showError(error.message);document.body.classList.remove('access-pending','booting');document.getElementById('accessStartup')?.remove()}
 })();
