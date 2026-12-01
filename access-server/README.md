@@ -66,3 +66,5 @@ Google OAuth 项目必须为正式版，授权范围为 `drive.file`；回调为
 原密码、Google 验证与离线恢复方式保留。私密密码恢复或变化后，重新绑定私密解锁；移除通行密钥阻止后续登录，既有会话按原期限到期。绑定依赖当前 workers.dev 域名，更换域名前需重新规划凭据迁移。
 
 部署前在 `access-server` 目录执行 `npm ci --ignore-scripts` 安装锁定的 SimpleWebAuthn 依赖。测试：`node test-passkeys.mjs` 与 `node test-passkey-ui.mjs`。测试使用合成 ES256 密钥及 PRF 数据，真实苹果设备确认仍需用户亲自完成。
+
+微信内置浏览器中不启用通行密钥调用，以免系统限制被误报为“已取消”。请用 Safari 打开同一完整网址；密码入口保留。其他浏览器的 NotAllowedError 仅显示验证未完成、可能取消／超时／缺少密钥，不推断用户主动取消。
