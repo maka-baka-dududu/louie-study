@@ -1,3 +1,4 @@
+import {privatePurge} from './private-purge.mjs';
 import {snapshotCleanupRoute,scheduledSnapshotCleanup} from './snapshot-cleanup.mjs';
 import {disciplineReviewRoute} from './discipline-review.mjs';
 import {staticCode} from './static-code.mjs';
@@ -57,12 +58,16 @@ export class AccessState{
   if(path==='/teacher-lock')return this.ctx.storage.transaction(async tx=>{const v=await tx.get('teacher-lock');if(v&&v.until>Date.now())return json({acquired:false});await tx.put('teacher-lock',{id:body.id,until:Date.now()+240000});return json({acquired:true})});
   if(path==='/teacher-unlock')return this.ctx.storage.transaction(async tx=>{const v=await tx.get('teacher-lock');if(v?.id===body.id)await tx.delete('teacher-lock');return json({ok:true})});
   if(path==='/head')return json(await this.ctx.storage.get('head')||{revision:0,driveId:null});
-  if(path==='/vault-recover-publish')return this.ctx.storage.transaction(async tx=>{const maintenance=await tx.get('snapshot-cleanup-lease');if(maintenance&&maintenance.until>Date.now())return fail('快照整理中，请稍后重试保存',409);const old=await tx.get('head')||{revision:0};if(body.expected!==old.revision)return fail('其他设备已更新，请重新恢复',409);await tx.put('backup:'+old.revision,old);const next={revision:old.revision+1,driveId:body.driveId,vaultEnabled:true};await tx.put('head',next);await tx.put('private-auth',body.auth);return json(next)});
-  if(path==='/publish')return this.ctx.storage.transaction(async tx=>{const maintenance=await tx.get('snapshot-cleanup-lease');if(maintenance&&maintenance.until>Date.now())return fail('快照整理中，请稍后重试保存',409);const old=await tx.get('head')||{revision:0};if(body.expected!==old.revision)return fail('其他设备已更新，未覆盖记录',409);await tx.put('backup:'+old.revision,old);const head={revision:old.revision+1,driveId:body.driveId,...(old.vaultEnabled||body.vaultEnabled?{vaultEnabled:true}:{})};await tx.put('head',head);return json(head)});
+  if(path==='/vault-recover-publish')return this.ctx.storage.transaction(async tx=>{for(const id of body.vaultFileIds||[])if((await tx.get('file:'+id))?.deleted)return fail('该附件已永久删除，请刷新资料',409);const maintenance=await tx.get('snapshot-cleanup-lease');if(maintenance&&maintenance.until>Date.now())return fail('快照整理中，请稍后重试保存',409);const old=await tx.get('head')||{revision:0};if(body.expected!==old.revision)return fail('其他设备已更新，请重新恢复',409);await tx.put('backup:'+old.revision,old);const next={revision:old.revision+1,driveId:body.driveId,vaultEnabled:true};await tx.put('head',next);await tx.put('private-auth',body.auth);return json(next)});
+  if(path==='/publish')return this.ctx.storage.transaction(async tx=>{for(const id of body.vaultFileIds||[])if((await tx.get('file:'+id))?.deleted)return fail('该附件已永久删除，请刷新资料',409);const maintenance=await tx.get('snapshot-cleanup-lease');if(maintenance&&maintenance.until>Date.now())return fail('快照整理中，请稍后重试保存',409);const old=await tx.get('head')||{revision:0};if(body.expected!==old.revision)return fail('其他设备已更新，未覆盖记录',409);await tx.put('backup:'+old.revision,old);const head={revision:old.revision+1,driveId:body.driveId,...(old.vaultEnabled||body.vaultEnabled?{vaultEnabled:true}:{})};await tx.put('head',head);return json(head)});
   if(path==='/upload-put'){await this.ctx.storage.put('upload:'+body.id,body.value);return json({ok:true})}
   if(path==='/upload-get')return json(await this.ctx.storage.get('upload:'+body.id)||null);
   if(path==='/file-put'){await this.ctx.storage.put('file:'+body.id,body.value);return json({ok:true})}
   if(path==='/file-get')return json(await this.ctx.storage.get('file:'+body.id)||null);
+  if(path==='/file-purge-begin')return this.ctx.storage.transaction(async tx=>{const old=await tx.get('snapshot-cleanup-lease');if(old&&old.until>Date.now())return json({acquired:false});await tx.put('snapshot-cleanup-lease',{id:body.id,until:Date.now()+120000});return json({acquired:true,head:await tx.get('head'),until:Date.now()+120000})});
+  if(path==='/file-purge-end')return this.ctx.storage.transaction(async tx=>{if((await tx.get('snapshot-cleanup-lease'))?.id===body.id)await tx.delete('snapshot-cleanup-lease');return json({ok:true})});
+  if(path==='/file-purge-done'||path==='/file-purge-verified')return this.ctx.storage.transaction(async tx=>{const lease=await tx.get('snapshot-cleanup-lease');if(lease?.id!==body.id||lease.until<Date.now())return fail('删除状态已过期，请重试',409);const f=await tx.get('file:'+body.fileId);if(!f?.encrypted)return fail('文件信息不存在',409);await tx.put('file:'+body.fileId,{...f,...(path==='/file-purge-done'?{deleted:true}:{purgeVerified:true})});return json({ok:true})});
+
   return fail('不存在',404);
  }
 }
@@ -98,7 +103,8 @@ async function api(request,env,identity,path){const current=await head(env);if(c
   if(identity.role!=='edit')return fail('仅个人模式可访问智能问答',403);
   return teacherRoute(request,env,identity,path,{json,fail,drive,driveToken,stateCall,readJSON},lockedOwnerDocument(await document(env,current)).data);
  }
- const staged=/^\/api\/vault-staged\/([\w-]{1,160})$/.exec(path);if(staged&&request.method==='GET'){if(!identity.privateRoute)return fail('请先解锁私密空间',423);const info=await(await stateCall(env,'/file-get',{id:staged[1]})).json();if(!info?.encrypted)return fail('加密文件不存在',404);return fileResponse(request,env,staged[1],{files:{[staged[1]]:info},data:{materials:[{fileId:staged[1]}]}})}
+ const staged=/^\/api\/vault-staged\/([\w-]{1,160})$/.exec(path);if(staged&&request.method==='GET'){if(!identity.privateRoute)return fail('请先解锁私密空间',423);const info=await(await stateCall(env,'/file-get',{id:staged[1]})).json();if(!info?.encrypted||info.deleted)return fail('加密文件不存在',404);return fileResponse(request,env,staged[1],{files:{[staged[1]]:info},data:{materials:[{fileId:staged[1]}]}})}
+ const purge=/^\/api\/file-purge\/([\w-]{1,100})$/.exec(path);if(purge)return await privatePurge(request,env,identity,purge[1],{json,fail,readJSON,stateCall,drive,document});
  const fullDoc=await document(env,current);
  if(path==='/api/vault/recovery'&&request.method==='GET'){if(identity.role!=='edit')return fail('需要个人模式',403);if(!fullDoc.vault)return fail('尚未启用文件加密',404);return json({revision:current.revision,config:fullDoc.vault.config,payload:fullDoc.vault.payload})}
  if(path==='/api/vault/recover'&&request.method==='POST'){
@@ -133,7 +139,7 @@ async function storeSnapshot(doc,current,env,auth,prior=null){
  const value={...doc,id:crypto.randomUUID(),parents:[doc.id],generation:(doc.generation||0)+1,createdAt:new Date().toISOString()},raw=JSON.stringify(value),hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',text.encode(raw)))].map(x=>x.toString(16).padStart(2,'0')).join(''),boundary='louie'+crypto.randomUUID();
  const metadata={name:'snapshot-'+value.id+'.json',parents:[env.DRIVE_ROOT_ID],appProperties:{louieType:'commit',localId:value.id,sha256:hash}};
  const result=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',redirect:'manual',headers:{Authorization:'Bearer '+await driveToken(env),'Content-Type':'multipart/related; boundary='+boundary},body:'--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+JSON.stringify(metadata)+'\r\n--'+boundary+'\r\nContent-Type: application/json\r\n\r\n'+raw+'\r\n--'+boundary+'--'});
- if(!result.ok)return fail('私人记录未保存，请重试',502);const uploaded=await result.json();return stateCall(env,auth?'/vault-recover-publish':'/publish',{expected:current.revision,driveId:uploaded.id,...(value.vault?{vaultEnabled:true}:{}),...(auth?{auth}:{})});
+ if(!result.ok)return fail('私人记录未保存，请重试',502);const uploaded=await result.json();return stateCall(env,auth?'/vault-recover-publish':'/publish',{expected:current.revision,driveId:uploaded.id,...(value.vault?{vaultEnabled:true,vaultFileIds:value.vault.fileIds}:{}),...(auth?{auth}:{})});
 }
 async function systemCheck(env){
  const previous=await(await stateCall(env,'/system-check-get')).json();const value={checkedAt:new Date().toISOString(),driveConnected:false,teacherKeyConfigured:false,lastSuccess:previous?.lastSuccess||null};

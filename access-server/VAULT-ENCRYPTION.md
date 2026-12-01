@@ -41,3 +41,11 @@ AES-GCM 每次使用随机96位IV和用途/文件ID/分块序号作为AAD；验�
 
 代码验证：`node test-vault-core.mjs`、`node test-private-password.mjs`、`node test-migration.mjs`、原权限及私密空间回归测试。
 参考：[Web Crypto encrypt](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/encrypt)、[deriveKey](https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/deriveKey)。
+
+### Private recycle bin permanent deletion
+
+Unlocked private pages offer per-item permanent deletion with an explicit confirmation. For attachments, the client first saves encrypted pending-deletion metadata and detaches the material, then requests `/api/private/file-purge/:id`. The service checks the registered encrypted file, Drive ownership, application folder, exact name and checksum. A publication lease prevents concurrent snapshots from reattaching the file during deletion. Purged IDs are rejected at publication. Interrupted operations remain in the encrypted recycle bin as retryable pending deletions; no cleanup runs automatically.
+
+Diary and goal deletion removes the current encrypted record. Historical snapshots, independent copies, earlier plaintext backups, and downloads may still contain earlier data; this feature does not erase those copies. No bulk purge or Drive trash emptying is performed.
+
+Validation: `node access-server/test-private-purge.mjs`; `node access-server/test-private-purge-ui.mjs` verifies client deletion and retry. Only synthetic records and mocked Drive deletion are used in these tests.
