@@ -5,6 +5,6 @@ const canvas=()=>({width:0,height:0,getContext:()=>({drawImage(){},getImageData(
 {const {info,seeks}=await cover(10,.5);assert.equal(info.posterTime,1.5);assert.deepEqual(seeks,[1.5]);assert.equal(info.duration,10)}
 {const {info,seeks}=await cover(10,2);assert.equal(info.posterTime,3);assert.deepEqual(seeks,[1.5,3])}
 {const {info}=await cover(1,0);assert.equal(info.posterTime,.5)}
-{const {info,seeks}=await cover(100,100);assert.equal(seeks.length,3);assert.equal(info.posterTime,8)}
+{const {info,seeks}=await cover(100,100);assert.equal(seeks.length,3);assert.equal(info.src,null)}
 {const {info,seeks}=await cover(10,0,false);assert.equal(info.src,null);assert.equal(info.duration,10);assert.equal(seeks.length,0)}
 console.log('PASS: 1.5-second cover, black-frame fallback, short-video midpoint, bounded attempts, metadata-only path and cleanup.');
