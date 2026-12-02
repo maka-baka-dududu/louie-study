@@ -27,7 +27,7 @@ try{
  assert.equal((await call('/api/migration/inventory')).status,423);assert.equal((await call('/api/publish',{method:'POST',body:{}})).status,423);
  r=await call('/auth/private/lock',{method:'POST',extra:grant});assert.equal(r.status,200);assert.equal((await call('/api/private/bootstrap',{extra:grant})).status,423,'locking revokes the server grant, not just the cookie');
  r=await call('/auth/private',{method:'POST',body:{password:'wrong-private-password'}});assert.equal(r.status,401);r=await call('/auth/private',{method:'POST',body:{password:'test-pass0'}});assert.equal(r.status,200);
- const newGrant=r.headers.get('Set-Cookie').split(';')[0];r=await call('/',{extra:newGrant});assert.equal(r.status,200);assert.equal((await call('/api/private/bootstrap',{extra:newGrant})).status,423,'returning to normal page locks private access');
+ const newGrant=r.headers.get('Set-Cookie').split(';')[0];r=await call('/',{extra:newGrant});assert.equal(r.status,200);assert.equal((await call('/api/private/bootstrap',{extra:newGrant})).status,200,'opening normal homepage in another tab must not revoke a private upload session');
  // Full encrypted migration and recovery use synthetic records only.
  const C=await import('./vault-core.mjs'),V=await C.create('vault-test0');
  r=await call('/auth/private',{method:'POST',body:{password:'test-pass0'}});const vg=r.headers.get('Set-Cookie').split(';')[0];
