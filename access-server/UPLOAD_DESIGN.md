@@ -36,3 +36,19 @@ Synthetic data only; no user files were opened or modified.
 - Cloudflare Worker request, memory and CPU limits: https://developers.cloudflare.com/workers/platform/limits/
 - Browser file writer compatibility and failures: https://developer.mozilla.org/en-US/docs/Web/API/FileSystemFileHandle/createWritable
 - Background Fetch limitations: https://developer.mozilla.org/en-US/docs/Web/API/Background_Fetch_API
+
+## Registration failure handling and recovery
+
+An HTTP 503 with a non-JSON error page is an uncertain reply, not proof a chunk was rejected. The client now bounds retries and probes the acknowledged offset before resending. Transient registration failures also reload the authoritative snapshot before append-only retry; no video bytes are resent. Underlying save errors remain visible instead of being replaced by a generic message.
+
+Ciphertext-envelope validation previously decoded the entire encrypted payload solely to check base64url syntax and decoded length. It now uses equivalent bounded syntax/length checks without allocating decoded ciphertext. A generated 4,000,000-character payload took about 112 ms in the old local test versus about 4 ms after the change. These are synthetic local validation timings, not proof of the cause of a particular production 503. Snapshot no-op comparison also avoids serializing large ciphertext strings merely to compare them.
+
+For a closed page with a completed but unregistered upload, the unlocked private UI provides “找回未登记文件”. It lists verified encrypted file registry entries absent from the current vault, excludes deleted/registered files, and paginates. Selection rechecks Drive checksum, size, ownership, parent and private permissions; the browser authenticates the encrypted header/first chunk with the current vault key. Only then can the owner choose a name/category and append metadata pointing at the existing bytes. The action never uploads or deletes file content. Names/posters that existed only in the lost page queue cannot be reconstructed; the UI states that names need to be filled in. Incomplete uploads are not offered as complete recoverable files.
+
+### Confirmed production failure: CPU limit
+
+A sanitized live trace captured upload PUTs returning HTTP 503 with `outcome: exceededCpu`, including CPU times of 39 ms and 16 ms. Other upload/registration requests completed, so a healthy health check did not rule out this intermittent execution-limit failure. This is distinct from an expired password or corrupted video.
+
+The existing `AccessState` SQLite Durable Object now executes authenticated API payload processing. The edge validates the session, role and private grant before forwarding the body as a stream without buffering or JSON parsing. It overwrites internal identity headers rather than trusting client headers. The object rechecks session expiry/version and the current private grant ID/version/expiry before handling private requests. Local state calls dispatch directly to the object's existing storage handlers, avoiding a self-fetch loop. Existing compare-and-swap snapshot publication remains unchanged. The internal execution URL is not publicly routed.
+
+This reuses the already configured Durable Object and requires no paid-plan activation, new billing account, new database, or stored decryption key. Cloudflare documents a default 30-second Durable Object CPU allowance, rather than the Workers Free HTTP request 10 ms limit that the binary processing previously hit: https://developers.cloudflare.com/durable-objects/platform/limits/ and https://developers.cloudflare.com/workers/platform/limits/ . Actual upload time still depends on network throughput and Google Drive; this change targets the captured CPU-limit failure.
