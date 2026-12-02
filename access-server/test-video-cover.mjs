@@ -1,0 +1,10 @@
+import fs from 'node:fs/promises';import vm from 'node:vm';import assert from 'node:assert/strict';
+const source=await fs.readFile(new URL('../private-ui/vault-ui.js',import.meta.url),'utf8'),code=source.slice(source.indexOf('async function captureFirstFrame('),source.indexOf('window.privateCaptureVideoInfo='));
+async function cover(duration,blackUntil,poster=true){const seeks=[],listeners=new Map();let time=0,removed=false;const video={muted:false,readyState:0,duration,videoWidth:1280,videoHeight:720,seeking:false,style:{},addEventListener:(e,fn)=>listeners.set(e,fn),removeEventListener:e=>listeners.delete(e),load(){this.readyState=1;queueMicrotask(()=>listeners.get('loadedmetadata')?.())},pause(){},removeAttribute(){},remove(){removed=true},get currentTime(){return time},set currentTime(v){time=v;seeks.push(v);this.seeking=true;queueMicrotask(()=>{this.seeking=false;this.readyState=2;listeners.get('seeked')?.()})}};
+const canvas=()=>({width:0,height:0,getContext:()=>({drawImage(){},getImageData(){const a=new Uint8ClampedArray(32*18*4);a.fill(time>=blackUntil?100:0);return {data:a}}}),toDataURL:()=> 'data:image/jpeg;base64,/9j/'}),document={body:{append(){}},createElement:type=>type==='video'?video:canvas()};const c={document,Number,Math,Set,Promise,Error,setTimeout,clearTimeout};vm.createContext(c);vm.runInContext(code+';this.capture=captureFirstFrame',c);const info=await c.capture('blob:synthetic',poster);assert(removed);return {info,seeks}}
+{const {info,seeks}=await cover(10,.5);assert.equal(info.posterTime,1.5);assert.deepEqual(seeks,[1.5]);assert.equal(info.duration,10)}
+{const {info,seeks}=await cover(10,2);assert.equal(info.posterTime,3);assert.deepEqual(seeks,[1.5,3])}
+{const {info}=await cover(1,0);assert.equal(info.posterTime,.5)}
+{const {info,seeks}=await cover(100,100);assert.equal(seeks.length,3);assert.equal(info.posterTime,8)}
+{const {info,seeks}=await cover(10,0,false);assert.equal(info.src,null);assert.equal(info.duration,10);assert.equal(seeks.length,0)}
+console.log('PASS: 1.5-second cover, black-frame fallback, short-video midpoint, bounded attempts, metadata-only path and cleanup.');

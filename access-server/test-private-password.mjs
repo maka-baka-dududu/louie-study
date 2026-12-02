@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';import worker,{AccessState} from './worker.mjs';import {issueSession} from './auth.mjs';import {lockedOwnerDocument,mergeLockedOwnerWrite} from './visitor-data.mjs';
+import {issuePrivateGrant} from './private-auth.mjs';import assert from 'node:assert/strict';import worker,{AccessState} from './worker.mjs';import {issueSession} from './auth.mjs';import {lockedOwnerDocument,mergeLockedOwnerWrite} from './visitor-data.mjs';
 const values=new Map(),storage={get:async k=>values.get(k),put:async(k,v)=>values.set(k,v),delete:async k=>values.delete(k),transaction:async f=>f(storage)};
 const env={SESSION_SECRET:'private-gate-unit-test-secret-'.repeat(2),AUTH_VERSION:'1',READ_VERIFIER:'configured',EDIT_VERIFIER:'configured',DRIVE_ROOT_ID:'root',DRIVE_REFRESH_TOKEN:'test-refresh',GOOGLE_CLIENT_ID:'test-client',GOOGLE_CLIENT_SECRET:'test-client-secret'};
 const object=new AccessState({storage},env);env.ACCESS_STATE={idFromName:()=>0,get:()=>({fetch:(url,opt)=>object.fetch(new Request(url,opt))})};
@@ -60,3 +60,5 @@ try{
  console.log('Encrypted vault: opaque snapshot migration, no normal-mode config leak, plaintext downgrade denied, encrypted state preserved on normal writes, recovery proof and atomic password reset passed');
  console.log('Private password: hashed setup, independent page/API guard, session binding, server revocation, public-owner filtering, file protection, non-destructive ordinary saves and private mutation denial passed');
 }finally{globalThis.fetch=oldFetch}
+
+{const start=Date.now(),H={stateCall:async()=>Response.json({ok:true})},identity={nonce:'half-hour-test',exp:Math.floor(start/1000)+3600};const full=await issuePrivateGrant(env,identity,{version:'test'},H);assert(full.exp-start>=30*60*1000-500&&full.exp-start<=30*60*1000+500);const short={...identity,exp:Math.floor(start/1000)+60},capped=await issuePrivateGrant(env,short,{version:'test'},H);assert.equal(capped.exp,short.exp*1000);console.log('PASS: private grant lasts 30 minutes and never outlives the personal session.');}
