@@ -256,5 +256,80 @@ html.private-document .private-shell>main{max-width:min(1400px,100%)!important}
 .private-recovery-row{flex-wrap:wrap;gap:12px;align-items:center}.private-recovery-row>.actions{display:flex;gap:7px;flex-wrap:wrap}.private-recovery-row button{min-height:42px;font-size:13px}@media(max-width:600px){.private-recovery-row>.actions{width:100%}.private-recovery-row button{flex:1;padding:10px 8px}}
 
 #privateUploadTray progress,.private-upload-item progress{accent-color:#42c887;background:#30394b;border-radius:6px;overflow:hidden}#privateUploadTray progress::-webkit-progress-bar,.private-upload-item progress::-webkit-progress-bar{background:#30394b;border-radius:6px}#privateUploadTray progress::-webkit-progress-value,.private-upload-item progress::-webkit-progress-value{background:#42c887;border-radius:6px}#privateUploadTray progress::-moz-progress-bar,.private-upload-item progress::-moz-progress-bar{background:#42c887;border-radius:6px}.private-upload-item progress{display:block;width:100%;height:5px;margin-top:8px;border:0}.private-upload-current{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* Upload dialog: keep the picker centered independently of the close button. */
+.private-shell #modal:has(#privateFileForm) {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(480px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: clamp(18px, 5vw, 28px);
+  border-radius: 22px;
+}
+.private-shell #modal:has(#privateFileForm) > button {
+  position: absolute;
+  inset: 12px 12px auto auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+.private-upload-heading {
+  margin: 0 44px 22px;
+  text-align: center;
+  font-size: clamp(20px, 5vw, 24px);
+  line-height: 1.4;
+}
+#privateFileForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  margin: 0;
+}
+#privateFileForm .private-file-picker {
+  display: grid;
+  place-items: center;
+  gap: 8px;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 24px 12px;
+  border: 1px solid #434d68;
+  background: #1d2433;
+  border-radius: 16px;
+}
+#privateFileForm .private-picker-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: #303b56;
+  color: #d9e3ff;
+  font-size: 24px;
+  line-height: 1;
+}
+#privateFileForm .private-file-picker:has(input:disabled) { cursor: default; opacity: .65; }
+#privateFileForm .private-category-field,
+#privateUploadStatus,
+#privateFileForm .private-upload-hint { margin: 0; }
+#privateUploadQueue:empty, #privateUploadStatus:empty { display: none; }
+#privateUploadQueue:not(:empty) {
+  display: grid;
+  gap: 8px;
+  max-height: min(230px, 30dvh);
+  overflow-y: auto;
+}
+#privateFileForm .private-upload-item {
+  min-width: 0;
+  padding: 10px 12px;
+  background: #1a1d27;
+  border-radius: 12px;
+}
+#privateFileForm .private-upload-controls { display: grid; }
+#privateFileForm .private-upload-controls button { min-height: 46px; }
+#privateFileForm .private-upload-controls button:disabled { opacity: .48; }
+#privateUploadStatus { font-size: 13px; }
+#privateFileForm .private-upload-hint { text-align: center; }
 </style><body class="booting access-pending"><script>if(["/private","/private-recovery"].includes(location.pathname))document.body.classList.add("private-shell");</script><script>if(document.body.classList.contains("private-shell"))document.documentElement.classList.add("private-document");</script><div class="private-stars" aria-hidden="true"><i></i><i></i><i></i></div><div id="accessStartup" role="status" aria-live="polite"><div class="startup-mark" aria-hidden="true">L.</div><p>正在加载你的小站…</p></div><aside><div class="brand-row"><h2><button class="brand-home" type="button" data-page="home" aria-label="Louie 的小站，返回首页" title="返回首页"><span class="brand-full">Louie 的小站<span class="brand-dot">.</span></span><span class="brand-mark" aria-hidden="true">L<span class="brand-dot">.</span></span></button></h2><button id="sidebarToggle" disabled type="button" aria-label="折叠导航" aria-expanded="true" onclick="toggleSidebar()">‹</button></div><nav id="nav"></nav></aside><main><header><span id="crumb"></span></header><div id="view"></div></main><dialog id="modal"></dialog><div id="toast" role="status"></div>
 <script src="bootstrap.js?v=auth-startup-2"></script></body></html>
