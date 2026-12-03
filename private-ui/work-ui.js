@@ -15,6 +15,10 @@ function noteOK(n,data=db){return n&&typeof n.id==='string'&&/^[\w-]{1,100}$/.te
 const customerStages=['新询盘','跟进中','样品验证','商务洽谈','已合作','暂缓'];
 const contactKinds=['客户来信','我方回复','电话／会议','跟进备注'];
 const customerRows=()=>state().customers||[];
+const inquiryInboxRows=()=>state().inquiryInbox||[];
+const inquiryInboxItemOK=item=>item&&typeof item==='object'&&typeof item.id==='string'&&/^[\w-]{1,100}$/.test(item.id)&&typeof item.messageId==='string'&&item.messageId.length>0&&item.messageId.length<=240&&(item.fingerprint===undefined||inquiryFingerprintOK(item.fingerprint))&&typeof item.subject==='string'&&item.subject.length<=200&&typeof item.sender==='string'&&item.sender.length<=200&&typeof item.mail==='string'&&item.mail.length>0&&item.mail.length<=12000&&(item.date===''||dateOK(item.date))&&(item.folder===undefined||typeof item.folder==='string'&&item.folder.length<=120);
+const inquiryInboxOK=rows=>Array.isArray(rows)&&rows.length<=100&&new Set(rows.map(r=>r?.id)).size===rows.length&&rows.every(inquiryInboxItemOK);
+const inquiryHandledOK=ids=>Array.isArray(ids)&&ids.length<=2000&&ids.every(x=>typeof x==='string'&&x.length>0&&x.length<=240);
 const workIdOK=value=>typeof value==='string'&&/^[\w-]{1,100}$/.test(value);
 const workTextOK=(value,limit)=>typeof value==='string'&&value.length<=limit;
 function sourceLinkOK(value){
@@ -68,9 +72,14 @@ function customerView(){
    </details>`).join('')||'<p class="muted">暂无沟通记录。</p>'}
   </section>`;
  }
+ const pending=inquiryInboxRows();
+ const inboxHtml=pending.length?`<section class="card work-inquiry-inbox" aria-label="待归档询盘">
+  <div class="work-customer-head"><div><h2>待归档询盘（${pending.length}）</h2><span>来自苹果邮箱 ${esc(pending[0].folder||'Cudy / 客户 / 开发信')} · 点击“AI 整理”后才发给 DeepSeek</span></div></div>
+  <div class="work-inbox-list">${pending.map(item=>`<div class="row work-inbox-row"><div><b>${esc(item.subject||'无主题邮件')}</b><small>${esc([item.sender,item.date].filter(Boolean).join(' · '))}</small></div><div class="actions"><button type="button" class="primary" onclick="workInquiryFromInbox('${esc(item.id)}')">AI 整理</button><button type="button" onclick="workDismissInboxInquiry('${esc(item.id)}')">忽略</button></div></div>`).join('')}</div>
+ </section>`:'';
  const rows=customerRows().filter(customerMatches).map(row=>({row,recent:recentContact(row.history)}))
   .sort((a,b)=>b.recent.localeCompare(a.recent)||a.row.name.localeCompare(b.row.name));
- return `<div class="work-customer-list">${rows.map(({row,recent})=>`<button type="button" class="card work-customer-row" onclick="workOpenCustomer('${row.id}')">
+ return `${inboxHtml}<div class="work-customer-list">${rows.map(({row,recent})=>`<button type="button" class="card work-customer-row" onclick="workOpenCustomer('${row.id}')">
   <span><b>${esc(row.name)}</b><small>${esc([row.country,row.contact||row.email].filter(Boolean).join(' · '))}</small></span>
   <span><span class="tag">${esc(row.stage)}</span><small>${recent?'最近沟通：'+recent:''}</small><small>${row.followUp?'下次跟进：'+row.followUp:''}</small></span>
  </button>`).join('')||`<section class="card empty">${query?'没有找到匹配的客户。':'添加第一个 Cudy 客户，集中查看背景与跟进。'}</section>`}</div>`;
@@ -185,7 +194,39 @@ window.workInquiryForm=function(){
  };
 };
 
-function showInquiryDraft({draft,fingerprint},target){
+window.workInquiryFromInbox=async function(inboxId){
+ if(!owner())return;
+ const item=inquiryInboxRows().find(x=>x.id===inboxId);
+ if(!item)return;
+ const target=customerRows().some(row=>row.id===customerId)?customerId:'';
+ show(`<h2>AI 整理询盘</h2><p><b>${esc(item.subject)}</b></p><p class="muted">${esc([item.sender,item.date].filter(Boolean).join(' · '))}</p><p id="workInboxAssistStatus" role="status">正在交给 DeepSeek 提取客户和询盘要点…</p>`);
+ const status=document.querySelector('#workInboxAssistStatus');
+ try{
+  const response=await fetch('/api/work/inquiry-assist',{
+   method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mail:item.mail,allowDeepSeek:true})
+  });
+  const result=await response.json();
+  if(!response.ok)throw Error(result.error||'整理暂未完成');
+  if(!inquiryFingerprintOK(result.fingerprint)||!result.draft)throw Error('整理结果不完整，请重试');
+  if(status?.isConnected&&owner())showInquiryDraft(result,target,item);
+ }catch(error){if(status?.isConnected)status.textContent=error.message||'整理暂未完成，请重试。'}
+};
+window.workDismissInboxInquiry=async function(inboxId){
+ if(!owner())return;
+ const item=inquiryInboxRows().find(x=>x.id===inboxId);
+ if(!item||!confirm('忽略这封待归档询盘？不会删除苹果邮箱中的原邮件，之后也不会重复导入。'))return;
+ try{
+  const saved=await commit(work=>{
+   work.inquiryInbox=(work.inquiryInbox||[]).filter(x=>x.id!==inboxId);
+   const handled=new Set(work.inquiryHandledIds||[]);
+   if(item.messageId)handled.add(item.messageId);
+   work.inquiryHandledIds=[...handled].slice(-2000);
+  });
+  if(saved)render();else toast('尚未保存，请重试。');
+ }catch{toast('尚未保存，请重试。')}
+};
+
+function showInquiryDraft({draft,fingerprint},target,inboxItem=null){
  const duplicate=customerRows().find(row=>row.history.some(entry=>entry.inquiryFingerprint===fingerprint));
  const matches=draft.email?customerRows().filter(row=>row.email.toLowerCase()===draft.email.toLowerCase()):[];
  const preferred=duplicate?.id||target||(matches.length===1?matches[0].id:'');
@@ -228,6 +269,12 @@ function showInquiryDraft({draft,fingerprint},target){
       nextStep:draft.nextStep,followUp:'',history:[entry]});
     }
     if(!customersOK(rows))throw Error('整理结果超出档案限制，未保存');
+    if(inboxItem){
+     work.inquiryInbox=(work.inquiryInbox||[]).filter(x=>x.id!==inboxItem.id);
+     const handled=new Set(work.inquiryHandledIds||[]);
+     if(inboxItem.messageId)handled.add(inboxItem.messageId);
+     work.inquiryHandledIds=[...handled].slice(-2000);
+    }
    });
    if(!saved){status.textContent='尚未保存，请重试。';return}
    customerId=rowId;
@@ -238,7 +285,7 @@ function showInquiryDraft({draft,fingerprint},target){
  };
 }
 
-const valid=validData;validData=function(data){if(!valid(data))return false;const w=data.personal?.workSpace;if(w?.customers!==undefined&&!customersOK(w.customers))return false;if(w?.notebooks!==undefined&&(!Array.isArray(w.notebooks)||w.notebooks.length>200||!w.notebooks.every(b=>b&&typeof b.id==='string'&&/^[\w-]{1,100}$/.test(b.id)&&b.id!=='_unfiled'&&typeof b.title==='string'&&b.title.trim().length>0&&b.title.length<=80)||new Set(w.notebooks.map(b=>b.id)).size!==w.notebooks.length))return false;if(w?.companies!==undefined&&(!Array.isArray(w.companies)||w.companies.length>50||!w.companies.every(c=>c&&typeof c.id==='string'&&/^[\w-]{1,100}$/.test(c.id)&&!['all','_unassigned'].includes(c.id)&&(typeof c.name==='string'&&c.name.trim().length>0&&c.name.length<=100||c.name===undefined&&companyDefaults.some(([id])=>id===c.id))&&monthOK(c.startMonth)&&(c.endMonth===''||monthOK(c.endMonth)&&c.endMonth>=c.startMonth)&&typeof c.role==='string'&&c.role.length<=20&&(c.position===undefined||typeof c.position==='string'&&c.position.length<=80))||new Set(w.companies.map(c=>c.id)).size!==w.companies.length))return false;if((data.materials||[]).some(m=>m.trackId===project&&!companyOK(m.companyId,data)))return false;return w===undefined||w&&Array.isArray(w.notes)&&w.notes.length<=5000&&w.notes.every(n=>noteOK(n,data))&&new Set(w.notes.map(n=>n.id)).size===w.notes.length};
+const valid=validData;validData=function(data){if(!valid(data))return false;const w=data.personal?.workSpace;if(w?.customers!==undefined&&!customersOK(w.customers))return false;if(w?.inquiryInbox!==undefined&&!inquiryInboxOK(w.inquiryInbox))return false;if(w?.inquiryHandledIds!==undefined&&!inquiryHandledOK(w.inquiryHandledIds))return false;if(w?.notebooks!==undefined&&(!Array.isArray(w.notebooks)||w.notebooks.length>200||!w.notebooks.every(b=>b&&typeof b.id==='string'&&/^[\w-]{1,100}$/.test(b.id)&&b.id!=='_unfiled'&&typeof b.title==='string'&&b.title.trim().length>0&&b.title.length<=80)||new Set(w.notebooks.map(b=>b.id)).size!==w.notebooks.length))return false;if(w?.companies!==undefined&&(!Array.isArray(w.companies)||w.companies.length>50||!w.companies.every(c=>c&&typeof c.id==='string'&&/^[\w-]{1,100}$/.test(c.id)&&!['all','_unassigned'].includes(c.id)&&(typeof c.name==='string'&&c.name.trim().length>0&&c.name.length<=100||c.name===undefined&&companyDefaults.some(([id])=>id===c.id))&&monthOK(c.startMonth)&&(c.endMonth===''||monthOK(c.endMonth)&&c.endMonth>=c.startMonth)&&typeof c.role==='string'&&c.role.length<=20&&(c.position===undefined||typeof c.position==='string'&&c.position.length<=80))||new Set(w.companies.map(c=>c.id)).size!==w.companies.length))return false;if((data.materials||[]).some(m=>m.trackId===project&&!companyOK(m.companyId,data)))return false;return w===undefined||w&&Array.isArray(w.notes)&&w.notes.length<=5000&&w.notes.every(n=>noteOK(n,data))&&new Set(w.notes.map(n=>n.id)).size===w.notes.length};
 
 const previous=trackView;trackView=function(){return personalTrackId===project?view():previous()};const nav=projectNavItems;projectNavItems=function(){return navigationProject===project?workSections.map(s=>s[0]):nav()};
 const files=()=>db.materials.filter(m=>m.trackId===project&&matchesCompany(m)),notes=()=>state().notes.filter(n=>!n.archived&&matchesCompany(n)),sorted=rows=>rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.updatedAt.localeCompare(a.updatedAt));
@@ -333,6 +380,11 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-customer-list {display:grid;gap:8px}
 .work-customer-row {grid-template-columns:minmax(0,1fr) auto;margin:0;overflow-wrap:anywhere}
 .work-customer-row > span:last-child {text-align:right}
+.work-inquiry-inbox {margin-bottom:18px}
+.work-inbox-row {align-items:center;flex-wrap:wrap;gap:10px}
+.work-inbox-row > div:first-child {flex:1 1 220px;min-width:0}
+.work-inbox-row b {display:block;overflow-wrap:anywhere}
+.work-inbox-row small {display:block;color:var(--muted);font-size:12px;margin-top:4px;overflow-wrap:anywhere}
 .work-customer-row small {display:block;color:var(--muted);margin-top:5px}
 .work-customer-row small:empty {display:none}
 .work-customer-head {display:flex;justify-content:space-between;align-items:baseline;flex-wrap:wrap;gap:10px}

@@ -45,3 +45,20 @@ try{
  assert.equal(unlocked,1);
 }finally{globalThis.fetch=originalFetch}
 console.log('PASS: owner and consent gates, minimal provider payload, structured draft validation and lease release.');
+
+{
+ const stored={format:'louie-private-sync',version:1,id:'s1',data:{version:1,mastery:{},settings:{},personal:{workSpace:{notes:[],customers:[]}}},files:{}};
+ let savedDoc=null;
+ const {inquiryInboxRoute,verifySyncBearer}=await import('./inquiry-assist.mjs');
+ const H={json:(v,s=200)=>Response.json(v,{status:s}),fail:(e,s=400)=>Response.json({error:e},{status:s}),readJSON:async r=>r.json(),head:async()=>({revision:1,driveId:'d1'}),document:async()=>stored,storeSnapshot:async doc=>{savedDoc=doc;return Response.json({revision:2})}};
+ const env={INQUIRY_SYNC_TOKEN:'synthetic-sync-token-32-characters-long'};
+ assert.equal(await verifySyncBearer(new Request('https://x/api/work/inquiry-inbox',{headers:{Authorization:'Bearer '+env.INQUIRY_SYNC_TOKEN}}),env),true);
+ assert.equal(await verifySyncBearer(new Request('https://x/api/work/inquiry-inbox',{headers:{Authorization:'Bearer wrong'}}),env),false);
+ const denied=await inquiryInboxRoute(new Request('https://x/api/work/inquiry-inbox',{method:'POST',body:JSON.stringify({items:[]})}),env,{role:'read'},H);
+ assert.equal(denied.status,403);
+ const ok=await inquiryInboxRoute(new Request('https://x/api/work/inquiry-inbox',{method:'POST',body:JSON.stringify({items:[{messageId:'<m1@test>',folder:'Cudy / 客户 / 开发信',date:'2026-12-03',sender:'buyer@example.com',subject:'RFQ Wi-Fi 6',mail:'From: buyer@example.com\nSubject: RFQ Wi-Fi 6\n\nInterested in router.'},{messageId:'<m1@test>',folder:'Cudy / 客户 / 开发信',date:'2026-12-03',sender:'buyer@example.com',subject:'RFQ Wi-Fi 6',mail:'From: buyer@example.com\nSubject: RFQ Wi-Fi 6\n\nInterested in router.'}]})}),env,{role:'edit'},H);
+ assert.equal(ok.status,200);
+ const body=await ok.json();
+ assert.equal(body.added,1);assert.equal(body.skipped,1);assert.equal(savedDoc.data.personal.workSpace.inquiryInbox.length,1);
+ console.log('PASS: inquiry-inbox enforces owner/bearer auth, deduplicates by messageId/fingerprint and stores pending inquiries without calling AI.');
+}

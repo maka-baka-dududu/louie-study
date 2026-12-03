@@ -4,6 +4,68 @@ const limits={name:120,country:80,contact:100,email:200,background:1600,subject:
 const kinds=['客户来信','我方回复'];
 const encoder=new TextEncoder();
 
+async function sha256Hex(value){
+ return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(value))),
+  byte=>byte.toString(16).padStart(2,'0')).join('');
+}
+
+export async function verifySyncBearer(request,env){
+ const secret=typeof env?.INQUIRY_SYNC_TOKEN==='string'?env.INQUIRY_SYNC_TOKEN.trim():'';
+ if(secret.length<24)return false;
+ const auth=request.headers.get('Authorization')||'';
+ if(!auth.startsWith('Bearer '))return false;
+ const provided=auth.slice(7).trim();
+ if(!provided)return false;
+ const a=new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(provided)));
+ const b=new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(secret)));
+ let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];
+ return diff===0;
+}
+
+export async function inquiryInboxRoute(request,env,identity,H){
+ if(identity.role!=='edit')return H.fail('仅个人模式可用',403);
+ if(request.method!=='POST')return H.fail('不支持的请求',405);
+ let body;
+ try{body=await H.readJSON(request,800000)}catch{return H.fail('同步内容格式无效或过大',400)}
+ const rawItems=Array.isArray(body?.items)?body.items:null;
+ if(!rawItems||rawItems.length>50)return H.fail('每次最多同步 50 封待归档询盘',400);
+ const current=await H.head(env);
+ const fullDoc=await H.document(env,current);
+ const nextDoc=structuredClone(fullDoc);
+ nextDoc.data.personal??={};
+ const work=nextDoc.data.personal.workSpace??={notes:[]};
+ if(!Array.isArray(work.notes))work.notes=[];
+ const inbox=Array.isArray(work.inquiryInbox)?work.inquiryInbox:[];
+ const handled=new Set(Array.isArray(work.inquiryHandledIds)?work.inquiryHandledIds:[]);
+ const existingIds=new Set(inbox.map(x=>x.messageId).filter(Boolean));
+ const existingFps=new Set([
+  ...inbox.map(x=>x.fingerprint).filter(Boolean),
+  ...(Array.isArray(work.customers)?work.customers:[]).flatMap(c=>(c.history||[]).map(h=>h.inquiryFingerprint).filter(Boolean))
+ ]);
+ let added=0,skipped=0;
+ const now=new Date().toISOString();
+ for(const raw of rawItems){
+  const mail=typeof raw?.mail==='string'?raw.mail.replace(/\r\n/g,'\n').trim().slice(0,12000):'';
+  const messageId=typeof raw?.messageId==='string'?raw.messageId.trim().slice(0,240):'';
+  if(!mail||!messageId){skipped++;continue}
+  const fingerprint=await sha256Hex(mail);
+  if(handled.has(messageId)||existingIds.has(messageId)||existingFps.has(fingerprint)){skipped++;continue}
+  if(inbox.length>=100){skipped++;continue}
+  const date=typeof raw?.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(raw.date)?raw.date:now.slice(0,10);
+  const sender=typeof raw?.sender==='string'?raw.sender.trim().slice(0,200):'';
+  const subject=typeof raw?.subject==='string'?raw.subject.trim().slice(0,200):'无主题邮件';
+  const folder=typeof raw?.folder==='string'?raw.folder.trim().slice(0,120):'Cudy / 客户 / 开发信';
+  inbox.push({id:'inq-'+fingerprint.slice(0,16),messageId,fingerprint,folder,date,sender,subject,mail,syncedAt:now});
+  existingIds.add(messageId);existingFps.add(fingerprint);added++;
+ }
+ if(!added)return H.json({ok:true,added:0,skipped,pending:inbox.length});
+ work.inquiryInbox=inbox;
+ work.inquiryHandledIds=[...handled].slice(-2000);
+ const saved=await H.storeSnapshot(nextDoc,current,env,undefined,fullDoc);
+ if(!saved.ok)return saved;
+ return H.json({ok:true,added,skipped,pending:inbox.length});
+}
+
 export function inquiryDraft(object,mail){
  if(!object||typeof object!=='object')throw Error('DRAFT');
  const draft=Object.fromEntries(Object.entries(limits).map(([field,limit])=>{
