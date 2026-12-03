@@ -238,7 +238,7 @@ html.private-document .private-shell>main{max-width:min(1400px,100%)!important}
 .private-category-field{position:relative;margin:18px 0}.private-category-field>label{font-size:13px;margin:0 0 7px}.private-shell .private-category-trigger{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;padding:11px 13px;background:#202635!important;border-color:#4c566d!important;text-align:left;font-size:16px;min-height:46px;overflow-wrap:anywhere}.private-category-options{display:grid;gap:4px;max-height:220px;overflow-y:auto;margin-top:7px;padding:6px;border:1px solid #4c566d;border-radius:11px;background:#202635}.private-category-options[hidden]{display:none}.private-shell .private-category-options button{display:block;width:100%;text-align:left;padding:11px 12px;border:0!important;background:transparent!important;font-size:16px;overflow-wrap:anywhere}.private-shell .private-category-options button[aria-selected=true]{background:#39445d!important;color:#fff}
 .private-upload-controls{display:flex;gap:10px;flex-wrap:wrap}.private-upload-controls button{min-height:42px}.private-upload-hint{font-size:12px!important;line-height:1.8;color:#9ca7c0!important}.private-shell .private-upload-item input{background:#202635!important}.private-upload-item>span{white-space:normal}
 .private-video-cover .private-video-duration{position:absolute;z-index:2;right:8px;bottom:8px;padding:3px 6px;border-radius:5px;background:rgba(8,12,21,.8);color:#fff;font:500 11px/1.4 system-ui;font-variant-numeric:tabular-nums;font-style:normal}.private-video-duration[hidden]{display:none}
-#privateUploadTray{position:fixed;z-index:60;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(620px,calc(100% - 24px));display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px;border:1px solid #586581;border-radius:14px;background:#202838;color:#e9efff;box-sizing:border-box}#privateUploadTray[hidden]{display:none!important}#privateUploadTray>div{flex:1;min-width:0}#privateUploadTray strong{display:block;font-size:13px}#privateUploadTray small{display:block;font-size:11px;color:#a7b5d1}#privateUploadTray button{font-size:12px;padding:8px 10px}#privateUploadTray progress{width:100%;height:5px;accent-color:#b7c6f8;border:0}body.private-shell.private-upload-active>main{padding-bottom:140px!important}
+#privateUploadTray{position:fixed;z-index:60;bottom:max(16px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);width:min(620px,calc(100% - 24px));display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:14px 16px;border:1px solid #586581;border-radius:14px;background:#202838;color:#e9efff;box-sizing:border-box}#privateUploadTray[hidden]{display:none!important}#privateUploadTray>div:first-child{flex:1;min-width:0}#privateUploadTray strong{display:block;font-size:13px}#privateUploadTray small{display:block;font-size:11px;color:#a7b5d1}#privateUploadTray button{font-size:12px;padding:8px 10px}body.private-shell.private-upload-active>main{padding-bottom:140px!important}
 @media(max-width:650px){.private-shell .private-section-heading{gap:14px}.private-shell .private-section-heading button{font-size:14px;min-height:44px}.private-section-heading h1{font-size:26px}.private-upload-controls{display:grid;grid-template-columns:minmax(0,1fr)}.private-file-picker{padding:19px 12px}#privateUploadTray{gap:8px;padding:12px}.private-shell input:not([type=checkbox]):not([type=radio]):not([type=range]),.private-shell select,.private-shell textarea{font-size:16px!important}}
 
 .private-file-picker:focus-within{outline:2px solid #a8bfff;outline-offset:3px}
@@ -255,7 +255,21 @@ html.private-document .private-shell>main{max-width:min(1400px,100%)!important}
 
 .private-recovery-row{flex-wrap:wrap;gap:12px;align-items:center}.private-recovery-row>.actions{display:flex;gap:7px;flex-wrap:wrap}.private-recovery-row button{min-height:42px;font-size:13px}@media(max-width:600px){.private-recovery-row>.actions{width:100%}.private-recovery-row button{flex:1;padding:10px 8px}}
 
-#privateUploadTray progress,.private-upload-item progress{accent-color:#42c887;background:#30394b;border-radius:6px;overflow:hidden}#privateUploadTray progress::-webkit-progress-bar,.private-upload-item progress::-webkit-progress-bar{background:#30394b;border-radius:6px}#privateUploadTray progress::-webkit-progress-value,.private-upload-item progress::-webkit-progress-value{background:#42c887;border-radius:6px}#privateUploadTray progress::-moz-progress-bar,.private-upload-item progress::-moz-progress-bar{background:#42c887;border-radius:6px}.private-upload-item progress{display:block;width:100%;height:5px;margin-top:8px;border:0}.private-upload-current{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.private-upload-progress {
+  flex: 0 0 100%;
+  width: 100%;
+  height: 5px;
+  border-radius: 6px;
+  background: #30394b;
+  overflow: hidden;
+}
+.private-upload-progress > span {
+  display: block;
+  height: 100%;
+  background: #42c887;
+}
+.private-upload-item .private-upload-progress { margin-top: 8px; }
+.private-upload-current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Upload dialog: keep the picker centered independently of the close button. */
 .private-shell #modal:has(#privateFileForm) {
