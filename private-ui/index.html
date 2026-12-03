@@ -256,19 +256,19 @@ html.private-document .private-shell>main{max-width:min(1400px,100%)!important}
 .private-recovery-row{flex-wrap:wrap;gap:12px;align-items:center}.private-recovery-row>.actions{display:flex;gap:7px;flex-wrap:wrap}.private-recovery-row button{min-height:42px;font-size:13px}@media(max-width:600px){.private-recovery-row>.actions{width:100%}.private-recovery-row button{flex:1;padding:10px 8px}}
 
 .private-upload-progress {
-  flex: 0 0 100%;
   width: 100%;
   height: 5px;
   border-radius: 6px;
   background: #30394b;
   overflow: hidden;
 }
+#privateUploadTray .private-upload-progress { flex: 0 0 100%; }
 .private-upload-progress > span {
   display: block;
   height: 100%;
   background: #42c887;
 }
-.private-upload-item .private-upload-progress { margin-top: 8px; }
+.private-upload-item .private-upload-progress { flex: none; margin-top: 8px; }
 .private-upload-current { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Upload dialog: keep the picker centered independently of the close button. */
@@ -288,8 +288,9 @@ html.private-document .private-shell>main{max-width:min(1400px,100%)!important}
   height: 44px;
   padding: 0;
 }
-.private-upload-heading {
+.private-shell #modal .private-upload-heading {
   margin: 0 44px 22px;
+  padding: 0;
   text-align: center;
   font-size: clamp(20px, 5vw, 24px);
   line-height: 1.4;
@@ -331,15 +332,26 @@ html.private-document .private-shell>main{max-width:min(1400px,100%)!important}
 #privateUploadQueue:not(:empty) {
   display: grid;
   gap: 8px;
-  max-height: min(230px, 30dvh);
+  margin-top: 0;
+  max-height: min(260px, 36dvh);
+  overflow-x: hidden;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 #privateFileForm .private-upload-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 6px;
   min-width: 0;
+  box-sizing: border-box;
   padding: 10px 12px;
   background: #1a1d27;
+  border-bottom: 0;
   border-radius: 12px;
 }
+#privateFileForm .private-upload-item > span { max-width: 100%; }
+#privateFileForm .private-upload-item > button { justify-self: start; }
 #privateFileForm .private-upload-controls { display: grid; }
 #privateFileForm .private-upload-controls button { min-height: 46px; }
 #privateFileForm .private-upload-controls button:disabled { opacity: .48; }
