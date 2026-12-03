@@ -222,8 +222,8 @@ body.private-shell.private-shell{width:100%;min-width:0}
 .private-shell .private-file-grid .private-video-actions{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;flex-wrap:nowrap}.private-shell .private-file-grid .private-video-actions button{min-width:0;padding:7px 1px;font-size:11px;white-space:nowrap}
 
 /* Older iOS webviews need a root scroll boundary; body overflow:clip alone is insufficient. */
-html.private-document{width:100%;max-width:100%;overflow-x:hidden}
-html.private-document body.private-shell{max-width:100%;overflow-x:hidden!important}
+html.private-document{width:100%;max-width:100%;overflow-x:hidden;overflow-x:clip}
+html.private-document body.private-shell{max-width:100%;overflow-x:visible!important;overflow-x:clip!important}
 html.private-document .private-shell>main{max-width:min(1400px,100%)!important}
 .private-page>*,.private-content>*,.private-content section,.private-content .card,.private-content .row{min-width:0;max-width:100%;box-sizing:border-box}
 .private-content .row>span{flex:1 1 0}.private-content .row>.actions{flex:0 1 auto}
@@ -371,8 +371,10 @@ html.private-document .private-shell>main{max-width:min(1400px,100%)!important}
   line-height: 1.5;
 }
 
-/* The vault handles pull-to-refresh so it can carry the active unlock once. */
-html.private-document,
-html.private-document body.private-shell { overscroll-behavior-y: none; }
+/* Suppress native pull-to-refresh on touch devices at the viewport only.
+   The body must let wheel scrolling reach the viewport. */
+@media (pointer: coarse) {
+  html.private-document { overscroll-behavior-y: none; }
+}
 </style><body class="booting access-pending"><script>if(["/private","/private-recovery"].includes(location.pathname))document.body.classList.add("private-shell");</script><script>if(document.body.classList.contains("private-shell"))document.documentElement.classList.add("private-document");</script><div class="private-stars" aria-hidden="true"><i></i><i></i><i></i></div><div id="accessStartup" role="status" aria-live="polite"><div class="startup-mark" aria-hidden="true">L.</div><p>正在加载你的小站…</p></div><aside><div class="brand-row"><h2><button class="brand-home" type="button" data-page="home" aria-label="Louie 的小站，返回首页" title="返回首页"><span class="brand-full">Louie 的小站<span class="brand-dot">.</span></span><span class="brand-mark" aria-hidden="true">L<span class="brand-dot">.</span></span></button></h2><button id="sidebarToggle" disabled type="button" aria-label="折叠导航" aria-expanded="true" onclick="toggleSidebar()">‹</button></div><nav id="nav"></nav></aside><main><header><span id="crumb"></span></header><div id="view"></div></main><dialog id="modal"></dialog><div id="toast" role="status"></div>
 <script src="bootstrap.js?v=auth-startup-2"></script></body></html>
