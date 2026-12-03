@@ -53,3 +53,42 @@ c.window.workSearch('Japan');
 assert(!c.trackView().includes('Test Distributor'));
 assert(!visitorDocument({data:c.db,files:{}}).data.personal.workSpace);
 console.log('PASS: overview entrances, customer save rollback, inquiry timeline, country search, safe links and visitor data isolation.');
+
+// The AI workflow only archives after confirmation, and a repeat cannot add a second record.
+c.window.workSearch('');
+let modalHTML='';
+c.show=html=>{modalHTML=html};
+const inquiryButton={disabled:false},inquiryStatus={textContent:''};
+const inquiryForm={isConnected:true,closest:()=>({open:true}),querySelector:key=>key==='[type=submit]'?inquiryButton:inquiryStatus};
+c.document.querySelector=key=>key==='#workInquiryEditor'?inquiryForm:null;
+const fingerprint='a'.repeat(64);
+const aiDraft={name:'Example Dist',contact:'Alex',country:'Singapore',email:'alex@example.com',
+ background:'Distributor',subject:'Sample request',answer:'Asked for two samples',nextStep:'Confirm model',kind:'客户来信',date:''};
+const body='Sample inquiry text';
+let requests=0;
+c.fetch=async(url,options)=>{
+ requests++;
+ assert.equal(url,'/api/work/inquiry-assist');
+ assert.deepEqual(JSON.parse(options.body),{mail:body,allowDeepSeek:true});
+ return Response.json({draft:aiDraft,fingerprint});
+};
+let inquiryFields={mail:body,allow:'on'};
+c.FormData=class{get(key){return inquiryFields[key]}has(key){return Object.hasOwn(inquiryFields,key)}};
+let id=0;
+c.uid=()=> 'generated-'+(++id);
+const customersBefore=c.db.personal.workSpace.customers.length;
+c.window.workInquiryForm();
+assert(modalHTML.includes('交给 DeepSeek'));
+await inquiryForm.onsubmit({preventDefault(){}});
+assert(modalHTML.includes('Asked for two samples'));
+assert.equal(c.db.personal.workSpace.customers.length,customersBefore,'draft does not write');
+inquiryFields={target:'test-customer'};
+await inquiryForm.onsubmit({preventDefault(){}});
+const importedHistory=c.db.personal.workSpace.customers.find(row=>row.id==='test-customer').history;
+assert(importedHistory.some(entry=>entry.inquiryFingerprint===fingerprint&&entry.body===''&&entry.summary.includes('Asked for two samples')));
+assert.equal(c.db.personal.workSpace.customers.length,customersBefore);
+assert.equal(requests,1);
+await inquiryForm.onsubmit({preventDefault(){}});
+assert.equal(inquiryStatus.textContent,'这份邮件已归档。');
+assert(c.validData(c.db));
+console.log('PASS: AI preview, explicit confirmation, existing customer routing, no original body persisted and duplicate rejection.');

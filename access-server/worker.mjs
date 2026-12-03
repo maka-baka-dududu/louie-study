@@ -3,6 +3,7 @@ import {privateFileIndexCache} from './private-file-index.mjs';
 import {passkeyRoute} from './passkeys.mjs';
 import {privatePurge} from './private-purge.mjs';
 import {snapshotCleanupRoute,scheduledSnapshotCleanup} from './snapshot-cleanup.mjs';
+import {inquiryAssistRoute} from './inquiry-assist.mjs';
 import {disciplineReviewRoute} from './discipline-review.mjs';
 import {staticCode} from './static-code.mjs';
 import {validVault,plainPrivate,vaultFiles,proofMatches,sameSnapshot} from './vault-storage.mjs';
@@ -111,6 +112,7 @@ async function api(request,env,identity,path){const current=await head(env);if(c
   if(path.endsWith('/update')&&identity.role!=='edit')return fail('访客模式不能调用 AI',403);
   return examResearchRoute(request,env,identity,path,{json,fail,drive,driveToken,stateCall,readJSON},(await document(env,current)).data.settings);
  }
+ if(path==='/api/work/inquiry-assist')return inquiryAssistRoute(request,env,identity,{json,fail,stateCall,readJSON});
  if(path==='/api/discipline-review')return disciplineReviewRoute(request,env,identity,{json,fail,stateCall,readJSON});
  if(path.startsWith('/api/teacher')){
   if(identity.role!=='edit')return fail('仅个人模式可访问智能问答',403);

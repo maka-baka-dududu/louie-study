@@ -25,7 +25,8 @@ function sourceLinkOK(value){
 function contactOK(entry){
  return entry&&workIdOK(entry.id)&&dateOK(entry.date)&&contactKinds.includes(entry.kind)
   &&workTextOK(entry.subject,160)&&entry.subject.trim()&&workTextOK(entry.summary,4000)
-  &&workTextOK(entry.body,12000)&&sourceLinkOK(entry.source);
+  &&workTextOK(entry.body,12000)&&sourceLinkOK(entry.source)
+  &&(entry.inquiryFingerprint===undefined||inquiryFingerprintOK(entry.inquiryFingerprint));
 }
 function customerOK(row){
  return row&&workIdOK(row.id)&&workTextOK(row.name,120)&&row.name.trim()
@@ -153,6 +154,90 @@ window.workContactForm=function(id=''){
  });
 };
 
+const inquiryFingerprintOK=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+
+window.workInquiryForm=function(){
+ if(!owner())return;
+ const target=customerRows().some(row=>row.id===customerId)?customerId:'';
+ show(`<h2>AI 整理询盘</h2><form id="workInquiryEditor">
+  <label>邮件内容<textarea name="mail" rows="10" maxlength="12000" required placeholder="粘贴邮件，建议带上发件人和主题"></textarea></label>
+  <label class="check"><input type="checkbox" name="allow" required><span>我可以将这封邮件交给 DeepSeek 整理</span></label>
+  <p role="status"></p><button type="submit" class="primary">生成客户档案</button>
+ </form>`);
+ const form=document.querySelector('#workInquiryEditor');
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const data=new FormData(form),mail=workField(data,'mail');
+  const button=form.querySelector('[type=submit]'),status=form.querySelector('[role=status]');
+  if(!owner()||button.disabled||!mail||!data.has('allow'))return;
+  button.disabled=true;
+  status.textContent='正在提取客户和询盘要点…';
+  try{
+   const response=await fetch('/api/work/inquiry-assist',{
+    method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mail,allowDeepSeek:true})
+   });
+   const result=await response.json();
+   if(!response.ok)throw Error(result.error||'整理暂未完成');
+   if(!inquiryFingerprintOK(result.fingerprint)||!result.draft)throw Error('整理结果不完整，请重试');
+   if(form.isConnected&&form.closest('dialog')?.open&&owner())showInquiryDraft(result,target);
+  }catch(error){status.textContent=error.message||'整理暂未完成，请重试。'}
+  finally{button.disabled=false}
+ };
+};
+
+function showInquiryDraft({draft,fingerprint},target){
+ const duplicate=customerRows().find(row=>row.history.some(entry=>entry.inquiryFingerprint===fingerprint));
+ const matches=draft.email?customerRows().filter(row=>row.email.toLowerCase()===draft.email.toLowerCase()):[];
+ const preferred=duplicate?.id||target||(matches.length===1?matches[0].id:'');
+ const options=customerRows().map(row=>`<option value="${row.id}" ${row.id===preferred?'selected':''}>${esc(row.name)}${row.country?' · '+esc(row.country):''}</option>`).join('');
+ const name=draft.name||draft.contact||draft.email||'待确认客户';
+ const date=draft.date||today();
+ show(`<h2>确认归档</h2><form id="workInquiryEditor">
+  <label>归到哪个客户<select name="target"><option value="">新建 · ${esc(name)}</option>${options}</select></label>
+  <div class="work-customer-columns">
+   <div><h3>客户信息</h3><p>${esc([name,draft.country,draft.contact,draft.email].filter(Boolean).join(' · '))}</p>${draft.background?`<p class="session-note">来信自述：${esc(draft.background)}</p>`:''}</div>
+   <div><h3>沟通记录</h3><p>${esc(draft.subject)}</p><small>${esc(draft.kind)} · ${draft.date?'邮件日期':'记录日期'} ${esc(date)}</small><p class="session-note">${esc(draft.answer)}</p></div>
+  </div>
+  ${draft.nextStep?`<p class="session-note">建议下一步：${esc(draft.nextStep)}</p>`:''}
+  <p role="status">${duplicate?'这份邮件已归档。':''}</p>
+  <div class="actions"><button type="submit" class="primary" ${duplicate?'disabled':''}>确认归档</button><button type="button" onclick="workInquiryForm()">整理另一封</button></div>
+ </form>`);
+ const form=document.querySelector('#workInquiryEditor');
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const button=form.querySelector('[type=submit]'),status=form.querySelector('[role=status]');
+  if(!owner()||button.disabled)return;
+  button.disabled=true;
+  try{
+   const targetId=workField(new FormData(form),'target'),rowId=targetId||uid();
+   const entry={
+    id:uid(),date,kind:draft.kind,subject:draft.subject,
+    summary:[draft.answer,draft.nextStep?'建议下一步：'+draft.nextStep:''].filter(Boolean).join('\n\n'),
+    body:'',source:'',inquiryFingerprint:fingerprint
+   };
+   const saved=await commit(work=>{
+    const rows=work.customers??=[];
+    if(rows.some(row=>row.history.some(item=>item.inquiryFingerprint===fingerprint)))throw Error('这份邮件已归档。');
+    if(targetId){
+     const row=rows.find(row=>row.id===targetId);
+     if(!row)throw Error('客户档案已变化，请重新打开。');
+     row.history.push(entry);
+    }else{
+     rows.push({id:rowId,name,country:draft.country,contact:draft.contact,email:draft.email,
+      website:'',background:draft.background?'来信自述：'+draft.background:'',stage:'新询盘',
+      nextStep:draft.nextStep,followUp:'',history:[entry]});
+    }
+    if(!customersOK(rows))throw Error('整理结果超出档案限制，未保存');
+   });
+   if(!saved){status.textContent='尚未保存，请重试。';return}
+   customerId=rowId;
+   closeModal();
+   render();
+  }catch(error){status.textContent=error.message||'尚未保存，请重试。'}
+  finally{button.disabled=false}
+ };
+}
+
 const valid=validData;validData=function(data){if(!valid(data))return false;const w=data.personal?.workSpace;if(w?.customers!==undefined&&!customersOK(w.customers))return false;if(w?.notebooks!==undefined&&(!Array.isArray(w.notebooks)||w.notebooks.length>200||!w.notebooks.every(b=>b&&typeof b.id==='string'&&/^[\w-]{1,100}$/.test(b.id)&&b.id!=='_unfiled'&&typeof b.title==='string'&&b.title.trim().length>0&&b.title.length<=80)||new Set(w.notebooks.map(b=>b.id)).size!==w.notebooks.length))return false;if(w?.companies!==undefined&&(!Array.isArray(w.companies)||w.companies.length>50||!w.companies.every(c=>c&&typeof c.id==='string'&&/^[\w-]{1,100}$/.test(c.id)&&!['all','_unassigned'].includes(c.id)&&(typeof c.name==='string'&&c.name.trim().length>0&&c.name.length<=100||c.name===undefined&&companyDefaults.some(([id])=>id===c.id))&&monthOK(c.startMonth)&&(c.endMonth===''||monthOK(c.endMonth)&&c.endMonth>=c.startMonth)&&typeof c.role==='string'&&c.role.length<=20&&(c.position===undefined||typeof c.position==='string'&&c.position.length<=80))||new Set(w.companies.map(c=>c.id)).size!==w.companies.length))return false;if((data.materials||[]).some(m=>m.trackId===project&&!companyOK(m.companyId,data)))return false;return w===undefined||w&&Array.isArray(w.notes)&&w.notes.length<=5000&&w.notes.every(n=>noteOK(n,data))&&new Set(w.notes.map(n=>n.id)).size===w.notes.length};
 
 const previous=trackView;trackView=function(){return personalTrackId===project?view():previous()};const nav=projectNavItems;projectNavItems=function(){return navigationProject===project?workSections.map(s=>s[0]):nav()};
@@ -168,9 +253,10 @@ function experienceView(){const rows=companies();return `<section class="card wo
 function view(){
  if(!owner())return '<section class="card empty">仅个人模式可查看。</section>';
  const section=workSections.find(s=>s[1]===tab)?.[2]||'总览';
+ const aiInquiryButton='<button type="button" class="primary" onclick="workInquiryForm()">AI 整理询盘</button>';
  const customerActions=customerId
-  ?`<button onclick="workOpenCustomer()">← 全部客户</button><button onclick="workCustomerForm('${customerId}')">编辑客户</button>`
-  :'<button class="primary" onclick="workCustomerForm()">＋ 新增客户</button>';
+  ?`<button onclick="workOpenCustomer()">← 全部客户</button><button onclick="workCustomerForm('${customerId}')">编辑客户</button>${aiInquiryButton}`
+  :aiInquiryButton+'<button onclick="workCustomerForm()">＋ 新增客户</button>';
  const action=tab==='customers'?customerActions:tab==='trash'?'':tab==='study'?(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
  const filter=tab==='overview'?'':tab==='customers'?(customerId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、地区、联系人或询盘主题" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
  return `<section class="work-shell"><div class="work-heading"><div><span class="eyebrow">WORKSPACE</span><h1>工作 <span>/ ${section}</span></h1></div><div class="actions">${action}</div></div>${filter}${tab==='overview'?overview():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='customers'?customerView():recordList()}</div>`}</section>`;
