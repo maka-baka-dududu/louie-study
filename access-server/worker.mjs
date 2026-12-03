@@ -3,7 +3,7 @@ import {privateFileIndexCache} from './private-file-index.mjs';
 import {passkeyRoute} from './passkeys.mjs';
 import {privatePurge} from './private-purge.mjs';
 import {snapshotCleanupRoute,scheduledSnapshotCleanup} from './snapshot-cleanup.mjs';
-import {inquiryAssistRoute,inquiryInboxRoute,verifySyncBearer} from './inquiry-assist.mjs';
+import {inquiryAssistRoute,inquiryInboxRoute,inquiryTriggerRoute,inquiryApplyRoute,verifySyncBearer} from './inquiry-assist.mjs';
 import {disciplineReviewRoute} from './discipline-review.mjs';
 import {staticCode} from './static-code.mjs';
 import {validVault,plainPrivate,vaultFiles,proofMatches,sameSnapshot} from './vault-storage.mjs';
@@ -58,7 +58,9 @@ export class AccessState{
   if(path.startsWith('/passkeys-'))return this.ctx.storage.transaction(async tx=>{let rows=await tx.get('passkeys')||[],k=rows.find(k=>k.id===body.id);if(path==='/passkeys-add'){if(rows.length>=5||rows.some(k=>k.id===body.value.id))return fail('通行密钥已存在或数量已满',409);rows.push(body.value)}else if(path==='/passkeys-remove')rows=rows.filter(k=>k.id!==body.id);else if(path==='/passkeys-wrap'){if(!k)return fail('通行密钥不存在',409);k.vault=body.vault}else if(path==='/passkeys-counter'){if(!k||k.counter!==body.expected)return fail('验证已使用，请重试',409);k.counter=body.counter}else return fail('不存在',404);await tx.put('passkeys',rows);return json({ok:true})});
   if(path==='/owner-put'){await this.ctx.storage.put('owner:'+body.id,body.value);return json({ok:true})}
   if(path==='/owner-take')return this.ctx.storage.transaction(async tx=>{const v=await tx.get('owner:'+body.id);await tx.delete('owner:'+body.id);return json(v||null)});
-  if(path==='/finance-rates-get')return json(await this.ctx.storage.get('finance-rates')||null);
+  if(path==='/inquiry-trigger-get')return json(await this.ctx.storage.get('inquiry-trigger')||{pending:false,requestedAt:'',completedAt:'',note:''});
+ if(path==='/inquiry-trigger-put'){await this.ctx.storage.put('inquiry-trigger',body.value);return json({ok:true})}
+ if(path==='/finance-rates-get')return json(await this.ctx.storage.get('finance-rates')||null);
   if(path==='/finance-rates-put'){await this.ctx.storage.put('finance-rates',body.value);return json({ok:true})}
   if(path==='/snapshot-cleanup-get')return json(await this.ctx.storage.get('snapshot-cleanup')||{enabled:false,lastRun:null});
   if(path==='/snapshot-cleanup-settings'){const old=await this.ctx.storage.get('snapshot-cleanup')||{};await this.ctx.storage.put('snapshot-cleanup',{...old,enabled:body.enabled});return json({ok:true})}
@@ -128,6 +130,8 @@ async function api(request,env,identity,path){const current=await head(env);if(c
  }
  if(path==='/api/work/inquiry-assist')return inquiryAssistRoute(request,env,identity,{json,fail,stateCall,readJSON});
  if(path==='/api/work/inquiry-inbox')return inquiryInboxRoute(request,env,identity,{json,fail,head,document,storeSnapshot,readJSON});
+ if(path==='/api/work/inquiry-trigger')return inquiryTriggerRoute(request,env,identity,{json,fail,stateCall,readJSON});
+ if(path==='/api/work/inquiry-apply')return inquiryApplyRoute(request,env,identity,{json,fail,head,document,storeSnapshot,readJSON});
  if(path==='/api/discipline-review')return disciplineReviewRoute(request,env,identity,{json,fail,stateCall,readJSON});
  if(path.startsWith('/api/teacher')){
   if(identity.role!=='edit')return fail('仅个人模式可访问智能问答',403);
@@ -197,7 +201,7 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled(
   const token=await issueSession(role,env);return json({role},200, {'Set-Cookie':'__Host-louie='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+(role==='edit'?3600:43200)});
  }
  if(path==='/auth/logout'&&request.method==='POST'){const prior=await session(tokenFrom(request),env);if(prior?.role==='edit')await stateCall(env,'/private-grant-delete',{parent:prior.nonce});const r=json({ok:true},200,{'Set-Cookie':'__Host-louie=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0'});r.headers.append('Set-Cookie',privateLockCookie());return r}
- if(path==='/api/work/inquiry-inbox'&&request.method==='POST'&&request.headers.get('Authorization')?.startsWith('Bearer ')){if(!await verifySyncBearer(request,env))return fail('同步令牌无效',401);return await executeAPI(request,env,{role:'edit',nonce:'inquiry-sync',exp:Math.floor(Date.now()/1000)+60,version:env.AUTH_VERSION||'1'},path)}
+ if(['/api/work/inquiry-inbox','/api/work/inquiry-trigger','/api/work/inquiry-apply'].includes(path)&&request.headers.get('Authorization')?.startsWith('Bearer ')){if(!await verifySyncBearer(request,env))return fail('同步令牌无效',401);return await executeAPI(request,env,{role:'edit',nonce:'inquiry-sync',exp:Math.floor(Date.now()/1000)+60,version:env.AUTH_VERSION||'1'},path)}
 const identity=await session(tokenFrom(request),env);if(!identity)return ['/', '/private'].includes(path)?loginPage():fail('请先输入访客密码',401);
  const privateResult=await privateAuthRoute(request,env,identity,path,{stateCall,json,fail,readJSON});if(privateResult)return privateResult;
  if(path==='/private-recovery'&&identity.role!=='edit')return fail('请先进入个人模式',403);

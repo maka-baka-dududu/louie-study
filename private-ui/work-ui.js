@@ -1,6 +1,6 @@
 /* Personal work notebook. Attachments use the existing authenticated Drive uploader. */
 (()=>{
-const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',queue=Promise.resolve();
+const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',inboxViewId='',triggerStatusText='',queue=Promise.resolve();
 const companyDefaults=[['les-nanjing','南京莱斯信息科技有限公司'],['cudy','Cudy']];
 function companies(data=db){const rows=data.personal?.workSpace?.companies||[];return [...companyDefaults.map(([id,name])=>[id,rows.find(c=>c.id===id)?.name||name]),...rows.filter(c=>!companyDefaults.some(([id])=>id===c.id)).map(c=>[c.id,c.name])]}
 const companyOK=(value,data=db)=>value===undefined||value===''||companies(data).some(([id])=>id===value),companyName=value=>companies().find(([id])=>id===value)?.[1]||'未分类',matchesCompany=item=>company==='all'||(company==='_unassigned'?!item.companyId:item.companyId===company),defaultCompany=()=>companies().some(([id])=>id===company)?company:'';
@@ -16,7 +16,7 @@ const customerStages=['新询盘','跟进中','样品验证','商务洽谈','已
 const contactKinds=['客户来信','我方回复','电话／会议','跟进备注'];
 const customerRows=()=>state().customers||[];
 const inquiryInboxRows=()=>state().inquiryInbox||[];
-const inquiryInboxItemOK=item=>item&&typeof item==='object'&&typeof item.id==='string'&&/^[\w-]{1,100}$/.test(item.id)&&typeof item.messageId==='string'&&item.messageId.length>0&&item.messageId.length<=240&&(item.fingerprint===undefined||inquiryFingerprintOK(item.fingerprint))&&typeof item.subject==='string'&&item.subject.length<=200&&typeof item.sender==='string'&&item.sender.length<=200&&typeof item.mail==='string'&&item.mail.length>0&&item.mail.length<=12000&&(item.date===''||dateOK(item.date))&&(item.folder===undefined||typeof item.folder==='string'&&item.folder.length<=120);
+const inquiryInboxItemOK=item=>item&&typeof item==='object'&&typeof item.id==='string'&&/^[\w-]{1,100}$/.test(item.id)&&typeof item.messageId==='string'&&item.messageId.length>0&&item.messageId.length<=240&&(item.fingerprint===undefined||inquiryFingerprintOK(item.fingerprint))&&typeof item.subject==='string'&&item.subject.length<=200&&typeof item.sender==='string'&&item.sender.length<=200&&typeof item.mail==='string'&&item.mail.length>0&&item.mail.length<=12000&&(item.translationZh===undefined||typeof item.translationZh==='string'&&item.translationZh.length<=12000)&&(item.date===''||dateOK(item.date))&&(item.folder===undefined||typeof item.folder==='string'&&item.folder.length<=120);
 const inquiryInboxOK=rows=>Array.isArray(rows)&&rows.length<=100&&new Set(rows.map(r=>r?.id)).size===rows.length&&rows.every(inquiryInboxItemOK);
 const inquiryHandledOK=ids=>Array.isArray(ids)&&ids.length<=2000&&ids.every(x=>typeof x==='string'&&x.length>0&&x.length<=240);
 const workIdOK=value=>typeof value==='string'&&/^[\w-]{1,100}$/.test(value);
@@ -54,6 +54,17 @@ function recentContact(history){
  return history.reduce((latest,entry)=>entry.date>latest?entry.date:latest,'');
 }
 function customerView(){
+ const viewedMail=inboxViewId?inquiryInboxRows().find(x=>x.id===inboxViewId):null;
+ if(viewedMail){
+  return `<section class="card work-mail-page">
+   <div class="work-customer-head"><div><h2>${esc(viewedMail.subject||'无主题邮件')}</h2><span>${esc([viewedMail.sender,viewedMail.date,viewedMail.folder].filter(Boolean).join(' · '))}</span></div></div>
+   <div class="work-mail-columns">
+    <div><h3>中文翻译</h3>${viewedMail.translationZh?`<pre class="work-mail-preview">${esc(viewedMail.translationZh)}</pre>`:'<p class="muted">暂未生成中文翻译。点击顶部“让 Antigravity 整理新邮件”后会自动补齐中文翻译并整理客户档案。</p>'}</div>
+    <div><h3>邮件原文</h3><pre class="work-mail-preview">${esc(viewedMail.mail)}</pre></div>
+   </div>
+   <div class="actions" style="margin-top:14px"><button type="button" class="primary" onclick="workTriggerAntigravityInquiries()">让 Antigravity 整理新邮件</button><button type="button" onclick="workDismissInboxInquiry('${esc(viewedMail.id)}')">忽略此邮件</button></div>
+  </section>`;
+ }
  const selected=customerRows().find(row=>row.id===customerId);
  if(selected){
   const history=selected.history.slice().reverse().sort((a,b)=>b.date.localeCompare(a.date));
@@ -73,13 +84,14 @@ function customerView(){
   </section>`;
  }
  const pending=inquiryInboxRows();
+ const triggerBanner=triggerStatusText?`<p class="card work-trigger-banner" role="status">${esc(triggerStatusText)}</p>`:'';
  const inboxHtml=pending.length?`<section class="card work-inquiry-inbox" aria-label="待归档询盘">
-  <div class="work-customer-head"><div><h2>待归档询盘（${pending.length}）</h2><span>来自苹果邮箱 ${esc(pending[0].folder||'Cudy / 客户 / 开发信')} · 点击“AI 整理”后才发给 DeepSeek</span></div></div>
-  <div class="work-inbox-list">${pending.map(item=>`<div class="row work-inbox-row"><div><b>${esc(item.subject||'无主题邮件')}</b><small>${esc([item.sender,item.date].filter(Boolean).join(' · '))}</small></div><div class="actions"><button type="button" onclick="workPreviewInboxInquiry('${esc(item.id)}')">预览</button><button type="button" class="primary" onclick="workInquiryFromInbox('${esc(item.id)}')">AI 整理</button><button type="button" onclick="workDismissInboxInquiry('${esc(item.id)}')">忽略</button></div></div>`).join('')}</div>
+  <div class="work-customer-head"><div><h2>待归档询盘（${pending.length}）</h2><span>来自苹果邮箱 ${esc(pending[0].folder||'Cudy / 客户 / 开发信')} · 点击邮件标题查看原文与中文翻译</span></div></div>
+  <div class="work-inbox-list">${pending.map(item=>`<div class="row work-inbox-row"><button type="button" class="work-inbox-open" onclick="workOpenInboxMail('${esc(item.id)}')"><b>${esc(item.subject||'无主题邮件')}</b><small>${esc([item.sender,item.date,item.translationZh?'含中文翻译':''].filter(Boolean).join(' · '))}</small></button><div class="actions"><button type="button" onclick="workDismissInboxInquiry('${esc(item.id)}')">忽略</button></div></div>`).join('')}</div>
  </section>`:'';
  const rows=customerRows().filter(customerMatches).map(row=>({row,recent:recentContact(row.history)}))
   .sort((a,b)=>b.recent.localeCompare(a.recent)||a.row.name.localeCompare(b.row.name));
- return `${inboxHtml}<div class="work-customer-list">${rows.map(({row,recent})=>`<button type="button" class="card work-customer-row" onclick="workOpenCustomer('${row.id}')">
+ return `${triggerBanner}${inboxHtml}<div class="work-customer-list">${rows.map(({row,recent})=>`<button type="button" class="card work-customer-row" onclick="workOpenCustomer('${row.id}')">
   <span><b>${esc(row.name)}</b><small>${esc([row.country,row.contact||row.email].filter(Boolean).join(' · '))}</small></span>
   <span><span class="tag">${esc(row.stage)}</span><small>${recent?'最近沟通：'+recent:''}</small><small>${row.followUp?'下次跟进：'+row.followUp:''}</small></span>
  </button>`).join('')||`<section class="card empty">${query?'没有找到匹配的客户。':'添加第一个 Cudy 客户，集中查看背景与跟进。'}</section>`}</div>`;
@@ -194,14 +206,22 @@ window.workInquiryForm=function(){
  };
 };
 
-window.workPreviewInboxInquiry=function(inboxId){
+window.workOpenInboxMail=function(id=''){
+ if(!owner()||id&&!inquiryInboxRows().some(x=>x.id===id))return;
+ inboxViewId=id;customerId='';render();
+};
+window.workTriggerAntigravityInquiries=async function(){
  if(!owner())return;
- const item=inquiryInboxRows().find(x=>x.id===inboxId);
- if(!item)return;
- show(`<h2>${esc(item.subject||'无主题邮件')}</h2>
-  <p class="muted">${esc([item.sender,item.date,item.folder].filter(Boolean).join(' · '))}</p>
-  <pre class="work-mail-preview">${esc(item.mail)}</pre>
-  <div class="actions"><button type="button" class="primary" onclick="workInquiryFromInbox('${esc(item.id)}')">AI 整理</button><button type="button" onclick="workDismissInboxInquiry('${esc(item.id)}')">忽略</button></div>`);
+ triggerStatusText='正在向本机 Antigravity 发送整理指令…';
+ render();
+ try{
+  const r=await fetch('/api/work/inquiry-trigger',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'request'})});
+  const v=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(v.error||'发送指令失败');
+  triggerStatusText=v.note||'已发出整理指令，本机 Antigravity 会在 1 分钟内自动处理并写入网站。';
+  toast('已通知 Antigravity 整理新邮件');
+ }catch(e){triggerStatusText='指令发送失败：'+(e.message||'请稍后重试')}
+ render();
 };
 window.workInquiryFromInbox=async function(inboxId){
  if(!owner())return;
@@ -231,7 +251,7 @@ window.workDismissInboxInquiry=async function(inboxId){
    if(item.messageId)handled.add(item.messageId);
    work.inquiryHandledIds=[...handled].slice(-2000);
   });
-  if(saved)render();else toast('尚未保存，请重试。');
+  if(saved){if(inboxViewId===inboxId)inboxViewId='';render()}else toast('尚未保存，请重试。');
  }catch{toast('尚未保存，请重试。')}
 };
 
@@ -312,8 +332,8 @@ function activeWorkSections(){
 }
 const previous=trackView;trackView=function(){return personalTrackId===project?view():previous()};const nav=projectNavItems;projectNavItems=function(){return navigationProject===project?activeWorkSections().map(s=>s[0]):nav()};
 const files=()=>db.materials.filter(m=>m.trackId===project&&matchesCompany(m)),notes=()=>state().notes.filter(n=>!n.archived&&matchesCompany(n)),sorted=rows=>rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.updatedAt.localeCompare(a.updatedAt));
-window.workOpenCompany=function(id=''){if(!owner())return;if(!id){company='all';tab='overview';query='';notebook='';customerId='';render();return}if(!companyOK(id))return;company=id;tab='company';query='';notebook='';customerId='';render()};
-window.workTab=function(value){if(!owner()||!['overview','company','files','trash','customers',...Object.keys(kinds)].includes(value))return;if(value==='overview')company='all';tab=value;query='';notebook='';customerId='';render()};
+window.workOpenCompany=function(id=''){if(!owner())return;if(!id){company='all';tab='overview';query='';notebook='';customerId='';inboxViewId='';render();return}if(!companyOK(id))return;company=id;tab='company';query='';notebook='';customerId='';inboxViewId='';render()};
+window.workTab=function(value){if(!owner()||!['overview','company','files','trash','customers',...Object.keys(kinds)].includes(value))return;if(value==='overview')company='all';tab=value;query='';notebook='';customerId='';inboxViewId='';render()};
 window.workSearch=function(value){query=String(value).slice(0,200);const results=document.querySelector('#workResults');if(results)results.innerHTML=tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='customers'?customerView():recordList()};
 const workSections=[['workOverview','overview','全部公司','◫'],['workCustomers','customers','Cudy 客户','◎'],['workStudy','study','学习笔记','▤'],['workFiles','files','重要文件','▣'],['workMeetings','meeting','会议记录','◷'],['workTrash','trash','回收站','♲']];
 for(const [key,,label,glyph]of workSections){labels[key]=label;navGlyph[key]=glyph}
@@ -350,10 +370,12 @@ function view(){
  const companyLabel=inCompany?companyName(company):'';
  const section=tab==='company'?companyLabel:tab==='overview'?'全部公司':(inCompany?companyLabel+' · ':'')+(workSections.find(s=>s[1]===tab)?.[2]||'总览');
  const backBtn=tab==='company'?`<button onclick="workOpenCompany('')">← 全部公司</button>${company!=='_unassigned'?`<button onclick="workCompanyForm('${company}')">编辑经历</button>`:''}`:inCompany&&tab!=='overview'?`<button onclick="workOpenCompany('${company}')">← ${esc(companyLabel)}</button>`:'';
- const aiInquiryButton='<button type="button" class="primary" onclick="workInquiryForm()">AI 整理询盘</button>';
- const customerActions=customerId
-  ?`<button onclick="workOpenCustomer()">← 全部客户</button><button onclick="workCustomerForm('${customerId}')">编辑客户</button>${aiInquiryButton}`
-  :aiInquiryButton+'<button onclick="workCustomerForm()">＋ 新增客户</button>';
+ const agyButton='<button type="button" class="primary" onclick="workTriggerAntigravityInquiries()">让 Antigravity 整理新邮件</button>';
+ const customerActions=inboxViewId
+  ?`<button onclick="workOpenInboxMail('')">← 返回 Cudy 客户</button>${agyButton}`
+  :customerId
+   ?`<button onclick="workOpenCustomer()">← 全部客户</button><button onclick="workCustomerForm('${customerId}')">编辑客户</button>${agyButton}`
+   :`${agyButton}<button onclick="workCustomerForm()">＋ 新增客户</button><button type="button" onclick="workInquiryForm()">粘贴单封整理</button>`;
  const action=tab==='company'?backBtn:tab==='customers'?backBtn+customerActions:tab==='trash'?backBtn:tab==='study'?backBtn+(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?backBtn+'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':backBtn+`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
  const filter=tab==='overview'||tab==='company'?'':tab==='customers'?(customerId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、地区、联系人或询盘主题" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
  return `<section class="work-shell"><div class="work-heading"><div><span class="eyebrow">WORKSPACE</span><h1>工作 <span>/ ${esc(section)}</span></h1></div><div class="actions">${action}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='customers'?customerView():recordList()}</div>`}</section>`;
@@ -434,6 +456,11 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-inbox-row b {display:block;overflow-wrap:anywhere}
 .work-inbox-row small {display:block;color:var(--muted);font-size:12px;margin-top:4px;overflow-wrap:anywhere}
 .work-mail-preview {white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.75 system-ui,-apple-system,sans-serif;background:var(--bg,#f6f7f9);border:1px solid var(--line);border-radius:10px;padding:14px;max-height:55dvh;overflow:auto;margin:12px 0 16px}
+.work-inbox-open {flex:1 1 220px;min-width:0;text-align:left;border:0!important;background:transparent!important;padding:6px 4px;box-shadow:none!important}
+.work-inbox-open:hover b {text-decoration:underline}
+.work-mail-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:12px}
+.work-trigger-banner {margin:0 0 14px;padding:12px 16px;font-size:13px}
+@media(max-width:750px){.work-mail-columns{grid-template-columns:minmax(0,1fr)}}
 .work-company-cards {display:grid;gap:12px;margin-top:12px}
 .work-company-card {display:flex;align-items:center;gap:12px;padding:10px 14px;margin:0}
 .work-company-enter {flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:12px;border:0!important;background:transparent!important;text-align:left;padding:8px 4px;box-shadow:none!important}

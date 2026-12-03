@@ -66,6 +66,112 @@ export async function inquiryInboxRoute(request,env,identity,H){
  return H.json({ok:true,added,skipped,pending:inbox.length});
 }
 
+export async function inquiryTriggerRoute(request,env,identity,H){
+ if(identity.role!=='edit')return H.fail('仅个人模式可用',403);
+ if(request.method==='GET'){
+  const state=await(await H.stateCall(env,'/inquiry-trigger-get')).json();
+  return H.json(state||{pending:false,requestedAt:'',completedAt:'',note:''});
+ }
+ if(request.method!=='POST')return H.fail('不支持的请求',405);
+ let body={};
+ try{body=await H.readJSON(request,8000)}catch{return H.fail('请求格式无效',400)}
+ const action=body?.action||'request';
+ const note=typeof body?.note==='string'?body.note.trim().slice(0,200):'';
+ const now=new Date().toISOString();
+ if(action==='request'){
+  const value={pending:true,requestedAt:now,completedAt:'',note:note||'已发出整理指令，等待本机 Antigravity 接单处理…'};
+  await H.stateCall(env,'/inquiry-trigger-put',{value});
+  return H.json(value);
+ }
+ if(action==='claim'){
+  const value={pending:false,requestedAt:body.requestedAt||'',completedAt:'',note:note||'Antigravity 正在读取邮件并核实客户背景…'};
+  await H.stateCall(env,'/inquiry-trigger-put',{value});
+  return H.json(value);
+ }
+ if(action==='done'){
+  const value={pending:false,requestedAt:'',completedAt:now,note:note||'Antigravity 已完成整理并写入客户档案。'};
+  await H.stateCall(env,'/inquiry-trigger-put',{value});
+  return H.json(value);
+ }
+ return H.fail('无效操作',400);
+}
+
+export async function inquiryApplyRoute(request,env,identity,H){
+ if(identity.role!=='edit')return H.fail('仅个人模式可用',403);
+ if(request.method!=='POST')return H.fail('不支持的请求',405);
+ let body;
+ try{body=await H.readJSON(request,800000)}catch{return H.fail('写入格式无效或过大',400)}
+ const current=await H.head(env);
+ const fullDoc=await H.document(env,current);
+ const nextDoc=structuredClone(fullDoc);
+ nextDoc.data.personal??={};
+ const work=nextDoc.data.personal.workSpace??={notes:[]};
+ if(!Array.isArray(work.notes))work.notes=[];
+ work.customers=Array.isArray(work.customers)?work.customers:[];
+ work.inquiryInbox=Array.isArray(work.inquiryInbox)?work.inquiryInbox:[];
+ const handled=new Set(Array.isArray(work.inquiryHandledIds)?work.inquiryHandledIds:[]);
+ let archived=0,translated=0;
+ if(Array.isArray(body?.translations)){
+  for(const t of body.translations){
+   const item=work.inquiryInbox.find(x=>x.id===t?.id||x.messageId===t?.messageId);
+   if(item&&typeof t?.translationZh==='string'&&t.translationZh.trim()){
+    item.translationZh=t.translationZh.trim().slice(0,12000);
+    translated++;
+   }
+  }
+ }
+ if(Array.isArray(body?.archives)){
+  for(const a of body.archives){
+   const c=a?.customer||{},h=a?.history||{};
+   const subject=typeof h.subject==='string'?h.subject.trim().slice(0,160):'';
+   if(!subject)continue;
+   const date=typeof h.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(h.date)?h.date:new Date().toISOString().slice(0,10);
+   const kind=kinds.includes(h.kind)?h.kind:'客户来信';
+   const summary=typeof h.summary==='string'?h.summary.trim().slice(0,4000):'';
+   const bodyText=typeof h.body==='string'?h.body.trim().slice(0,12000):'';
+   const source=typeof h.source==='string'&&/^https:\/\//.test(h.source)?h.source.slice(0,1000):'';
+   const fp=typeof a.fingerprint==='string'&&/^[a-f0-9]{64}$/.test(a.fingerprint)?a.fingerprint:undefined;
+   if(fp&&work.customers.some(r=>(r.history||[]).some(e=>e.inquiryFingerprint===fp)))continue;
+   const entry={id:'h-'+crypto.randomUUID().slice(0,12),date,kind,subject,summary,body:bodyText,source,...(fp?{inquiryFingerprint:fp}:{})};
+   const email=typeof c.email==='string'?c.email.trim().slice(0,200):'';
+   const name=typeof c.name==='string'&&c.name.trim()?c.name.trim().slice(0,120):(email||'待确认客户');
+   let row=a.targetId?work.customers.find(r=>r.id===a.targetId):null;
+   if(!row&&email)row=work.customers.find(r=>r.email&&r.email.toLowerCase()===email.toLowerCase());
+   if(!row)row=work.customers.find(r=>r.name&&r.name.toLowerCase()===name.toLowerCase());
+   const country=typeof c.country==='string'?c.country.trim().slice(0,80):'';
+   const contact=typeof c.contact==='string'?c.contact.trim().slice(0,100):'';
+   const website=typeof c.website==='string'&&/^https?:\/\//.test(c.website)?c.website.trim().slice(0,500):'';
+   const background=typeof c.background==='string'?c.background.trim().slice(0,1600):'';
+   const nextStep=typeof c.nextStep==='string'?c.nextStep.trim().slice(0,800):'';
+   const stage=typeof c.stage==='string'&&['新询盘','已回复','样品阶段','报价跟进','已成交','暂停'].includes(c.stage)?c.stage:'新询盘';
+   if(row){
+    if(!row.country&&country)row.country=country;
+    if(!row.contact&&contact)row.contact=contact;
+    if(!row.email&&email)row.email=email;
+    if(!row.website&&website)row.website=website;
+    if(background&&(!row.background||!row.background.includes(background.slice(0,40))))row.background=(row.background?row.background+'\n'+background:background).slice(0,1600);
+    if(nextStep)row.nextStep=nextStep;
+    row.history=Array.isArray(row.history)?row.history:[];
+    row.history.push(entry);
+   }else{
+    work.customers.push({id:'cust-'+crypto.randomUUID().slice(0,12),name,country,contact,email,website,background,stage,nextStep,followUp:'',history:[entry]});
+   }
+   if(a.inboxId)work.inquiryInbox=work.inquiryInbox.filter(x=>x.id!==a.inboxId);
+   if(typeof a.messageId==='string'&&a.messageId.trim()){
+    handled.add(a.messageId.trim().slice(0,240));
+    work.inquiryInbox=work.inquiryInbox.filter(x=>x.messageId!==a.messageId.trim());
+   }
+   archived++;
+  }
+ }
+ work.inquiryHandledIds=[...handled].slice(-2000);
+ if(archived||translated){
+  const saved=await H.storeSnapshot(nextDoc,current,env,undefined,fullDoc);
+  if(!saved.ok)return saved;
+ }
+ return H.json({ok:true,archived,translated,pending:work.inquiryInbox.length,customers:work.customers.length});
+}
+
 export function inquiryDraft(object,mail){
  if(!object||typeof object!=='object')throw Error('DRAFT');
  const draft=Object.fromEntries(Object.entries(limits).map(([field,limit])=>{
