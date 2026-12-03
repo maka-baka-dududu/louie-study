@@ -1,0 +1,8 @@
+// Decrypted thumbnail strings exist only in this unlocked page's memory.
+export class PhotoCoverCache{
+ constructor({limit=96,concurrency=2}={}){this.limit=limit;this.concurrency=concurrency;this.cache=new Map();this.pending=new Map();this.queue=[];this.active=0;this.epoch=0}
+ get(id,load,wanted=()=>true){if(this.cache.has(id)){const src=this.cache.get(id);this.cache.delete(id);this.cache.set(id,src);return Promise.resolve(src)}let job=this.pending.get(id);if(job){job.wanted.push(wanted);return job.promise}job={id,load,wanted:[wanted],epoch:this.epoch};job.promise=new Promise((resolve,reject)=>{job.resolve=resolve;job.reject=reject});this.pending.set(id,job);this.queue.push(job);this.drain();return job.promise}
+ drain(){while(this.active<this.concurrency&&this.queue.length){const job=this.queue.shift();if(job.epoch!==this.epoch||!job.wanted.some(fn=>fn())){if(this.pending.get(job.id)===job)this.pending.delete(job.id);job.resolve(null);continue}this.active++;Promise.resolve().then(job.load).then(src=>{if(job.epoch!==this.epoch){job.resolve(null);return}if(typeof src!=='string'||src.length>6000||!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(src))throw Error('封面未生成');this.cache.set(job.id,src);while(this.cache.size>this.limit)this.cache.delete(this.cache.keys().next().value);job.resolve(src)}).catch(e=>{if(job.epoch===this.epoch)job.reject(e);else job.resolve(null)}).finally(()=>{if(this.pending.get(job.id)===job)this.pending.delete(job.id);this.active--;this.drain()})}}
+ prune(ids){for(const id of this.cache.keys())if(!ids.has(id))this.cache.delete(id)}
+ clear(){this.epoch++;this.cache.clear();for(const job of this.queue)job.resolve(null);this.queue=[];this.pending.clear()}
+}

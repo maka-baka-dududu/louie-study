@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {PhotoCoverCache} from './private-photo-cache.mjs';
+const src='data:image/jpeg;base64,/9j/',tick=()=>new Promise(r=>setImmediate(r));
+const c=new PhotoCoverCache({limit:2,concurrency:2});let loads=0;const finish=[];
+const load=()=>{loads++;return new Promise(r=>finish.push(r))};
+const a=c.get('a',load),duplicate=c.get('a',load),b=c.get('b',load),skipped=c.get('c',load,()=>false);
+await tick();assert.equal(loads,2);assert.equal(a,duplicate);finish.splice(0).forEach(r=>r(src));await Promise.all([a,b]);await tick();assert.equal(await skipped,null);assert.equal(loads,2);
+await c.get('a',()=>{throw Error('must reuse')});await c.get('d',async()=>src);assert(c.cache.has('a'));assert(!c.cache.has('b'));assert.equal(c.cache.size,2);
+let release;const late=c.get('late',()=>new Promise(r=>release=r));await tick();c.clear();release(src);assert.equal(await late,null);assert.equal(c.cache.size,0);
+await assert.rejects(c.get('bad',async()=> 'https://outside.example/cover.jpg'));assert(!c.cache.has('bad'));
+console.log('PASS: photo cache deduplicates reads, limits parallel originals, skips detached cards, evicts LRU, clears late results on lock and rejects external URLs.');
