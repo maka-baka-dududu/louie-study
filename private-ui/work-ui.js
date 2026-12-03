@@ -1,6 +1,6 @@
 /* Personal work notebook. Attachments use the existing authenticated Drive uploader. */
 (()=>{
-const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',inboxViewId='',triggerStatusText='',queue=Promise.resolve();
+const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',inboxViewId='',triggerStatusText='',triggerChecked=false,queue=Promise.resolve();
 const companyDefaults=[['les-nanjing','南京莱斯信息科技有限公司'],['cudy','Cudy']];
 function companies(data=db){const rows=data.personal?.workSpace?.companies||[];return [...companyDefaults.map(([id,name])=>[id,rows.find(c=>c.id===id)?.name||name]),...rows.filter(c=>!companyDefaults.some(([id])=>id===c.id)).map(c=>[c.id,c.name])]}
 const companyOK=(value,data=db)=>value===undefined||value===''||companies(data).some(([id])=>id===value),companyName=value=>companies().find(([id])=>id===value)?.[1]||'未分类',matchesCompany=item=>company==='all'||(company==='_unassigned'?!item.companyId:item.companyId===company),defaultCompany=()=>companies().some(([id])=>id===company)?company:'';
@@ -84,7 +84,9 @@ function customerView(){
   </section>`;
  }
  const pending=inquiryInboxRows();
- const triggerBanner=triggerStatusText?`<p class="card work-trigger-banner" role="status">${esc(triggerStatusText)}</p>`:'';
+ if(!triggerChecked&&owner()){triggerChecked=true;void window.workCheckInquiryTrigger?.(true)}
+ const needsBridgeRefresh=/重启|刷新/.test(triggerStatusText);
+ const triggerBanner=`<div class="card work-trigger-banner" role="status"><span>${esc(triggerStatusText||'Antigravity 桥接就绪：点击右上角按钮后，本机 1 分钟内自动读取苹果邮箱并整理。')}</span><div class="actions"><button type="button" onclick="workCheckInquiryTrigger()">刷新状态</button><button type="button" class="${needsBridgeRefresh?'primary':''}" onclick="workCopyBridgeHint()">${needsBridgeRefresh?'复制刷新指令（需刷新桥接）':'重启后刷新桥接提醒'}</button></div></div>`;
  const inboxHtml=pending.length?`<section class="card work-inquiry-inbox" aria-label="待归档询盘">
   <div class="work-customer-head"><div><h2>待归档询盘（${pending.length}）</h2><span>来自苹果邮箱 ${esc(pending[0].folder||'Cudy / 客户 / 开发信')} · 点击邮件标题查看原文与中文翻译</span></div></div>
   <div class="work-inbox-list">${pending.map(item=>`<div class="row work-inbox-row"><button type="button" class="work-inbox-open" onclick="workOpenInboxMail('${esc(item.id)}')"><b>${esc(item.subject||'无主题邮件')}</b><small>${esc([item.sender,item.date,item.translationZh?'含中文翻译':''].filter(Boolean).join(' · '))}</small></button><div class="actions"><button type="button" onclick="workDismissInboxInquiry('${esc(item.id)}')">忽略</button></div></div>`).join('')}</div>
@@ -209,6 +211,21 @@ window.workInquiryForm=function(){
 window.workOpenInboxMail=function(id=''){
  if(!owner()||id&&!inquiryInboxRows().some(x=>x.id===id))return;
  inboxViewId=id;customerId='';render();
+};
+window.workCheckInquiryTrigger=async function(silent=false){
+ if(!owner()||typeof fetch!=='function')return;
+ try{
+  const r=await fetch('/api/work/inquiry-trigger',{cache:'no-store'});
+  if(!r.ok)return;
+  const v=await r.json().catch(()=>({}));
+  if(v?.note&&v.note!==triggerStatusText){triggerStatusText=v.note;render()}
+  else if(!silent)toast('当前桥接状态已是最新');
+ }catch{}
+};
+window.workCopyBridgeHint=async function(){
+ const text='刷新 Cudy 桥接';
+ try{await navigator.clipboard?.writeText(text);toast('已复制“刷新 Cudy 桥接”，在 Antigravity 任意对话发送即可恢复连接。')}
+ catch{toast('如果刚重启过 Antigravity，请在任意对话里发一句“刷新 Cudy 桥接”即可恢复连接。')}
 };
 window.workTriggerAntigravityInquiries=async function(){
  if(!owner())return;
@@ -459,7 +476,9 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-inbox-open {flex:1 1 220px;min-width:0;text-align:left;border:0!important;background:transparent!important;padding:6px 4px;box-shadow:none!important}
 .work-inbox-open:hover b {text-decoration:underline}
 .work-mail-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:12px}
-.work-trigger-banner {margin:0 0 14px;padding:12px 16px;font-size:13px}
+.work-trigger-banner {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:0 0 14px;padding:12px 16px;font-size:13px}
+.work-trigger-banner > span {flex:1 1 240px;min-width:0;color:var(--muted)}
+.work-trigger-banner button {font-size:12px;padding:6px 10px}
 @media(max-width:750px){.work-mail-columns{grid-template-columns:minmax(0,1fr)}}
 .work-company-cards {display:grid;gap:12px;margin-top:12px}
 .work-company-card {display:flex;align-items:center;gap:12px;padding:10px 14px;margin:0}
