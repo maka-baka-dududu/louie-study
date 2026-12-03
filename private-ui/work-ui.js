@@ -35,6 +35,9 @@ function contactOK(entry){
 function customerOK(row){
  return row&&workIdOK(row.id)&&workTextOK(row.name,120)&&row.name.trim()
   &&workTextOK(row.country,80)&&workTextOK(row.contact,100)&&workTextOK(row.email,200)
+  &&(row.revenue===undefined||workTextOK(row.revenue,160))
+  &&(row.scale===undefined||workTextOK(row.scale,160))
+  &&(row.customs===undefined||workTextOK(row.customs,400))
   &&workTextOK(row.background,4000)&&sourceLinkOK(row.website)&&customerStages.includes(row.stage)
   &&workTextOK(row.nextStep,1000)&&(row.followUp===''||dateOK(row.followUp))
   &&Array.isArray(row.history)&&row.history.length<=200&&row.history.every(contactOK)
@@ -47,7 +50,7 @@ function customersOK(rows){
 const externalWorkLink=(value,label)=>value&&sourceLinkOK(value)?`<a href="${esc(value)}" target="_blank" rel="noopener noreferrer">${label}</a>`:'';
 function customerMatches(row){
  const term=query.trim().toLowerCase();
- return !term||[row.name,row.country,row.contact,row.email,row.background,row.stage,row.nextStep,
+ return !term||[row.name,row.country,row.contact,row.email,row.revenue||'',row.scale||'',row.customs||'',row.background,row.stage,row.nextStep,
   ...row.history.flatMap(entry=>[entry.subject,entry.summary])].some(value=>value.toLowerCase().includes(term));
 }
 function recentContact(history){
@@ -71,7 +74,7 @@ function customerView(){
   return `<section class="card work-customer-profile">
    <div class="work-customer-head"><div><h2>${esc(selected.name)}</h2><span>${esc([selected.country,selected.contact,selected.email].filter(Boolean).join(' · '))}</span></div><span class="tag">${esc(selected.stage)}</span></div>
    <div class="work-customer-columns">
-    <div><h3>客户背景</h3>${selected.background?`<p class="session-note">${esc(selected.background)}</p>`:'<p class="muted">待补充</p>'}${externalWorkLink(selected.website,'官网或背景来源 ↗')}</div>
+    <div><h3>客户背景</h3><div class="work-customer-facts">${[['年营收',selected.revenue],['体量 / 人数',selected.scale],['海关数据',selected.customs]].filter(([,v])=>v).map(([k,v])=>`<p><b>${k}：</b>${esc(v)}</p>`).join('')}</div>${selected.background?`<p class="session-note">${esc(selected.background)}</p>`:'<p class="muted">待补充</p>'}${externalWorkLink(selected.website,'官网或背景来源 ↗')}</div>
     <div><h3>下一步</h3><p class="session-note">${esc(selected.nextStep||'待安排')}</p>${selected.followUp?`<time datetime="${selected.followUp}">${selected.followUp}</time>`:''}</div>
    </div>
   </section>
@@ -93,10 +96,18 @@ function customerView(){
  </section>`:'';
  const rows=customerRows().filter(customerMatches).map(row=>({row,recent:recentContact(row.history)}))
   .sort((a,b)=>b.recent.localeCompare(a.recent)||a.row.name.localeCompare(b.row.name));
- return `${triggerBanner}${inboxHtml}<div class="work-customer-list">${rows.map(({row,recent})=>`<button type="button" class="card work-customer-row" onclick="workOpenCustomer('${row.id}')">
-  <span><b>${esc(row.name)}</b><small>${esc([row.country,row.contact||row.email].filter(Boolean).join(' · '))}</small></span>
-  <span><span class="tag">${esc(row.stage)}</span><small>${recent?'最近沟通：'+recent:''}</small><small>${row.followUp?'下次跟进：'+row.followUp:''}</small></span>
- </button>`).join('')||`<section class="card empty">${query?'没有找到匹配的客户。':'添加第一个 Cudy 客户，集中查看背景与跟进。'}</section>`}</div>`;
+ const tableHtml=rows.length?`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table"><thead><tr><th>客户公司</th><th>地区</th><th>联系人</th><th>邮箱</th><th>年营收</th><th>体量 / 人数</th><th>海关数据</th><th>背景</th><th>阶段 / 跟进</th></tr></thead><tbody>${rows.map(({row,recent})=>`<tr onclick="workOpenCustomer('${row.id}')" tabindex="0" onkeydown="if(event.key==='Enter')workOpenCustomer('${row.id}')">
+  <td><b>${esc(row.name)}</b>${row.website?`<small>${esc(row.website.replace(/^https?:\/\//,'').slice(0,40))}</small>`:''}</td>
+  <td>${esc(row.country||'—')}</td>
+  <td>${esc(row.contact||'—')}</td>
+  <td class="work-cell-email">${esc(row.email||'—')}</td>
+  <td>${esc(row.revenue||'—')}</td>
+  <td>${esc(row.scale||'—')}</td>
+  <td class="work-cell-clamp">${esc(row.customs||'—')}</td>
+  <td class="work-cell-clamp">${esc(row.background||'—')}</td>
+  <td><span class="tag">${esc(row.stage)}</span><small>${recent?'最近：'+recent:''}</small>${row.followUp?`<small>跟进：${row.followUp}</small>`:''}</td>
+ </tr>`).join('')}</tbody></table></div>`:`<section class="card empty">${query?'没有找到匹配的客户。':'添加第一个 Cudy 客户，集中查看背景与跟进。'}</section>`;
+ return `${triggerBanner}${inboxHtml}${tableHtml}`;
 }
 window.workOpenCustomer=function(id=''){
  if(!owner()||id&&!customerRows().some(row=>row.id===id))return;
@@ -129,22 +140,25 @@ window.workCustomerForm=function(id=''){
  if(!owner())return;
  const old=customerRows().find(row=>row.id===id);
  if(id&&!old)return;
- const row=old||{id:uid(),name:'',country:'',contact:'',email:'',website:'',background:'',stage:customerStages[0],nextStep:'',followUp:'',history:[]};
+ const row=old||{id:uid(),name:'',country:'',contact:'',email:'',revenue:'',scale:'',customs:'',website:'',background:'',stage:customerStages[0],nextStep:'',followUp:'',history:[]};
  show(`<h2>${old?'编辑客户':'新增客户'}</h2><form id="workCustomerEditor">
   <div class="formgrid">
    <label>公司或客户名称<input name="name" maxlength="120" required value="${esc(row.name)}"></label>
    <label>国家／地区<input name="country" maxlength="80" value="${esc(row.country)}"></label>
    <label>联系人<input name="contact" maxlength="100" value="${esc(row.contact)}"></label>
    <label>邮箱<input name="email" type="email" maxlength="200" value="${esc(row.email)}"></label>
+   <label>年营收<input name="revenue" maxlength="160" value="${esc(row.revenue||'')}" placeholder="例如：约 $50M（附出处）"></label>
+   <label>公司体量／人数<input name="scale" maxlength="160" value="${esc(row.scale||'')}" placeholder="例如：200-500 人 / 区域分销商"></label>
    <label>当前阶段<select name="stage">${workOptions(customerStages,row.stage)}</select></label>
    <label>下次跟进<input name="followUp" type="date" value="${row.followUp}"></label>
   </div>
+  <label>海关／贸易数据<textarea name="customs" maxlength="400" rows="2" placeholder="进出口记录、采购品类或体量线索">${esc(row.customs||'')}</textarea></label>
   <label>官网或背景来源<input name="website" type="url" maxlength="1000" value="${esc(row.website)}"></label>
   <label>客户背景<textarea name="background" maxlength="4000" rows="4" placeholder="业务、渠道、公开资料及核实情况">${esc(row.background)}</textarea></label>
   <label>下一步<input name="nextStep" maxlength="1000" value="${esc(row.nextStep)}"></label>
   <p role="status"></p><button type="submit" class="primary">保存客户</button>
  </form>`);
- const fields=['name','country','contact','email','website','background','stage','nextStep','followUp'];
+ const fields=['name','country','contact','email','revenue','scale','customs','website','background','stage','nextStep','followUp'];
  bindCustomerForm(form=>({...row,...Object.fromEntries(fields.map(key=>[key,workField(form,key)]))}),customerOK,(rows,value)=>{
   const index=rows.findIndex(entry=>entry.id===row.id);
   if(index<0)rows.push(value);
@@ -518,6 +532,18 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-trigger-banner {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:0 0 14px;padding:12px 16px;font-size:13px}
 .work-trigger-banner > span {flex:1 1 240px;min-width:0;color:var(--muted)}
 .work-trigger-banner button {font-size:12px;padding:6px 10px}
+.work-customer-table-wrap {padding:0;overflow-x:auto}
+.work-customer-table {width:100%;border-collapse:collapse;font-size:13px;min-width:920px}
+.work-customer-table th,.work-customer-table td {text-align:left;vertical-align:top;padding:12px 13px;border-bottom:1px solid var(--line)}
+.work-customer-table th {font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap;background:var(--bg,#f8f9fb)}
+.work-customer-table tbody tr {cursor:pointer;transition:background .12s}
+.work-customer-table tbody tr:hover {background:var(--accent-soft,#f2f5ff)}
+.work-customer-table tbody tr:last-child td {border-bottom:0}
+.work-customer-table td b {display:block;font-size:14px}
+.work-customer-table td small {display:block;font-size:11px;color:var(--muted);margin-top:3px;white-space:nowrap}
+.work-cell-email {word-break:break-all;min-width:150px}
+.work-cell-clamp {max-width:220px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+.work-customer-facts p {margin:4px 0;font-size:13px;line-height:1.6}
 @media(max-width:750px){.work-mail-columns{grid-template-columns:minmax(0,1fr)}}
 .work-company-cards {display:grid;gap:12px;margin-top:12px}
 .work-company-card {display:flex;align-items:center;gap:12px;padding:10px 14px;margin:0}

@@ -140,21 +140,27 @@ export async function inquiryApplyRoute(request,env,identity,H){
    if(!row)row=work.customers.find(r=>r.name&&r.name.toLowerCase()===name.toLowerCase());
    const country=typeof c.country==='string'?c.country.trim().slice(0,80):'';
    const contact=typeof c.contact==='string'?c.contact.trim().slice(0,100):'';
+   const revenue=typeof c.revenue==='string'?c.revenue.trim().slice(0,160):'';
+   const scale=typeof c.scale==='string'?c.scale.trim().slice(0,160):'';
+   const customs=typeof c.customs==='string'?c.customs.trim().slice(0,400):'';
    const website=typeof c.website==='string'&&/^https?:\/\//.test(c.website)?c.website.trim().slice(0,500):'';
-   const background=typeof c.background==='string'?c.background.trim().slice(0,1600):'';
-   const nextStep=typeof c.nextStep==='string'?c.nextStep.trim().slice(0,800):'';
+   const background=typeof c.background==='string'?c.background.trim().slice(0,4000):'';
+   const nextStep=typeof c.nextStep==='string'?c.nextStep.trim().slice(0,1000):'';
    const stage=typeof c.stage==='string'&&['新询盘','已回复','样品阶段','报价跟进','已成交','暂停'].includes(c.stage)?c.stage:'新询盘';
    if(row){
     if(!row.country&&country)row.country=country;
     if(!row.contact&&contact)row.contact=contact;
     if(!row.email&&email)row.email=email;
+    if(!row.revenue&&revenue)row.revenue=revenue;
+    if(!row.scale&&scale)row.scale=scale;
+    if(!row.customs&&customs)row.customs=customs;
     if(!row.website&&website)row.website=website;
-    if(background&&(!row.background||!row.background.includes(background.slice(0,40))))row.background=(row.background?row.background+'\n'+background:background).slice(0,1600);
+    if(background&&(!row.background||!row.background.includes(background.slice(0,40))))row.background=(row.background?row.background+'\n'+background:background).slice(0,4000);
     if(nextStep)row.nextStep=nextStep;
     row.history=Array.isArray(row.history)?row.history:[];
     row.history.push(entry);
    }else{
-    work.customers.push({id:'cust-'+crypto.randomUUID().slice(0,12),name,country,contact,email,website,background,stage,nextStep,followUp:'',history:[entry]});
+    work.customers.push({id:'cust-'+crypto.randomUUID().slice(0,12),name,country,contact,email,revenue,scale,customs,website,background,stage,nextStep,followUp:'',history:[entry]});
    }
    if(a.inboxId)work.inquiryInbox=work.inquiryInbox.filter(x=>x.id!==a.inboxId);
    if(typeof a.messageId==='string'&&a.messageId.trim()){
