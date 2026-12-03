@@ -237,7 +237,8 @@ function customerView(){
  const stageSeg=`<div class="work-seg-group"><button type="button" class="work-seg-btn ${custStage==='all'?'is-active':''}" onclick="workCustomerFilter('stage','all')">全部 ${allCust.length}</button>${customerStages.map(st=>{const n=allCust.filter(r=>r.stage===st).length;return n||custStage===st?`<button type="button" class="work-seg-btn ${custStage===st?'is-active':''}" onclick="workCustomerFilter('stage','${st}')">${st} ${n}</button>`:''}).join('')}</div>`;
  const filterBar=allCust.length?`<div class="card work-filter-bar">${countrySel}${stageSeg}<span class="muted" style="margin-left:auto;font-size:12px">点公司名看详情与邮件 · 点其他格子直接编辑 · ${rows.length}/${allCust.length} 家</span></div>`:'';
  const cCell=(row,f,v,ml=false,cls='')=>`<td class="work-editable-cell ${cls}" title="点击直接编辑" onclick="event.stopPropagation();workCustomerInlineEdit('${row.id}','${f}',this,${ml})">${ml?`<div class="work-clamp-3">${esc(v||'—')}</div>`:esc(v||'—')}</td>`;
- const tableHtml=rows.length?`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table"><thead><tr><th>客户公司</th><th>地区</th><th>联系人</th><th>邮箱</th><th>年营收</th><th>体量 / 人数</th><th>海关数据</th><th>背景</th><th>阶段 / 跟进</th><th style="width:44px"></th></tr></thead><tbody>${rows.map(({row,recent})=>`<tr>
+ const custCols='<colgroup><col style="width:13%"><col style="width:5.5%"><col style="width:7.5%"><col style="width:10%"><col style="width:10%"><col style="width:9.5%"><col style="width:11.5%"><col style="width:24.5%"><col style="width:6%"><col style="width:2.5%"></colgroup>';
+ const tableHtml=rows.length?`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table work-inquiry-table">${custCols}<thead><tr><th>客户公司</th><th>地区</th><th>联系人</th><th>邮箱</th><th>年营收</th><th>体量 / 人数</th><th>海关数据</th><th>背景</th><th>阶段</th><th></th></tr></thead><tbody>${rows.map(({row,recent})=>`<tr>
   <td class="work-col-company" style="cursor:pointer" title="点击查看完整档案与邮件" onclick="workOpenCustomer('${row.id}')" tabindex="0" onkeydown="if(event.key==='Enter')workOpenCustomer('${row.id}')"><b>${esc(row.name)}</b>${row.website?`<small>${esc(row.website.replace(/^https?:\/\//,'').replace(/\/$/,'').slice(0,40))}</small>`:''}</td>
   ${cCell(row,'country',row.country,false,'work-col-nowrap')}
   ${cCell(row,'contact',row.contact,false,'work-col-contact')}
@@ -940,6 +941,9 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-customer-table tbody tr:last-child td {border-bottom:0}
 .work-customer-table td b {display:block;font-size:13.5px;line-height:1.4}
 .work-customer-table td small {display:block;font-size:11.5px;color:var(--muted);margin-top:4px;white-space:nowrap}
+.work-inquiry-table {table-layout:fixed;width:100%;min-width:1060px}
+.work-inquiry-table th,.work-inquiry-table td {padding:11px 10px;overflow-wrap:anywhere}
+.work-inquiry-table .work-col-company,.work-inquiry-table .work-col-contact,.work-inquiry-table .work-cell-email {min-width:0;max-width:none}
 .work-col-company {min-width:190px;max-width:240px}
 .work-col-nowrap {white-space:nowrap}
 .work-col-contact {min-width:110px;max-width:160px}
