@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import vm from 'node:vm';
-const source=await fs.readFile(new URL('./discipline-ui.js',import.meta.url),'utf8');
+const source=await fs.readFile(new URL('../private-ui/discipline-ui.js',import.meta.url),'utf8');
 const c={window:{LouieAccessRole:'edit',LouiePrivatePage:true},db:{personal:{}},validData:()=>true,projectNavItems:()=>[],projectNavLabel:()=>'',trackView:()=>'',personalTrackId:'selfdiscipline',navigationProject:'selfdiscipline',today:()=> '2026-11-30',plusDay:()=> '2026-11-01',esc:String,document:{createElement:()=>({}),head:{append(){}}}};
 vm.createContext(c);vm.runInContext(source,c);
 assert(c.trackView().includes('至少记录两个不同日期'));
