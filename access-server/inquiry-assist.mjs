@@ -98,6 +98,12 @@ export async function inquiryTriggerRoute(request,env,identity,H){
 
 export async function inquiryApplyRoute(request,env,identity,H){
  if(identity.role!=='edit')return H.fail('仅个人模式可用',403);
+ if(request.method==='GET'){
+  const current=await H.head(env);
+  const fullDoc=await H.document(env,current);
+  const work=fullDoc?.data?.personal?.workSpace||{};
+  return H.json({ok:true,customers:Array.isArray(work.customers)?work.customers:[],pending:Array.isArray(work.inquiryInbox)?work.inquiryInbox.length:0});
+ }
  if(request.method!=='POST')return H.fail('不支持的请求',405);
  let body;
  try{body=await H.readJSON(request,800000)}catch{return H.fail('写入格式无效或过大',400)}
@@ -171,6 +177,26 @@ export async function inquiryApplyRoute(request,env,identity,H){
   }
  }
  work.inquiryHandledIds=[...handled].slice(-2000);
+ let updated=0;
+ if(Array.isArray(body?.customerUpdates)){
+  const validStages=['新询盘','已回复','样品阶段','报价跟进','已成交','暂停'];
+  for(const u of body.customerUpdates){
+   if(!u||typeof u!=='object')continue;
+   const email=typeof u.email==='string'?u.email.trim().slice(0,200):'';
+   const name=typeof u.name==='string'?u.name.trim().slice(0,120):'';
+   let row=u.id?work.customers.find(r=>r.id===u.id):null;
+   if(!row&&email)row=work.customers.find(r=>r.email&&r.email.toLowerCase()===email.toLowerCase());
+   if(!row&&name)row=work.customers.find(r=>r.name&&r.name.toLowerCase()===name.toLowerCase());
+   if(!row)continue;
+   const setStr=(k,max)=>{if(typeof u[k]==='string'&&u[k].trim())row[k]=u[k].trim().slice(0,max)};
+   setStr('country',80);setStr('contact',100);setStr('email',200);
+   setStr('revenue',160);setStr('scale',160);setStr('customs',400);
+   setStr('background',4000);setStr('nextStep',1000);
+   if(typeof u.website==='string'&&/^https?:\/\//.test(u.website.trim()))row.website=u.website.trim().slice(0,500);
+   if(typeof u.stage==='string'&&validStages.includes(u.stage))row.stage=u.stage;
+   updated++;
+  }
+ }
  let odmAdded=0;
  if(Array.isArray(body?.odmCustomers)){
   work.odmCustomers=Array.isArray(work.odmCustomers)?work.odmCustomers:[];
@@ -195,11 +221,11 @@ export async function inquiryApplyRoute(request,env,identity,H){
    else work.odmCustomers[idx]={...work.odmCustomers[idx],...entry,id:work.odmCustomers[idx].id};
   }
  }
- if(archived||translated||odmAdded||Array.isArray(body?.odmCustomers)){
+ if(archived||translated||updated||odmAdded||Array.isArray(body?.odmCustomers)){
   const saved=await H.storeSnapshot(nextDoc,current,env,undefined,fullDoc);
   if(!saved.ok)return saved;
  }
- return H.json({ok:true,archived,translated,odmAdded,odmTotal:(work.odmCustomers||[]).length,pending:work.inquiryInbox.length,customers:work.customers.length});
+ return H.json({ok:true,archived,translated,updated,odmAdded,odmTotal:(work.odmCustomers||[]).length,pending:work.inquiryInbox.length,customers:work.customers.length});
 }
 
 export function inquiryDraft(object,mail){
