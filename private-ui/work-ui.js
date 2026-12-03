@@ -1,6 +1,6 @@
 /* Personal work notebook. Attachments use the existing authenticated Drive uploader. */
 (()=>{
-const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',inboxViewId='',odmRegion='all',odmStatus='all',triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',triggerPollTimer=null,triggerPollCount=0,queue=Promise.resolve();
+const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',inboxViewId='',custCountry='all',custStage='all',odmRegion='all',odmStatus='all',triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',triggerPollTimer=null,triggerPollCount=0,queue=Promise.resolve();
 const companyDefaults=[['les-nanjing','南京莱斯信息科技有限公司'],['cudy','Cudy']];
 function companies(data=db){const rows=data.personal?.workSpace?.companies||[];return [...companyDefaults.map(([id,name])=>[id,rows.find(c=>c.id===id)?.name||name]),...rows.filter(c=>!companyDefaults.some(([id])=>id===c.id)).map(c=>[c.id,c.name])]}
 const companyOK=(value,data=db)=>value===undefined||value===''||companies(data).some(([id])=>id===value),companyName=value=>companies().find(([id])=>id===value)?.[1]||'未分类',matchesCompany=item=>company==='all'||(company==='_unassigned'?!item.companyId:item.companyId===company),defaultCompany=()=>companies().some(([id])=>id===company)?company:'';
@@ -229,21 +229,81 @@ function customerView(){
   <div class="work-customer-head"><div><h2>待归档询盘 <small>${pending.length} 封</small></h2><span>来自苹果邮箱 ${esc(pending[0].folder||'Cudy / 客户 / 开发信')} · 点击查看排版原文与中文翻译</span></div></div>
   <div class="work-inbox-list">${pending.map(item=>`<div class="row work-inbox-row"><button type="button" class="work-inbox-open" onclick="workOpenInboxMail('${esc(item.id)}')"><b>${esc(item.subject||'无主题邮件')}</b><small>${esc([item.sender,item.date,item.translationZh?'含中文翻译':''].filter(Boolean).join(' · '))}</small></button><div class="actions"><button type="button" onclick="workDismissInboxInquiry('${esc(item.id)}')">忽略</button></div></div>`).join('')}</div>
  </section>`:'';
- const rows=customerRows().filter(customerMatches).map(row=>({row,recent:recentContact(row.history)}))
+ const allCust=customerRows();
+ const countries=[...new Set(allCust.map(r=>r.country).filter(Boolean))];
+ const rows=allCust.filter(r=>(custCountry==='all'||r.country===custCountry)&&(custStage==='all'||r.stage===custStage)&&customerMatches(r)).map(row=>({row,recent:recentContact(row.history)}))
   .sort((a,b)=>b.recent.localeCompare(a.recent)||a.row.name.localeCompare(b.row.name));
- const tableHtml=rows.length?`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table"><thead><tr><th>客户公司</th><th>地区</th><th>联系人</th><th>邮箱</th><th>年营收</th><th>体量 / 人数</th><th>海关数据</th><th>背景</th><th>阶段 / 跟进</th></tr></thead><tbody>${rows.map(({row,recent})=>`<tr onclick="workOpenCustomer('${row.id}')" tabindex="0" onkeydown="if(event.key==='Enter')workOpenCustomer('${row.id}')">
-  <td class="work-col-company"><b>${esc(row.name)}</b>${row.website?`<small>${esc(row.website.replace(/^https?:\/\//,'').replace(/\/$/,'').slice(0,40))}</small>`:''}</td>
-  <td class="work-col-nowrap">${esc(row.country||'—')}</td>
-  <td class="work-col-contact">${esc(row.contact||'—')}</td>
-  <td class="work-cell-email">${esc(row.email||'—')}</td>
-  <td><div class="work-clamp-3">${esc(row.revenue||'—')}</div></td>
-  <td><div class="work-clamp-3">${esc(row.scale||'—')}</div></td>
-  <td><div class="work-clamp-3">${esc(row.customs||'—')}</div></td>
-  <td><div class="work-clamp-3">${esc(row.background||'—')}</div></td>
-  <td class="work-col-stage"><span class="work-stage-badge ${stageTone(row.stage)}">${esc(row.stage)}</span><small>${recent?'最近 '+recent:''}</small>${row.followUp?`<small>跟进 ${row.followUp}</small>`:''}</td>
- </tr>`).join('')}</tbody></table></div>`:`<section class="card empty">${query?'没有找到匹配的客户。':'添加第一个 Cudy 客户，集中查看背景与跟进。'}</section>`;
- return `${triggerBanner}${inboxHtml}${tableHtml}`;
+ const countrySel=`<select class="work-filter-select" aria-label="按国家筛选" onchange="workCustomerFilter('country',this.value)"><option value="all" ${custCountry==='all'?'selected':''}>全部地区 (${allCust.length})</option>${countries.map(c=>`<option value="${esc(c)}" ${custCountry===c?'selected':''}>${esc(c)} (${allCust.filter(r=>r.country===c).length})</option>`).join('')}</select>`;
+ const stageSeg=`<div class="work-seg-group"><button type="button" class="work-seg-btn ${custStage==='all'?'is-active':''}" onclick="workCustomerFilter('stage','all')">全部 ${allCust.length}</button>${customerStages.map(st=>{const n=allCust.filter(r=>r.stage===st).length;return n||custStage===st?`<button type="button" class="work-seg-btn ${custStage===st?'is-active':''}" onclick="workCustomerFilter('stage','${st}')">${st} ${n}</button>`:''}).join('')}</div>`;
+ const filterBar=allCust.length?`<div class="card work-filter-bar">${countrySel}${stageSeg}<span class="muted" style="margin-left:auto;font-size:12px">点公司名看详情与邮件 · 点其他格子直接编辑 · ${rows.length}/${allCust.length} 家</span></div>`:'';
+ const cCell=(row,f,v,ml=false,cls='')=>`<td class="work-editable-cell ${cls}" title="点击直接编辑" onclick="event.stopPropagation();workCustomerInlineEdit('${row.id}','${f}',this,${ml})">${ml?`<div class="work-clamp-3">${esc(v||'—')}</div>`:esc(v||'—')}</td>`;
+ const tableHtml=rows.length?`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table"><thead><tr><th>客户公司</th><th>地区</th><th>联系人</th><th>邮箱</th><th>年营收</th><th>体量 / 人数</th><th>海关数据</th><th>背景</th><th>阶段 / 跟进</th><th style="width:44px"></th></tr></thead><tbody>${rows.map(({row,recent})=>`<tr>
+  <td class="work-col-company" style="cursor:pointer" title="点击查看完整档案与邮件" onclick="workOpenCustomer('${row.id}')" tabindex="0" onkeydown="if(event.key==='Enter')workOpenCustomer('${row.id}')"><b>${esc(row.name)}</b>${row.website?`<small>${esc(row.website.replace(/^https?:\/\//,'').replace(/\/$/,'').slice(0,40))}</small>`:''}</td>
+  ${cCell(row,'country',row.country,false,'work-col-nowrap')}
+  ${cCell(row,'contact',row.contact,false,'work-col-contact')}
+  ${cCell(row,'email',row.email,false,'work-cell-email')}
+  ${cCell(row,'revenue',row.revenue,true)}
+  ${cCell(row,'scale',row.scale,true)}
+  ${cCell(row,'customs',row.customs,true)}
+  ${cCell(row,'background',row.background,true)}
+  <td class="work-col-stage work-editable-cell" title="点击切换阶段" onclick="event.stopPropagation();workCustomerInlineStage('${row.id}',this)"><span class="work-stage-badge ${stageTone(row.stage)}">${esc(row.stage)}</span><small>${recent?'最近 '+recent:''}</small>${row.followUp?`<small>跟进 ${row.followUp}</small>`:''}</td>
+  <td><button type="button" class="work-ghost-btn" title="弹窗编辑或删除" onclick="event.stopPropagation();workOpenCustomer('${row.id}');workCustomerForm(true)">⋯</button></td>
+ </tr>`).join('')}</tbody></table></div>`:`<section class="card empty">${query||custCountry!=='all'||custStage!=='all'?'没有找到匹配的客户。':'添加第一个 Cudy 询盘客户，集中查看背景与跟进。'}</section>`;
+ return `${triggerBanner}${inboxHtml}${filterBar}${tableHtml}`;
 }
+window.workCustomerFilter=function(kind,value){
+ if(!owner())return;
+ if(kind==='country')custCountry=value||'all';
+ if(kind==='stage')custStage=(value==='all'||custStage===value)?'all':value;
+ render();
+};
+window.workCustomerInlineEdit=function(id,field,td,multiline=false){
+ if(!owner()||!td||td.querySelector('input,textarea,select'))return;
+ const list=customerRows(),row=list.find(x=>x.id===id);
+ if(!row)return;
+ const orig=String(row[field]??'');
+ const el=document.createElement(multiline?'textarea':'input');
+ el.className=multiline?'work-inline-textarea':'work-inline-input';
+ el.value=orig;
+ td.innerHTML='';td.appendChild(el);el.focus();if(!multiline)el.select();
+ let done=false;
+ const commit=async(save)=>{
+  if(done)return;done=true;
+  const nextVal=el.value.trim();
+  if(!save||nextVal===orig){render();return}
+  const nextList=list.map(x=>x.id===id?{...x,[field]:nextVal}:x);
+  if(!customersOK(nextList)){toast('内容过长或格式无效');render();return}
+  try{await mutate(w=>{w.customers=nextList});toast('已保存')}
+  catch{render()}
+ };
+ el.addEventListener('blur',()=>commit(true));
+ el.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){e.preventDefault();commit(false)}
+  else if(e.key==='Enter'&&(!multiline||e.metaKey||e.ctrlKey)){e.preventDefault();el.blur()}
+ });
+};
+window.workCustomerInlineStage=function(id,td){
+ if(!owner()||!td||td.querySelector('select'))return;
+ const list=customerRows(),row=list.find(x=>x.id===id);
+ if(!row)return;
+ const orig=row.stage||'新询盘';
+ const sel=document.createElement('select');
+ sel.className='work-inline-select';
+ sel.innerHTML=customerStages.map(s=>`<option value="${s}" ${s===orig?'selected':''}>${s}</option>`).join('');
+ td.innerHTML='';td.appendChild(sel);sel.focus();
+ let done=false;
+ const commit=async(save)=>{
+  if(done)return;done=true;
+  const nextVal=sel.value;
+  if(!save||nextVal===orig){render();return}
+  const nextList=list.map(x=>x.id===id?{...x,stage:nextVal}:x);
+  try{await mutate(w=>{w.customers=nextList});toast('已更新阶段')}
+  catch{render()}
+ };
+ sel.addEventListener('change',()=>commit(true));
+ sel.addEventListener('blur',()=>commit(false));
+ sel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();commit(false)}});
+};
 window.workOpenCustomer=function(id=''){
  if(!owner()||id&&!customerRows().some(row=>row.id===id))return;
  customerId=id;render();
