@@ -1,6 +1,6 @@
 /* Personal work notebook. Attachments use the existing authenticated Drive uploader. */
 (()=>{
-const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',inboxViewId='',triggerStatusText='',triggerChecked=false,queue=Promise.resolve();
+const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',inboxViewId='',triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',triggerPollTimer=null,triggerPollCount=0,queue=Promise.resolve();
 const companyDefaults=[['les-nanjing','南京莱斯信息科技有限公司'],['cudy','Cudy']];
 function companies(data=db){const rows=data.personal?.workSpace?.companies||[];return [...companyDefaults.map(([id,name])=>[id,rows.find(c=>c.id===id)?.name||name]),...rows.filter(c=>!companyDefaults.some(([id])=>id===c.id)).map(c=>[c.id,c.name])]}
 const companyOK=(value,data=db)=>value===undefined||value===''||companies(data).some(([id])=>id===value),companyName=value=>companies().find(([id])=>id===value)?.[1]||'未分类',matchesCompany=item=>company==='all'||(company==='_unassigned'?!item.companyId:item.companyId===company),defaultCompany=()=>companies().some(([id])=>id===company)?company:'';
@@ -212,16 +212,53 @@ window.workOpenInboxMail=function(id=''){
  if(!owner()||id&&!inquiryInboxRows().some(x=>x.id===id))return;
  inboxViewId=id;customerId='';render();
 };
-window.workCheckInquiryTrigger=async function(silent=false){
+function stopInquiryPoll(){if(triggerPollTimer){if(typeof clearTimeout==='function')clearTimeout(triggerPollTimer);triggerPollTimer=null}triggerPollCount=0}
+function scheduleInquiryPoll(){
+ if(typeof setTimeout!=='function'||!owner()||tab!=='customers'||triggerPollCount>=36)return;
+ if(triggerPollTimer)clearTimeout(triggerPollTimer);
+ triggerPollCount++;
+ triggerPollTimer=setTimeout(()=>{triggerPollTimer=null;if(owner()&&tab==='customers')void window.workCheckInquiryTrigger?.(true,true)},5000);
+}
+async function refreshWorkFromCloud(){
+ if(!owner()||typeof fetch!=='function')return false;
+ try{
+  const r=await fetch('/api/bootstrap',{cache:'no-store'});
+  if(!r.ok)return false;
+  const fresh=await r.json();
+  if(fresh?.data?.personal?.workSpace){
+   db.personal.workSpace=fresh.data.personal.workSpace;
+   if(typeof localDisk!=='undefined'&&localDisk&&Number.isInteger(fresh.revision))localDisk.revision=fresh.revision;
+   if(inboxViewId&&!inquiryInboxRows().some(x=>x.id===inboxViewId))inboxViewId='';
+   render();
+   return true;
+  }
+ }catch{}
+ return false;
+}
+window.workCheckInquiryTrigger=async function(silent=false,watching=false){
  if(!owner()||typeof fetch!=='function')return;
  try{
   const r=await fetch('/api/work/inquiry-trigger',{cache:'no-store'});
   if(!r.ok)return;
   const v=await r.json().catch(()=>({}));
+  const completed=typeof v?.completedAt==='string'?v.completedAt:'';
+  const busy=!!v?.pending||/正在/.test(v?.note||'');
+  const newlyCompleted=completed&&((lastTriggerCompletedAt&&completed>lastTriggerCompletedAt)||(watching&&!busy&&completed!==lastTriggerCompletedAt));
+  if(completed)lastTriggerCompletedAt=completed;
   if(v?.note&&v.note!==triggerStatusText){triggerStatusText=v.note;render()}
-  else if(!silent)toast('当前桥接状态已是最新');
+  if(newlyCompleted){
+   stopInquiryPoll();
+   if(await refreshWorkFromCloud())toast('Antigravity 已整理完成，客户档案已自动刷新。');
+   return;
+  }
+  if(busy){scheduleInquiryPoll();return}
+  stopInquiryPoll();
+  if(!silent){await refreshWorkFromCloud();toast('已刷新最新客户档案与桥接状态')}
  }catch{}
 };
+if(typeof document.addEventListener==='function'){
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&owner()&&tab==='customers')void window.workCheckInquiryTrigger?.(true)});
+}
 window.workCopyBridgeHint=async function(){
  const text='刷新 Cudy 桥接';
  try{await navigator.clipboard?.writeText(text);toast('已复制“刷新 Cudy 桥接”，在 Antigravity 任意对话发送即可恢复连接。')}
@@ -235,8 +272,10 @@ window.workTriggerAntigravityInquiries=async function(){
   const r=await fetch('/api/work/inquiry-trigger',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'request'})});
   const v=await r.json().catch(()=>({}));
   if(!r.ok)throw Error(v.error||'发送指令失败');
-  triggerStatusText=v.note||'已发出整理指令，本机 Antigravity 会在 1 分钟内自动处理并写入网站。';
-  toast('已通知 Antigravity 整理新邮件');
+  triggerStatusText=v.note||'已发出整理指令，本机 Antigravity 会在 1 分钟内自动处理并刷新页面。';
+  toast('已通知 Antigravity 整理新邮件，完成后页面会自动刷新');
+  triggerPollCount=0;
+  scheduleInquiryPoll();
  }catch(e){triggerStatusText='指令发送失败：'+(e.message||'请稍后重试')}
  render();
 };
