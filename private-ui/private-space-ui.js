@@ -79,9 +79,50 @@ window.privateChooseCategory=function(button){const field=button.closest('.priva
 window.privateSelectCategory=function(button,value){if(!categoryOK(value))return;const field=button.closest('.private-category-field');field.querySelector('input').value=value;if(field.closest('#privateFileForm')&&uploadBatch&&!uploadBatch.categoryLocked)uploadBatch.category=value;const trigger=field.querySelector('.private-category-trigger');trigger.textContent=(categories().find(c=>c.id===value)?.name||'未分类')+' ⌄';trigger.setAttribute('aria-expanded','false');field.querySelectorAll('[role=option]').forEach(n=>n.setAttribute('aria-selected',String(n===button)));field.querySelector('.private-category-options').hidden=true;trigger.focus()};
 if(typeof document.addEventListener==='function'){document.addEventListener('click',e=>{if(!e.target.closest?.('.private-category-field'))document.querySelectorAll('.private-category-options').forEach(n=>{n.hidden=true;n.previousElementSibling?.setAttribute('aria-expanded','false')})});document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.private-category-options').forEach(n=>{n.hidden=true;n.previousElementSibling?.setAttribute('aria-expanded','false')})})}
 window.privateUploadsBusy=()=>!!uploadBatch?.busy;
-window.LouiePrivateUploadCancelled=id=>!!(uploadBatch?.busy&&uploadBatch.cancelRequested&&uploadBatch.items.some(i=>i.fileId===id));
-window.privateStopUploads=function(){const batch=uploadBatch;if(!batch?.busy)return;batch.cancelRequested=true;batch.cancelCover?.();batch.notice='正在终止上传；已完成的文件保留。';const item=batch.items.find(i=>['checking','uploading','retrying'].includes(i.phase));if(item)window.LouieCancelPrivateUpload?.(item.fileId);drawUpload(batch)};
+window.LouiePrivateUploadCancelled=id=>!!uploadBatch?.items.find(item=>item.fileId===id)?.cancelRequested;
+function canStopUpload(item){
+ return item&&!item.cancelRequested&&['pending','checking','uploading','retrying','cover'].includes(item.phase);
+}
+window.privateStopUpload=function(index){
+ const batch=uploadBatch,item=batch?.items[index];
+ if(!owner()||!canStopUpload(item))return;
+ if(item.phase==='pending'){
+  item.phase='stopped';
+  item.error='已终止';
+ }else{
+  item.cancelRequested=true;
+  batch.cancelCover?.();
+  window.LouieCancelPrivateUpload?.(item.fileId);
+ }
+ drawUpload(batch);
+};
+window.privateRetryUpload=async function(index){
+ const batch=uploadBatch,item=batch?.items[index];
+ if(!owner()||!item||!['stopped','error'].includes(item.phase))return;
+ if(!batch.started&&!batch.busy){
+  item.phase='pending';
+  item.error='';
+  drawUpload(batch);
+  return;
+ }
+ if(!item.title.trim()){batch.notice='请填写文件名称。';drawUpload(batch);return}
+ item.cancelRequested=false;
+ item.phase='pending';
+ item.error='';
+ batch.notice='';
+ if(batch.busy){batch.runQueue.add(item);drawUpload(batch);return}
+ await runUpload(batch,[item]);
+};
+function uploadItemAction(item,index){
+ if(item.cancelRequested&&item.phase!=='stopped')return '<button type="button" disabled>正在终止</button>';
+ if(canStopUpload(item))return `<button type="button" onclick="privateStopUpload(${index})">终止此文件</button>`;
+ if(['stopped','error'].includes(item.phase)){
+  return `<button type="button" onclick="privateRetryUpload(${index})">${item.uploaded?'重试保存':uploadBatch.started?'重新上传':'加入队列'}</button>`;
+ }
+ return '';
+}
 function uploadProgressText(item){
+ if(item.cancelRequested&&item.phase!=='stopped')return '正在终止';
  if(item.phase==='retrying')return '正在重试'+(item.networkIssue?' · '+item.networkIssue:'');
  if(item.phase==='uploading'&&!item.loaded)return '等待首个分块确认';
  return uploadLabels[item.phase];
@@ -98,17 +139,17 @@ function uploadCount(batch){return batch.items.filter(i=>i.phase==='done').lengt
 function uploadStatus(batch){const count=uploadCount(batch);if(!batch.items.length)return batch.notice;return batch.notice||(batch.busy?`已完成 ${count} / ${batch.items.length}，正在处理 ${batch.items.findIndex(i=>!['pending','done','error'].includes(i.phase))+1}`:`已完成 ${count} / ${batch.items.length}`+(count===batch.items.length?'，全部加密保存成功。':'；可重试未完成文件。'))}
 function drawUpload(batch){
  const form=document.querySelector('#privateFileForm'),list=document.querySelector('#privateUploadQueue'),status=document.querySelector('#privateUploadStatus');
- if(form&&uploadBatch===batch){if(list)list.innerHTML=batch.items.map((item,index)=>`<div class="private-upload-item"><label><small>${index+1}. ${esc(item.name)}</small><input aria-label="第${index+1}个文件名称" data-private-upload-title="${index}" maxlength="160" value="${esc(item.title)}" ${batch.busy||item.phase==='done'?'disabled':''}></label><span role="status">${esc(item.error||uploadProgressText(item))} · ${uploadItemPercent(item)}%</span>${uploadProgressBar(uploadItemPercent(item),`第${index+1}个文件进度`)}</div>`).join('');if(status)status.textContent=uploadStatus(batch);const input=form.elements.file;if(input)input.disabled=batch.busy;
+ if(form&&uploadBatch===batch){if(list)list.innerHTML=batch.items.map((item,index)=>`<div class="private-upload-item"><label><small>${index+1}. ${esc(item.name)}</small><input aria-label="第${index+1}个文件名称" data-private-upload-title="${index}" maxlength="160" value="${esc(item.title)}" ${batch.busy||item.phase==='done'?'disabled':''}></label><span role="status">${esc(item.error||uploadProgressText(item))} · ${uploadItemPercent(item)}%</span>${uploadProgressBar(uploadItemPercent(item),`第${index+1}个文件进度`)}${uploadItemAction(item,index)}</div>`).join('');if(status)status.textContent=uploadStatus(batch);const input=form.elements.file;if(input)input.disabled=batch.busy;
   const pickerTitle=form.querySelector('.private-picker-title');
   if(pickerTitle)pickerTitle.textContent=batch.busy?'正在上传':batch.items.length?'重新选择':'选择照片、视频或文件';
-  const cat=form.elements.categoryId;if(cat)cat.disabled=batch.categoryLocked;const picker=form.querySelector('.private-category-trigger');if(picker)picker.disabled=batch.categoryLocked;const submit=form.querySelector('button[type=submit]');if(submit){submit.disabled=batch.busy||uploadCount(batch)===batch.items.length;submit.textContent=batch.busy?'正在后台上传':uploadCount(batch)===batch.items.length&&batch.items.length?'已全部完成':batch.items.some(i=>['error','stopped'].includes(i.phase))?'重试未完成文件':'开始后台上传'}}
+  const cat=form.elements.categoryId;if(cat)cat.disabled=batch.categoryLocked;const picker=form.querySelector('.private-category-trigger');if(picker)picker.disabled=batch.categoryLocked;const submit=form.querySelector('button[type=submit]');if(submit){submit.disabled=batch.busy||!batch.items.some(item=>['pending','error'].includes(item.phase));submit.textContent=batch.busy?'正在后台上传':uploadCount(batch)===batch.items.length&&batch.items.length?'已全部完成':batch.items.some(i=>i.phase==='error')?'重试失败文件':'开始后台上传'}}
  if(typeof document.getElementById!=='function')return;
  let tray=document.getElementById('privateUploadTray');if(!tray){tray=document.createElement('section');tray.id='privateUploadTray';tray.setAttribute('aria-label','私密文件上传进度');document.body.append(tray)}
  tray.hidden=!batch.items.length||!batch.started||batch.dismissed;document.body.classList.toggle('private-upload-active',!tray.hidden);if(tray.hidden)return;const count=uploadCount(batch),item=batch.items.find(i=>i.fileId===batch.currentFileId)||batch.items.find(i=>i.phase!=='done')||batch.items.at(-1),percent=uploadItemPercent(item);
- tray.innerHTML=`<div><strong>${batch.busy?'正在上传':count===batch.items.length?'上传完成':'有文件未完成'} · ${count} / ${batch.items.length}</strong><small class="private-upload-current">${item?esc(item.title||item.name):''} · ${percent}%</small><small>${item?esc(item.error||uploadProgressText(item)):''}</small></div><button onclick="privateFileForm()">查看队列</button>${batch.busy?`<button onclick="privateStopUploads()" ${batch.cancelRequested?'disabled':''}>${batch.cancelRequested?'正在终止':'终止上传'}</button>`:''}${!batch.busy&&count===batch.items.length?'<button onclick="privateDismissUploads()" aria-label="收起上传进度">×</button>':''}${uploadProgressBar(percent,'当前文件上传进度')}`;
+ tray.innerHTML=`<div><strong>${batch.busy?'正在上传':count===batch.items.length?'上传完成':'有文件未完成'} · ${count} / ${batch.items.length}</strong><small class="private-upload-current">${item?esc(item.title||item.name):''} · ${percent}%</small><small>${item?esc(item.error||uploadProgressText(item)):''}</small></div><button onclick="privateFileForm()">查看队列</button>${batch.busy&&item&&item.phase!=='pending'&&canStopUpload(item)?`<button onclick="privateStopUpload(${batch.items.indexOf(item)})">终止当前</button>`:''}${!batch.busy&&count===batch.items.length?'<button onclick="privateDismissUploads()" aria-label="收起上传进度">×</button>':''}${uploadProgressBar(percent,'当前文件上传进度')}`;
 }
 window.privateDismissUploads=function(){if(uploadBatch&&!uploadBatch.busy){uploadBatch.dismissed=true;drawUpload(uploadBatch)}};
-window.LouiePrivateUploadProgress=function(fileId,phase,loaded,total,reason){const batch=uploadBatch,item=batch?.items.find(i=>i.fileId===fileId);if(!item||item.phase==='done')return;const changed=item.phase!==phase;item.networkIssue=phase==='retrying'?String(reason||'').slice(0,180):'';item.phase=phase;item.loaded=Math.max(0,loaded||0);item.total=total||0;
+window.LouiePrivateUploadProgress=function(fileId,phase,loaded,total,reason){const batch=uploadBatch,item=batch?.items.find(i=>i.fileId===fileId);if(!item||item.phase==='done'||item.cancelRequested)return;const changed=item.phase!==phase;item.networkIssue=phase==='retrying'?String(reason||'').slice(0,180):'';item.phase=phase;item.loaded=Math.max(0,loaded||0);item.total=total||0;
  if(['uploading','retrying'].includes(phase)){
   item.uploadPercent=item.total>0?Math.min(99,Math.floor(item.loaded/item.total*100)):0;
  }
@@ -116,7 +157,92 @@ window.LouiePrivateUploadProgress=function(fileId,phase,loaded,total,reason){con
 window.privateLocalPosters=new Set();
 function localCoverFor(item){if(item.localCoverPromise)return item.localCoverPromise;if(/^image\//.test(item.mime)||/\.(jpe?g|png|gif|webp|heic|heif|avif|bmp)$/i.test(item.name)){item.localCoverPromise=Promise.resolve().then(()=>window.privatePhotoThumbnail?.(item.file)).then(src=>{const thumb={fileId:item.fileId,src,version:1};return photoThumbOK(thumb)?{photo:true,src}:null}).catch(()=>null);return item.localCoverPromise}if(!/^video\//.test(item.mime)&&! /\.(mp4|m4v|mov|webm|ogv)$/i.test(item.name))return Promise.resolve(null);item.localCoverPromise=Promise.resolve().then(()=>window.privateCaptureVideoInfo?.(item.file)).then(info=>{const src=typeof info?.src==='string'&&info.src.length<=12000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(info.src)?info.src:null,duration=Number.isFinite(info?.duration)&&info.duration>0&&info.duration<1e9?info.duration:null;item.localCover={src,duration};return item.localCover}).catch(()=>null);return item.localCoverPromise}
 async function waitLocalCover(batch,promise){let stop;const cancelled=new Promise((_,reject)=>{stop=()=>reject(Object.assign(Error('上传已终止'),{cancelled:true}));batch.cancelCover=stop});try{return await Promise.race([promise,cancelled])}finally{if(batch.cancelCover===stop)batch.cancelCover=null}}
-async function runUpload(batch){batch.cancelRequested=false;batch.busy=true;batch.started=true;batch.notice='';drawUpload(batch);closeModal();render();try{for(const item of batch.items.filter(i=>i.phase!=='done')){if(!owner()||batch.cancelRequested)break;batch.currentFileId=item.fileId;item.error='';const coverPromise=localCoverFor(item);try{if(state().attachments.length>=1000)throw Error('文件记录已达上限');if(!item.uploaded){item.phase='checking';item.uploadPercent=0;item.loaded=0;item.total=item.size;drawUpload(batch);await fileOp('put',item.fileId,item.file);item.uploaded=true}item.phase='cover';drawUpload(batch);const coverInfo=await waitLocalCover(batch,coverPromise);if(batch.cancelRequested)throw Object.assign(Error('上传已终止'),{cancelled:true});item.phase='saving';drawUpload(batch);const photo=/^image\/(jpeg|png|gif|webp)$/.test(item.mime),material={id:item.materialId,trackId:id,title:item.title.trim(),subject:'私密文件',tags:photo?'私密照片':'私密文件',fileId:item.fileId,fileName:item.name,mime:item.mime,size:item.size,current:0,total:0,unit:'份',status:'已完成',created:today(),note:''};window.privateLocalPosters.add(item.fileId);if(!await commit((s,m)=>{if(!m.some(e=>e.id===item.materialId))m.push(material);if(!s.attachments.some(e=>e.id===item.attachmentId))s.attachments.push({id:item.attachmentId,materialId:item.materialId,kind:photo?'photo':'file',categoryId:categoryOK(batch.category)?batch.category:'',date:today(),archived:false,...(coverInfo?.src?(coverInfo.photo?{photoThumb:{fileId:item.fileId,src:coverInfo.src,version:1}}:{videoPoster:{fileId:item.fileId,src:coverInfo.src,version:3}}):{}),...(Number.isFinite(coverInfo?.duration)&&coverInfo.duration>0?{videoDuration:coverInfo.duration}:{})})},true))throw Error('文件已上传，记录未保存：'+(typeof diskError!=='undefined'&&diskError?diskError:'云端暂未确认记录，请保留原文件。'));item.phase='done';item.file=null;drawUpload(batch);if(owner())render();if(batch.items.some(i=>i.phase==='pending')&&typeof requestAnimationFrame==='function')await new Promise(r=>setTimeout(r,250))}catch(e){item.phase=batch.cancelRequested||e.cancelled?'stopped':'error';item.error=e.message||'上传未完成，请重试';if(item.uploaded&&item.phase==='error'&&!item.error.startsWith('文件已上传'))item.error='文件已上传，记录未保存：'+item.error;if(item.phase==='stopped')break;if(e.pauseQueue||[401,403,423].includes(e.status)){batch.notice='上传已暂停，后续文件保留在队列中；'+item.error;break}}drawUpload(batch)}}finally{batch.busy=false;if(batch.cancelRequested)batch.notice='本批上传已终止；已完成的文件保留，未完成的可重试。';drawUpload(batch);if(owner())render()}}
+async function runUpload(batch,scheduled){
+ const runQueue=new Set(scheduled);
+ batch.runQueue=runQueue;
+ batch.busy=true;
+ batch.started=true;
+ batch.notice='';
+ drawUpload(batch);
+ closeModal();
+ render();
+ try{
+  while(owner()){
+   const item=[...runQueue].find(item=>item.phase==='pending');
+   if(!item)break;
+   runQueue.delete(item);
+   batch.currentFileId=item.fileId;
+   item.error='';
+   const coverPromise=localCoverFor(item);
+   try{
+    if(state().attachments.length>=1000)throw Error('文件记录已达上限');
+    if(!item.uploaded){
+     item.phase='checking';
+     item.uploadPercent=0;
+     item.loaded=0;
+     item.total=item.size;
+     drawUpload(batch);
+     await fileOp('put',item.fileId,item.file);
+     item.uploaded=true;
+    }
+    if(item.cancelRequested)throw Object.assign(Error('已终止'),{cancelled:true});
+    item.phase='cover';
+    drawUpload(batch);
+    const coverInfo=await waitLocalCover(batch,coverPromise);
+    if(item.cancelRequested)throw Object.assign(Error('上传已终止'),{cancelled:true});
+    item.phase='saving';
+    drawUpload(batch);
+
+    const photo=/^image\/(jpeg|png|gif|webp)$/.test(item.mime);
+    const material={
+     id:item.materialId,trackId:id,title:item.title.trim(),subject:'私密文件',
+     tags:photo?'私密照片':'私密文件',fileId:item.fileId,fileName:item.name,mime:item.mime,
+     size:item.size,current:0,total:0,unit:'份',status:'已完成',created:today(),note:''
+    };
+    const attachment={
+     id:item.attachmentId,materialId:item.materialId,kind:photo?'photo':'file',
+     categoryId:categoryOK(batch.category)?batch.category:'',date:today(),archived:false
+    };
+    if(coverInfo?.src){
+     if(coverInfo.photo)attachment.photoThumb={fileId:item.fileId,src:coverInfo.src,version:1};
+     else attachment.videoPoster={fileId:item.fileId,src:coverInfo.src,version:3};
+    }
+    if(Number.isFinite(coverInfo?.duration)&&coverInfo.duration>0)attachment.videoDuration=coverInfo.duration;
+    window.privateLocalPosters.add(item.fileId);
+    const saved=await commit((next,materials)=>{
+     if(!materials.some(entry=>entry.id===item.materialId))materials.push(material);
+     if(!next.attachments.some(entry=>entry.id===item.attachmentId))next.attachments.push(attachment);
+    },true);
+    if(!saved){
+     const reason=typeof diskError!=='undefined'&&diskError?diskError:'云端暂未确认记录，请保留原文件。';
+     throw Error('文件已上传，记录未保存：'+reason);
+    }
+    item.phase='done';
+    item.file=null;
+    drawUpload(batch);
+    if(owner())render();
+    if(runQueue.size&&typeof requestAnimationFrame==='function')await new Promise(resolve=>setTimeout(resolve,250));
+   }catch(error){
+    item.phase=item.cancelRequested||error.cancelled?'stopped':'error';
+    item.cancelRequested=false;
+    item.error=item.phase==='stopped'?'已终止':error.message||'上传未完成，请重试';
+    if(item.uploaded&&item.phase==='error'&&!item.error.startsWith('文件已上传')){
+     item.error='文件已上传，记录未保存：'+item.error;
+    }
+    if(item.phase!=='stopped'&&(error.pauseQueue||[401,403,423].includes(error.status))){
+     batch.notice='上传已暂停，后续文件保留在队列中；'+item.error;
+     break;
+    }
+   }
+   drawUpload(batch);
+  }
+ }finally{
+  batch.busy=false;
+  batch.runQueue=null;
+  drawUpload(batch);
+  if(owner())render();
+ }
+}
 window.privateFileForm=function(){
  if(!owner())return;if(!uploadBatch)uploadBatch={items:[],busy:false,category:selectedCategory(),categoryLocked:false,started:false,notice:''};const batch=uploadBatch;
  show(`
@@ -133,14 +259,13 @@ window.privateFileForm=function(){
    <p id="privateUploadStatus" role="status" aria-live="polite"></p>
    <div class="private-upload-controls">
     <button class="primary" type="submit">开始后台上传</button>
-    ${batch.busy?'<button type="button" onclick="privateStopUploads()">终止上传</button>':''}
    </div>
    <p class="private-upload-hint">上传时可关闭弹窗。请保持网页打开，直到上传完成。单个文件最多 20 GiB。</p>
   </form>`);
  const form=document.querySelector('#privateFileForm'),input=form.elements.file,list=document.querySelector('#privateUploadQueue');
  input.onchange=function(){if(batch.busy)return;if(batch.items.some(i=>i.uploaded&&i.phase!=='done')){batch.notice='请先重试保存已上传的文件，再选择新一批。';drawUpload(batch);return}const files=Array.from(input.files||[]);if(!files.length)return;if(batch.items.some(i=>i.phase!=='done')&&batch.items.length&&!confirm('重新选择会替换尚未上传的队列，继续？'))return;const room=1000-state().attachments.length;if(files.length>room){batch.items=[];batch.started=false;input.value='';batch.notice='本次选择 '+files.length+' 个，剩余记录位置 '+room+' 个。请减少选择；本批尚未开始上传。';drawUpload(batch);return}if(files.some(f=>!f.size||f.size>20*1024**3)){batch.items=[];batch.started=false;input.value='';batch.notice='包含空文件或超过20 GiB的文件，请重新选择；本批尚未开始上传。';drawUpload(batch);return}void window.LouieVault?.clearUploadPreparations?.();batch.items=files.map(file=>({file,name:file.name||'文件',mime:file.type||'application/octet-stream',size:file.size,title:(file.name||'文件').slice(0,160),fileId:uid(),materialId:uid(),attachmentId:uid(),uploaded:false,phase:'pending',loaded:0,total:0,error:''}));batch.categoryLocked=false;batch.started=false;batch.dismissed=false;batch.notice='已选择 '+files.length+' 个，将全部加入上传队列。';drawUpload(batch)};
  list.oninput=function(e){const i=e.target.dataset?.privateUploadTitle;if(i!==undefined&&!batch.busy){const item=batch.items[Number(i)];if(item&&item.phase!=='done')item.title=String(e.target.value).slice(0,160)}};
- form.onsubmit=async function(e){e.preventDefault();if(batch.busy||!owner())return;if(!batch.items.length){batch.notice='请先选择文件。';drawUpload(batch);return}if(batch.items.every(i=>i.phase==='done'))return;if(batch.items.some(i=>!i.title.trim())){batch.notice='请填写每个文件名称。';drawUpload(batch);return}if(!batch.categoryLocked){batch.category=String(form.elements.categoryId?.value||'');if(!categoryOK(batch.category)){batch.notice='请选择有效分类。';drawUpload(batch);return}batch.categoryLocked=true}await runUpload(batch)};drawUpload(batch);
+ form.onsubmit=async function(e){e.preventDefault();if(batch.busy||!owner())return;if(!batch.items.length){batch.notice='请先选择文件。';drawUpload(batch);return}const runnable=batch.items.filter(i=>['pending','error'].includes(i.phase));if(!runnable.length)return;if(runnable.some(i=>!i.title.trim())){batch.notice='请填写每个文件名称。';drawUpload(batch);return}if(!batch.categoryLocked){batch.category=String(form.elements.categoryId?.value||'');if(!categoryOK(batch.category)){batch.notice='请选择有效分类。';drawUpload(batch);return}batch.categoryLocked=true}for(const item of runnable)item.phase='pending';await runUpload(batch,runnable)};drawUpload(batch);
 };
 if(typeof window.addEventListener==='function')window.addEventListener('beforeunload',e=>{if(!uploadBatch?.busy||window.LouiePrivateLocking)return;e.preventDefault();e.returnValue=''});
 
