@@ -171,11 +171,35 @@ export async function inquiryApplyRoute(request,env,identity,H){
   }
  }
  work.inquiryHandledIds=[...handled].slice(-2000);
- if(archived||translated){
+ let odmAdded=0;
+ if(Array.isArray(body?.odmCustomers)){
+  work.odmCustomers=Array.isArray(work.odmCustomers)?work.odmCustomers:[];
+  const validSt=['已合作','跟进中','待开发'];
+  for(const raw of body.odmCustomers){
+   const name=typeof raw?.name==='string'?raw.name.trim().slice(0,120):'';
+   const region=typeof raw?.region==='string'?raw.region.trim().slice(0,40):'';
+   const country=typeof raw?.country==='string'?raw.country.trim().slice(0,60):'';
+   if(!name||!region||!country)continue;
+   const status=validSt.includes(raw.status)?raw.status:'待开发';
+   const clean=(v,max)=>typeof v==='string'&&v.trim()&&v.trim()!=='—'?v.trim().slice(0,max):'';
+   const entry={
+    id:typeof raw.id==='string'&&/^[\w-]{1,100}$/.test(raw.id)?raw.id:'odm-'+crypto.randomUUID().slice(0,12),
+    region,country,name,status,
+    type:clean(raw.type,60),progress:clean(raw.progress,160),product:clean(raw.product,300),
+    models:clean(raw.models,600),opportunity:clean(raw.opportunity,400),volume:clean(raw.volume,80),
+    shipment26:clean(raw.shipment26,80),potential:clean(raw.potential,80),contact:clean(raw.contact,100),
+    contactInfo:clean(raw.contactInfo,200),note:clean(raw.note,1000)
+   };
+   const idx=work.odmCustomers.findIndex(x=>x.region===region&&x.country===country&&x.name.toLowerCase()===name.toLowerCase());
+   if(idx<0){if(work.odmCustomers.length<1000){work.odmCustomers.push(entry);odmAdded++}}
+   else work.odmCustomers[idx]={...work.odmCustomers[idx],...entry,id:work.odmCustomers[idx].id};
+  }
+ }
+ if(archived||translated||odmAdded||Array.isArray(body?.odmCustomers)){
   const saved=await H.storeSnapshot(nextDoc,current,env,undefined,fullDoc);
   if(!saved.ok)return saved;
  }
- return H.json({ok:true,archived,translated,pending:work.inquiryInbox.length,customers:work.customers.length});
+ return H.json({ok:true,archived,translated,odmAdded,odmTotal:(work.odmCustomers||[]).length,pending:work.inquiryInbox.length,customers:work.customers.length});
 }
 
 export function inquiryDraft(object,mail){
