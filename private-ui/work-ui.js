@@ -75,7 +75,7 @@ function customerView(){
  const pending=inquiryInboxRows();
  const inboxHtml=pending.length?`<section class="card work-inquiry-inbox" aria-label="待归档询盘">
   <div class="work-customer-head"><div><h2>待归档询盘（${pending.length}）</h2><span>来自苹果邮箱 ${esc(pending[0].folder||'Cudy / 客户 / 开发信')} · 点击“AI 整理”后才发给 DeepSeek</span></div></div>
-  <div class="work-inbox-list">${pending.map(item=>`<div class="row work-inbox-row"><div><b>${esc(item.subject||'无主题邮件')}</b><small>${esc([item.sender,item.date].filter(Boolean).join(' · '))}</small></div><div class="actions"><button type="button" class="primary" onclick="workInquiryFromInbox('${esc(item.id)}')">AI 整理</button><button type="button" onclick="workDismissInboxInquiry('${esc(item.id)}')">忽略</button></div></div>`).join('')}</div>
+  <div class="work-inbox-list">${pending.map(item=>`<div class="row work-inbox-row"><div><b>${esc(item.subject||'无主题邮件')}</b><small>${esc([item.sender,item.date].filter(Boolean).join(' · '))}</small></div><div class="actions"><button type="button" onclick="workPreviewInboxInquiry('${esc(item.id)}')">预览</button><button type="button" class="primary" onclick="workInquiryFromInbox('${esc(item.id)}')">AI 整理</button><button type="button" onclick="workDismissInboxInquiry('${esc(item.id)}')">忽略</button></div></div>`).join('')}</div>
  </section>`:'';
  const rows=customerRows().filter(customerMatches).map(row=>({row,recent:recentContact(row.history)}))
   .sort((a,b)=>b.recent.localeCompare(a.recent)||a.row.name.localeCompare(b.row.name));
@@ -194,6 +194,15 @@ window.workInquiryForm=function(){
  };
 };
 
+window.workPreviewInboxInquiry=function(inboxId){
+ if(!owner())return;
+ const item=inquiryInboxRows().find(x=>x.id===inboxId);
+ if(!item)return;
+ show(`<h2>${esc(item.subject||'无主题邮件')}</h2>
+  <p class="muted">${esc([item.sender,item.date,item.folder].filter(Boolean).join(' · '))}</p>
+  <pre class="work-mail-preview">${esc(item.mail)}</pre>
+  <div class="actions"><button type="button" class="primary" onclick="workInquiryFromInbox('${esc(item.id)}')">AI 整理</button><button type="button" onclick="workDismissInboxInquiry('${esc(item.id)}')">忽略</button></div>`);
+};
 window.workInquiryFromInbox=async function(inboxId){
  if(!owner())return;
  const item=inquiryInboxRows().find(x=>x.id===inboxId);
@@ -424,6 +433,7 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-inbox-row > div:first-child {flex:1 1 220px;min-width:0}
 .work-inbox-row b {display:block;overflow-wrap:anywhere}
 .work-inbox-row small {display:block;color:var(--muted);font-size:12px;margin-top:4px;overflow-wrap:anywhere}
+.work-mail-preview {white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.75 system-ui,-apple-system,sans-serif;background:var(--bg,#f6f7f9);border:1px solid var(--line);border-radius:10px;padding:14px;max-height:55dvh;overflow:auto;margin:12px 0 16px}
 .work-company-cards {display:grid;gap:12px;margin-top:12px}
 .work-company-card {display:flex;align-items:center;gap:12px;padding:10px 14px;margin:0}
 .work-company-enter {flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:12px;border:0!important;background:transparent!important;text-align:left;padding:8px 4px;box-shadow:none!important}
