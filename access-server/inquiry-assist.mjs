@@ -102,7 +102,7 @@ export async function inquiryApplyRoute(request,env,identity,H){
   const current=await H.head(env);
   const fullDoc=await H.document(env,current);
   const work=fullDoc?.data?.personal?.workSpace||{};
-  return H.json({ok:true,customers:Array.isArray(work.customers)?work.customers:[],pending:Array.isArray(work.inquiryInbox)?work.inquiryInbox.length:0});
+  return H.json({ok:true,customers:Array.isArray(work.customers)?work.customers:[],odmCustomers:Array.isArray(work.odmCustomers)?work.odmCustomers:[],pending:Array.isArray(work.inquiryInbox)?work.inquiryInbox.length:0});
  }
  if(request.method!=='POST')return H.fail('不支持的请求',405);
  let body;
