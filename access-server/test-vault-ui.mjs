@@ -24,3 +24,23 @@ console.log('Private UI: client-only password unlock, preserving newer normal up
  new vm.Script(await fs.readFile(new URL('../private-ui/vault-ui.js',import.meta.url),'utf8'),{importModuleDynamically:specifier=>import(specifier==='/vault-core.js'?'./vault-core.mjs':'./visitor-data.mjs')}).runInContext(ctx);
  const entering=win.LouieVault.enter();await ready;await button.onclick();const opened=await win.LouieVault.prepare(await entering);assert.equal(opened.data.personal.privateSpace.diary[0].content,'secret words');console.log('Passkey entry: local password unwrap unlocks existing vault without posting the password or creating another password form.');
 }
+
+// Exercise the touch gesture independently of a browser's native pull-to-refresh.
+{
+ const text=await fs.readFile(new URL('../private-ui/vault-ui.js',import.meta.url),'utf8');
+ const gestureCode=text.slice(text.indexOf('function installPrivatePullRefresh()'),text.indexOf('async function enter()'));
+ const listeners={},target={closest:()=>null};
+ let refreshes=0,dialog=false,prevented=0;
+ const view={window:{scrollY:0},document:{
+  scrollingElement:{scrollTop:0},querySelector:()=>dialog?{}:null,
+  addEventListener:(name,fn)=>{listeners[name]=fn}
+ },refreshPrivateTab:async()=>{refreshes++}};
+ vm.runInNewContext(gestureCode+'\ninstallPrivatePullRefresh();',view);
+ const touch=(name,x,y)=>listeners[name]({target,touches:[{clientX:x,clientY:y}],cancelable:true,preventDefault:()=>prevented++});
+ touch('touchstart',10,20);touch('touchmove',12,120);listeners.touchend();
+ assert.equal(refreshes,1);assert.equal(prevented,1);await Promise.resolve();
+ touch('touchstart',10,20);touch('touchmove',110,30);listeners.touchend();assert.equal(refreshes,1);
+ view.window.scrollY=50;touch('touchstart',10,20);touch('touchmove',10,120);listeners.touchend();assert.equal(refreshes,1);
+ view.window.scrollY=0;dialog=true;touch('touchstart',10,20);touch('touchmove',10,120);listeners.touchend();assert.equal(refreshes,1);
+ console.log('PASS: pull refresh triggers from the page top only; sideways gestures, scrolling and open dialogs do not reload.');
+}

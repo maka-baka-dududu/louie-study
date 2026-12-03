@@ -31,7 +31,16 @@ try{
  const savedHead=structuredClone(values.get('head')),savedCount=docs.size;const repeat=await call('/api/state',{method:'PUT',body:{revision:savedHead.revision,data:lockedOwnerDocument(latest).data}});assert.equal(repeat.status,200);assert.equal((await repeat.json()).unchanged,true);assert.equal(docs.size,savedCount);assert.deepEqual(values.get('head'),savedHead);
  const bad={...change,personal:{...change.personal,disciplineEntries:[]}};assert.equal((await call('/api/state',{method:'PUT',body:{revision:values.get('head').revision,data:bad}})).status,423);
  assert.equal((await call('/api/migration/inventory')).status,423);assert.equal((await call('/api/publish',{method:'POST',body:{}})).status,423);
+ const refreshId=crypto.randomUUID(),refreshSecret=b64(crypto.getRandomValues(new Uint8Array(32)));
+ const refresh=(action,body={id:refreshId},extra=grant,token=edit)=>call('/auth/private/refresh/'+action,{method:'POST',body,extra,token});
+ assert.equal((await refresh('issue',{id:refreshId,secret:refreshSecret},'')).status,423);
+ assert.equal((await refresh('issue',{id:refreshId,secret:refreshSecret})).status,200);
+ assert.equal((await refresh('take',{id:refreshId},grant,second)).status,423);
+ assert.equal((await (await refresh('take')).json()).secret,refreshSecret);
+ assert.equal((await refresh('take')).status,423,'a reload token can be consumed only once');
+ assert.equal((await refresh('issue',{id:refreshId,secret:refreshSecret})).status,200);
  r=await call('/auth/private/lock',{method:'POST',extra:grant});assert.equal(r.status,200);assert.equal((await call('/api/private/bootstrap',{extra:grant})).status,423,'locking revokes the server grant, not just the cookie');
+ assert.equal((await refresh('take')).status,423,'locking also revokes the reload token');
  r=await call('/auth/private',{method:'POST',body:{password:'wrong-private-password'}});assert.equal(r.status,401);r=await call('/auth/private',{method:'POST',body:{password:'test-pass0'}});assert.equal(r.status,200);
  const newGrant=r.headers.get('Set-Cookie').split(';')[0];r=await call('/',{extra:newGrant});assert.equal(r.status,200);assert.equal((await call('/api/private/bootstrap',{extra:newGrant})).status,200,'opening normal homepage in another tab must not revoke a private upload session');
  // Full encrypted migration and recovery use synthetic records only.

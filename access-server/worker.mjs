@@ -34,6 +34,20 @@ export class AccessState{
   if(path==='/private-grant-get')return json(await this.ctx.storage.get('private-grant:'+body.parent)||null);
   if(path==='/private-grant-put'){await this.ctx.storage.put('private-grant:'+body.parent,body.value);return json({ok:true})}
   if(path==='/private-grant-delete'){await this.ctx.storage.delete('private-grant:'+body.parent);return json({ok:true})}
+  if(path==='/private-refresh-put'||path==='/private-refresh-take')return this.ctx.storage.transaction(async tx=>{
+   const key='private-grant:'+body.parent,current=await tx.get(key),meta=await tx.get('private-auth');
+   const now=Date.now();
+   if(!current||current.id!==body.grantId||current.exp<=now||meta?.version!==body.version)return fail('私密空间授权已过期',423);
+   if(path==='/private-refresh-put'){
+    if(body.until<=now||body.until>current.exp||body.until>now+60000)return fail('刷新凭据已过期',423);
+    await tx.put(key,{...current,refresh:{id:body.id,until:body.until,sealed:body.sealed}});
+    return json({ok:true});
+   }
+   const {refresh,...grant}=current;
+   if(!refresh||refresh.id!==body.id)return json(null);
+   await tx.put(key,grant);
+   return json(refresh.until>now?{sealed:refresh.sealed}:null);
+  });
   if(path==='/private-auth-get')return json(await this.ctx.storage.get('private-auth')||null);
   if(path==='/private-auth-replace')return this.ctx.storage.transaction(async tx=>{const old=await tx.get('private-auth');if(old?.version!==body.expected)return fail('密码已更新，请重新进入',409);await tx.put('private-auth',body.value);return json({ok:true})});
   if(path==='/private-auth-init')return this.ctx.storage.transaction(async tx=>{if(await tx.get('private-auth'))return fail('已设置私密密码',409);await tx.put('private-auth',body.value);return json({ok:true})});

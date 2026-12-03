@@ -8,10 +8,30 @@ export async function digest(v){return b64(new Uint8Array(await crypto.subtle.di
 async function passwordKey(password,salt){if(typeof password!=='string'||password.length<10||password.length>256)throw Error('密码需为10至256个字符');const k=await crypto.subtle.importKey('raw',enc.encode(password),'PBKDF2',false,['deriveKey']);return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:600000},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 async function seal(k,raw,aad){const iv=random(12);return {iv:b64(iv),ct:b64(new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:enc.encode(aad),tagLength:128},k,raw)))}}
 async function open(k,box,aad){if(!box||bytes(box.iv).length!==12)throw Error('加密数据格式不正确');return new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes(box.iv),additionalData:enc.encode(aad),tagLength:128},k,bytes(box.ct)))}
+// Wrap the live key in memory for an explicitly requested, single-use reload.
+const refreshBoxes=new WeakMap();
+async function liveKey(raw,id){
+ const live=await key(raw),secret=random(32);
+ try{
+  refreshBoxes.set(live,{secret:b64(secret),box:await seal(await key(secret),raw,id+':refresh')});
+  return live;
+ }finally{secret.fill(0)}
+}
+export function refreshBox(live){return refreshBoxes.get(live)}
+export async function restoreRefreshKey(id,box,secret){
+ const wrapping=bytes(secret);
+ let raw;
+ try{
+  if(wrapping.length!==32)throw Error('刷新凭据无效');
+  raw=await open(await key(wrapping),box,id+':refresh');
+  if(raw.length!==32)throw Error('刷新凭据无效');
+  return await liveKey(raw,id);
+ }finally{wrapping.fill(0);raw?.fill(0)}
+}
 export async function recoveryProof(secret){const raw=bytes(secret);if(raw.length!==32)throw Error('恢复密钥格式不正确');return digest(enc.encode('louie-recovery-proof-v1:'+secret))}
-export async function create(password){const raw=random(32),recovery=random(32),salt=random(16),id=crypto.randomUUID(),secret=b64(recovery);const config={v:1,id,kdf:'PBKDF2-SHA256',iterations:600000,salt:b64(salt),password:await seal(await passwordKey(password,salt),raw,id+':password'),recovery:await seal(await key(recovery),raw,id+':recovery'),proofHash:await digest(enc.encode(await recoveryProof(secret)))};const result={config,key:await key(raw),recovery:{format:'louie-vault-recovery',v:1,id,secret}};raw.fill(0);recovery.fill(0);return result}
+export async function create(password){const raw=random(32),recovery=random(32),salt=random(16),id=crypto.randomUUID(),secret=b64(recovery);const config={v:1,id,kdf:'PBKDF2-SHA256',iterations:600000,salt:b64(salt),password:await seal(await passwordKey(password,salt),raw,id+':password'),recovery:await seal(await key(recovery),raw,id+':recovery'),proofHash:await digest(enc.encode(await recoveryProof(secret)))};const result={config,key:await liveKey(raw,id),recovery:{format:'louie-vault-recovery',v:1,id,secret}};raw.fill(0);recovery.fill(0);return result}
 export function validConfig(c){try{return c?.v===1&&/^[\w-]{1,100}$/.test(c.id)&&c.kdf==='PBKDF2-SHA256'&&c.iterations===600000&&bytes(c.salt).length===16&&[c.password,c.recovery].every(b=>bytes(b.iv).length===12&&bytes(b.ct).length===48)&&bytes(c.proofHash).length===32}catch{return false}}
-export async function unlock(config,password){if(!validConfig(config))throw Error('加密配置格式不正确');try{const raw=await open(await passwordKey(password,bytes(config.salt)),config.password,config.id+':password');const k=await key(raw);raw.fill(0);return k}catch{throw Error('解密密码不正确，或加密配置损坏；可使用离线恢复文件。')}}
+export async function unlock(config,password){if(!validConfig(config))throw Error('加密配置格式不正确');try{const raw=await open(await passwordKey(password,bytes(config.salt)),config.password,config.id+':password');try{return await liveKey(raw,config.id)}finally{raw.fill(0)}}catch{throw Error('解密密码不正确，或加密配置损坏；可使用离线恢复文件。')}}
 export async function recover(config,recovery,password){if(!validConfig(config)||recovery?.format!=='louie-vault-recovery'||recovery.id!==config.id)throw Error('恢复文件不属于这个私密空间');const proof=await recoveryProof(recovery.secret);if(await digest(enc.encode(proof))!==config.proofHash)throw Error('恢复密钥不正确');const secret=bytes(recovery.secret);let raw;try{raw=await open(await key(secret),config.recovery,config.id+':recovery')}finally{secret.fill(0)}const salt=random(16),next={...config,salt:b64(salt),password:await seal(await passwordKey(password,salt),raw,config.id+':password')};const k=await key(raw);raw.fill(0);return {config:next,key:k,proof}}
 export const encryptJSON=(k,id,v)=>seal(k,enc.encode(JSON.stringify(v)),id+':records');
 export const decryptJSON=async(k,id,v)=>JSON.parse(dec.decode(await open(k,v,id+':records')));

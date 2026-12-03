@@ -8,3 +8,15 @@ await assert.rejects(decryptFile(v.key,v.config.id,'different-id',encrypted));aw
 const one=await encryptFile(v.key,v.config.id,'tiny',new Blob(['x']));assert.equal(await (await decryptFile(v.key,v.config.id,'tiny',one)).text(),'x');await assert.rejects(encryptFile(v.key,v.config.id,'empty',new Blob([])));
 const restored=await recover(v.config,v.recovery,'new-test00');assert.deepEqual(await decryptJSON(await unlock(restored.config,'new-test00'),v.config.id,box),data);await assert.rejects(unlock(restored.config,password));await assert.rejects(recover(v.config,other.recovery,'new-test00'));
 console.log('Vault crypto: 10-character password, recovery rewrap, non-exportable master key, JSON confidentiality, multi-chunk binary equality, wrong identity, tamper and truncation rejection passed');
+
+{const {create,refreshBox,restoreRefreshKey,encryptJSON,decryptJSON}=await import('./vault-core.mjs');
+ const vault=await create('synthetic-refresh-password');
+ const cached=refreshBox(vault.key);
+ const payload=await encryptJSON(vault.key,vault.config.id,{synthetic:42});
+ const reloaded=await restoreRefreshKey(vault.config.id,cached.box,cached.secret);
+ assert.equal(reloaded.extractable,false);
+ assert.deepEqual(await decryptJSON(reloaded,vault.config.id,payload),{synthetic:42});
+ assert.notEqual(refreshBox(reloaded).secret,cached.secret);
+ await assert.rejects(restoreRefreshKey('different-vault',cached.box,cached.secret));
+ console.log('PASS: one-time reload unwrap preserves non-exportable encryption key and renews the in-memory wrapper.');
+}
