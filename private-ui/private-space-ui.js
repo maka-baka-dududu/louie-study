@@ -135,11 +135,28 @@ function uploadItemPercent(item){
 function uploadProgressBar(percent,label){
  return `<div class="private-upload-progress" role="progressbar" aria-label="${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><span style="width:${percent}%"></span></div>`;
 }
+function uploadTimingText(item){
+ const timing=item?.timing;
+ if(!timing)return '';
+ const stages=[
+  ['加密准备',timing.prepareMs],
+  ['上传与确认',timing.transferMs],
+  ['封面与保存',timing.finalizeMs]
+ ];
+ return stages.filter(([,ms])=>Number.isFinite(ms)).map(([label,ms])=>{
+  const seconds=ms/1000;
+  return `${label} ${seconds<1?'<1':Math.round(seconds)} 秒`;
+ }).join(' · ');
+}
+function renderUploadTiming(item){
+ const timing=uploadTimingText(item);
+ return timing?`<small class="private-upload-timing">${esc(timing)}</small>`:'';
+}
 function uploadCount(batch){return batch.items.filter(i=>i.phase==='done').length}
 function uploadStatus(batch){const count=uploadCount(batch);if(!batch.items.length)return batch.notice;return batch.notice||(batch.busy?`已完成 ${count} / ${batch.items.length}，正在处理 ${batch.items.findIndex(i=>!['pending','done','error'].includes(i.phase))+1}`:`已完成 ${count} / ${batch.items.length}`+(count===batch.items.length?'，全部加密保存成功。':'；可重试未完成文件。'))}
 function drawUpload(batch){
  const form=document.querySelector('#privateFileForm'),list=document.querySelector('#privateUploadQueue'),status=document.querySelector('#privateUploadStatus');
- if(form&&uploadBatch===batch){if(list)list.innerHTML=batch.items.map((item,index)=>`<div class="private-upload-item"><label><small>${index+1}. ${esc(item.name)}</small><input aria-label="第${index+1}个文件名称" data-private-upload-title="${index}" maxlength="160" value="${esc(item.title)}" ${batch.busy||item.phase==='done'?'disabled':''}></label><span role="status">${esc(item.error||uploadProgressText(item))} · ${uploadItemPercent(item)}%</span>${uploadProgressBar(uploadItemPercent(item),`第${index+1}个文件进度`)}${uploadItemAction(item,index)}</div>`).join('');if(status)status.textContent=uploadStatus(batch);const input=form.elements.file;if(input)input.disabled=batch.busy;
+ if(form&&uploadBatch===batch){if(list)list.innerHTML=batch.items.map((item,index)=>`<div class="private-upload-item"><label><small>${index+1}. ${esc(item.name)}</small><input aria-label="第${index+1}个文件名称" data-private-upload-title="${index}" maxlength="160" value="${esc(item.title)}" ${batch.busy||item.phase==='done'?'disabled':''}></label><span role="status">${esc(item.error||uploadProgressText(item))} · ${uploadItemPercent(item)}%</span>${uploadProgressBar(uploadItemPercent(item),`第${index+1}个文件进度`)}${renderUploadTiming(item)}${uploadItemAction(item,index)}</div>`).join('');if(status)status.textContent=uploadStatus(batch);const input=form.elements.file;if(input)input.disabled=batch.busy;
   const pickerTitle=form.querySelector('.private-picker-title');
   if(pickerTitle)pickerTitle.textContent=batch.busy?'正在上传':batch.items.length?'重新选择':'选择照片、视频或文件';
   const cat=form.elements.categoryId;if(cat)cat.disabled=batch.categoryLocked;const picker=form.querySelector('.private-category-trigger');if(picker)picker.disabled=batch.categoryLocked;const submit=form.querySelector('button[type=submit]');if(submit){submit.disabled=batch.busy||!batch.items.some(item=>['pending','error'].includes(item.phase));submit.textContent=batch.busy?'正在后台上传':uploadCount(batch)===batch.items.length&&batch.items.length?'已全部完成':batch.items.some(i=>i.phase==='error')?'重试失败文件':'开始后台上传'}}
@@ -153,7 +170,12 @@ window.LouiePrivateUploadProgress=function(fileId,phase,loaded,total,reason){con
  if(['uploading','retrying'].includes(phase)){
   item.uploadPercent=item.total>0?Math.min(99,Math.floor(item.loaded/item.total*100)):0;
  }
- const now=Date.now();if(changed||!item.lastDraw||now-item.lastDraw>250||loaded===total){item.lastDraw=now;drawUpload(batch)}};
+ const now=Date.now();
+ if(phase==='uploading'&&item.timing?.prepareStarted!==undefined&&item.timing.transferStarted===undefined){
+  item.timing.prepareMs=now-item.timing.prepareStarted;
+  item.timing.transferStarted=now;
+ }
+ if(changed||!item.lastDraw||now-item.lastDraw>250||loaded===total){item.lastDraw=now;drawUpload(batch)}};
 window.privateLocalPosters=new Set();
 function localCoverFor(item){if(item.localCoverPromise)return item.localCoverPromise;if(/^image\//.test(item.mime)||/\.(jpe?g|png|gif|webp|heic|heif|avif|bmp)$/i.test(item.name)){item.localCoverPromise=Promise.resolve().then(()=>window.privatePhotoThumbnail?.(item.file)).then(src=>{const thumb={fileId:item.fileId,src,version:1};return photoThumbOK(thumb)?{photo:true,src}:null}).catch(()=>null);return item.localCoverPromise}if(!/^video\//.test(item.mime)&&! /\.(mp4|m4v|mov|webm|ogv)$/i.test(item.name))return Promise.resolve(null);item.localCoverPromise=Promise.resolve().then(()=>window.privateCaptureVideoInfo?.(item.file)).then(info=>{const src=typeof info?.src==='string'&&info.src.length<=12000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(info.src)?info.src:null,duration=Number.isFinite(info?.duration)&&info.duration>0&&info.duration<1e9?info.duration:null;item.localCover={src,duration};return item.localCover}).catch(()=>null);return item.localCoverPromise}
 async function waitLocalCover(batch,promise){let stop;const cancelled=new Promise((_,reject)=>{stop=()=>reject(Object.assign(Error('上传已终止'),{cancelled:true}));batch.cancelCover=stop});try{return await Promise.race([promise,cancelled])}finally{if(batch.cancelCover===stop)batch.cancelCover=null}}
@@ -173,10 +195,13 @@ async function runUpload(batch,scheduled){
    runQueue.delete(item);
    batch.currentFileId=item.fileId;
    item.error='';
+   const timing={};
+   item.timing=timing;
    const coverPromise=localCoverFor(item);
    try{
     if(state().attachments.length>=1000)throw Error('文件记录已达上限');
     if(!item.uploaded){
+     timing.prepareStarted=Date.now();
      item.phase='checking';
      item.uploadPercent=0;
      item.loaded=0;
@@ -184,8 +209,10 @@ async function runUpload(batch,scheduled){
      drawUpload(batch);
      await fileOp('put',item.fileId,item.file);
      item.uploaded=true;
+     if(timing.transferStarted!==undefined)timing.transferMs=Date.now()-timing.transferStarted;
     }
     if(item.cancelRequested)throw Object.assign(Error('已终止'),{cancelled:true});
+    timing.finalizeStarted=Date.now();
     item.phase='cover';
     drawUpload(batch);
     const coverInfo=await waitLocalCover(batch,coverPromise);
@@ -217,12 +244,17 @@ async function runUpload(batch,scheduled){
      const reason=typeof diskError!=='undefined'&&diskError?diskError:'云端暂未确认记录，请保留原文件。';
      throw Error('文件已上传，记录未保存：'+reason);
     }
+    timing.finalizeMs=Date.now()-timing.finalizeStarted;
     item.phase='done';
     item.file=null;
     drawUpload(batch);
     if(owner())render();
     if(runQueue.size&&typeof requestAnimationFrame==='function')await new Promise(resolve=>setTimeout(resolve,250));
    }catch(error){
+    const ended=Date.now();
+    if(timing.finalizeStarted!==undefined)timing.finalizeMs=ended-timing.finalizeStarted;
+    else if(timing.transferStarted!==undefined)timing.transferMs=ended-timing.transferStarted;
+    else if(timing.prepareStarted!==undefined)timing.prepareMs=ended-timing.prepareStarted;
     item.phase=item.cancelRequested||error.cancelled?'stopped':'error';
     item.cancelRequested=false;
     item.error=item.phase==='stopped'?'已终止':error.message||'上传未完成，请重试';

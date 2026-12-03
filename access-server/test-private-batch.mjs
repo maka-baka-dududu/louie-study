@@ -44,3 +44,24 @@ f.c.window.privateFileCategory('two');f.c.window.privateMediaFolder('image');f.c
 {const f=fixture(),src='data:image/jpeg;base64,/9j/';let thumbnails=0;f.c.window.privatePhotoThumbnail=async()=>{thumbnails++;return src};f.c.window.privateFileForm();f.input.files=[file(0)];f.input.onchange();f.failSave();await submit(f);assert.equal(f.c.db.materials.length,0);await submit(f);assert.equal(f.calls.length,1);assert.equal(thumbnails,1);const a=f.c.db.personal.privateSpace.attachments[0],m=f.c.db.materials[0];assert.equal(a.photoThumb.src,src);assert.equal(a.photoThumb.fileId,m.fileId);assert(!a.videoPoster);assert(f.c.validData(f.c.db));f.c.window.privateSpaceTab('files');f.c.window.privateMediaFolder('image');assert(f.c.trackView().includes('src="'+src+'"'));const bad=structuredClone(f.c.db);bad.personal.privateSpace.attachments[0].photoThumb.src='https://outside.example/';assert(!f.c.validData(bad));delete a.photoThumb;const saves=f.saves();f.c.window.privateRememberPhotoThumb(m.fileId,src);assert.equal(f.saves(),saves,'legacy cover generation never creates a snapshot by itself');f.c.confirm=()=>true;f.failSave();await f.c.window.archivePrivateFile(a.id,false);assert(!f.c.db.personal.privateSpace.attachments[0].photoThumb);await f.c.window.archivePrivateFile(a.id,false);assert.equal(f.c.db.personal.privateSpace.attachments[0].photoThumb.src,src);assert.equal(f.calls.length,1);console.log('PASS: new photo thumbnails save atomically, retry without reupload/redecode, validate JPEG-only metadata; legacy thumbnails piggyback on explicit edits and survive rollback.');}
 
 {const f=fixture(),frames=[];let html='';const tray={hidden:false,set innerHTML(s){html=s;frames.push(s)},get innerHTML(){return html}};f.c.document.getElementById=()=>tray;f.c.document.body={classList:{toggle(){}}};const put=f.c.fileOp;f.c.fileOp=async(mode,id,file)=>{f.c.window.LouiePrivateUploadProgress(id,'checking',0,100);f.c.window.LouiePrivateUploadProgress(id,'uploading',2,100);await put(mode,id,file)};f.c.window.privateFileForm();f.input.files=[file(0),file(1)];f.input.onchange();await submit(f);assert(frames.some(s=>s.includes('photo-0.jpg · 100%')&&s.includes('aria-label="当前文件上传进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span style="width:100%"')),'first file reaches 100 independently');const next=frames.findIndex(s=>s.includes('photo-1.jpg · 0%'));assert(next>=0,'next file resets to zero');assert(frames.some(s=>s.includes('photo-0.jpg · 2%')&&s.includes('aria-valuenow="2"><span style="width:2%"')),'2% uses 2% of the track');assert(frames.slice(0,next).some(s=>s.includes('photo-0.jpg · 100%')));assert(html.includes('photo-1.jpg · 100%'));assert(html.includes('2 / 2'));assert(f.list.innerHTML.includes('aria-label="第1个文件进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"'));assert(f.list.innerHTML.includes('aria-label="第2个文件进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"'));console.log('PASS: each queued file has its own progress; completed file shows 100 before next resets to 0; batch counts remain separate.');}
+
+{
+ const f=fixture();
+ let now=1000;
+ f.c.Date=class extends Date{static now(){return now}};
+ const put=f.c.fileOp,save=f.c.save;
+ f.c.fileOp=async(mode,id,file)=>{
+  now+=3000;
+  f.c.window.LouiePrivateUploadProgress(id,'uploading',0,100);
+  now+=20000;
+  f.c.window.LouiePrivateUploadProgress(id,'uploading',100,100);
+  await put(mode,id,file);
+ };
+ f.c.save=async()=>{now+=2000;return save()};
+ f.c.window.privateFileForm();
+ f.input.files=[file(0)];f.input.onchange();
+ await submit(f);
+ assert(f.list.innerHTML.includes('加密准备 3 秒 · 上传与确认 20 秒 · 封面与保存 2 秒'));
+ assert.equal(f.c.db.personal.privateSpace.attachments[0].timing,undefined);
+ console.log('PASS: upload timing separates preparation, confirmed transfer and final save without storing timing in cloud records.');
+}
