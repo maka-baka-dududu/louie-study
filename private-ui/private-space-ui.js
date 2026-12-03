@@ -165,7 +165,19 @@ function drawUpload(batch){
  tray.hidden=!batch.items.length||!batch.started||batch.dismissed;document.body.classList.toggle('private-upload-active',!tray.hidden);if(tray.hidden)return;const count=uploadCount(batch),item=batch.items.find(i=>i.fileId===batch.currentFileId)||batch.items.find(i=>i.phase!=='done')||batch.items.at(-1),percent=uploadItemPercent(item);
  tray.innerHTML=`<div><strong>${batch.busy?'正在上传':count===batch.items.length?'上传完成':'有文件未完成'} · ${count} / ${batch.items.length}</strong><small class="private-upload-current">${item?esc(item.title||item.name):''} · ${percent}%</small><small>${item?esc(item.error||uploadProgressText(item)):''}</small></div><button onclick="privateFileForm()">查看队列</button>${batch.busy&&item&&item.phase!=='pending'&&canStopUpload(item)?`<button onclick="privateStopUpload(${batch.items.indexOf(item)})">终止当前</button>`:''}${!batch.busy&&count===batch.items.length?'<button onclick="privateDismissUploads()" aria-label="收起上传进度">×</button>':''}${uploadProgressBar(percent,'当前文件上传进度')}`;
 }
-window.privateDismissUploads=function(){if(uploadBatch&&!uploadBatch.busy){uploadBatch.dismissed=true;drawUpload(uploadBatch)}};
+function clearUploadAutoClose(batch){if(batch?.autoCloseTimer){if(typeof clearTimeout==='function')clearTimeout(batch.autoCloseTimer);batch.autoCloseTimer=null}}
+function scheduleUploadAutoClose(batch){
+ clearUploadAutoClose(batch);
+ if(!batch?.items.length||batch.busy||uploadCount(batch)!==batch.items.length||typeof setTimeout!=='function')return;
+ batch.autoCloseTimer=setTimeout(()=>{
+  batch.autoCloseTimer=null;
+  if(uploadBatch!==batch||batch.busy||!batch.items.length||uploadCount(batch)!==batch.items.length)return;
+  batch.dismissed=true;
+  drawUpload(batch);
+  if(document.querySelector('#privateFileForm'))closeModal();
+ },1000);
+}
+window.privateDismissUploads=function(){if(uploadBatch&&!uploadBatch.busy){clearUploadAutoClose(uploadBatch);uploadBatch.dismissed=true;drawUpload(uploadBatch)}};
 window.LouiePrivateUploadProgress=function(fileId,phase,loaded,total,reason){const batch=uploadBatch,item=batch?.items.find(i=>i.fileId===fileId);if(!item||item.phase==='done'||item.cancelRequested)return;const changed=item.phase!==phase;item.networkIssue=phase==='retrying'?String(reason||'').slice(0,180):'';item.phase=phase;item.loaded=Math.max(0,loaded||0);item.total=total||0;
  if(['uploading','retrying'].includes(phase)){
   item.uploadPercent=item.total>0?Math.min(99,Math.floor(item.loaded/item.total*100)):0;
@@ -180,6 +192,7 @@ window.privateLocalPosters=new Set();
 function localCoverFor(item){if(item.localCoverPromise)return item.localCoverPromise;if(/^image\//.test(item.mime)||/\.(jpe?g|png|gif|webp|heic|heif|avif|bmp)$/i.test(item.name)){item.localCoverPromise=Promise.resolve().then(()=>window.privatePhotoThumbnail?.(item.file)).then(src=>{const thumb={fileId:item.fileId,src,version:1};return photoThumbOK(thumb)?{photo:true,src}:null}).catch(()=>null);return item.localCoverPromise}if(!/^video\//.test(item.mime)&&! /\.(mp4|m4v|mov|webm|ogv)$/i.test(item.name))return Promise.resolve(null);item.localCoverPromise=Promise.resolve().then(()=>window.privateCaptureVideoInfo?.(item.file)).then(info=>{const src=typeof info?.src==='string'&&info.src.length<=12000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(info.src)?info.src:null,duration=Number.isFinite(info?.duration)&&info.duration>0&&info.duration<1e9?info.duration:null;item.localCover={src,duration};return item.localCover}).catch(()=>null);return item.localCoverPromise}
 async function waitLocalCover(batch,promise){let stop;const cancelled=new Promise((_,reject)=>{stop=()=>reject(Object.assign(Error('上传已终止'),{cancelled:true}));batch.cancelCover=stop});try{return await Promise.race([promise,cancelled])}finally{if(batch.cancelCover===stop)batch.cancelCover=null}}
 async function runUpload(batch,scheduled){
+ clearUploadAutoClose(batch);
  const runQueue=new Set(scheduled);
  batch.runQueue=runQueue;
  batch.busy=true;
@@ -272,6 +285,7 @@ async function runUpload(batch,scheduled){
   batch.busy=false;
   batch.runQueue=null;
   drawUpload(batch);
+  scheduleUploadAutoClose(batch);
   if(owner())render();
  }
 }
@@ -295,7 +309,7 @@ window.privateFileForm=function(){
    <p class="private-upload-hint">上传时可关闭弹窗。请保持网页打开，直到上传完成。单个文件最多 20 GiB。</p>
   </form>`);
  const form=document.querySelector('#privateFileForm'),input=form.elements.file,list=document.querySelector('#privateUploadQueue');
- input.onchange=function(){if(batch.busy)return;if(batch.items.some(i=>i.uploaded&&i.phase!=='done')){batch.notice='请先重试保存已上传的文件，再选择新一批。';drawUpload(batch);return}const files=Array.from(input.files||[]);if(!files.length)return;if(batch.items.some(i=>i.phase!=='done')&&batch.items.length&&!confirm('重新选择会替换尚未上传的队列，继续？'))return;const room=1000-state().attachments.length;if(files.length>room){batch.items=[];batch.started=false;input.value='';batch.notice='本次选择 '+files.length+' 个，剩余记录位置 '+room+' 个。请减少选择；本批尚未开始上传。';drawUpload(batch);return}if(files.some(f=>!f.size||f.size>20*1024**3)){batch.items=[];batch.started=false;input.value='';batch.notice='包含空文件或超过20 GiB的文件，请重新选择；本批尚未开始上传。';drawUpload(batch);return}void window.LouieVault?.clearUploadPreparations?.();batch.items=files.map(file=>({file,name:file.name||'文件',mime:file.type||'application/octet-stream',size:file.size,title:(file.name||'文件').slice(0,160),fileId:uid(),materialId:uid(),attachmentId:uid(),uploaded:false,phase:'pending',loaded:0,total:0,error:''}));batch.categoryLocked=false;batch.started=false;batch.dismissed=false;batch.notice='已选择 '+files.length+' 个，将全部加入上传队列。';drawUpload(batch)};
+ input.onchange=function(){if(batch.busy)return;if(batch.items.some(i=>i.uploaded&&i.phase!=='done')){batch.notice='请先重试保存已上传的文件，再选择新一批。';drawUpload(batch);return}const files=Array.from(input.files||[]);if(!files.length)return;if(batch.items.some(i=>i.phase!=='done')&&batch.items.length&&!confirm('重新选择会替换尚未上传的队列，继续？'))return;const room=1000-state().attachments.length;if(files.length>room){batch.items=[];batch.started=false;input.value='';batch.notice='本次选择 '+files.length+' 个，剩余记录位置 '+room+' 个。请减少选择；本批尚未开始上传。';drawUpload(batch);return}if(files.some(f=>!f.size||f.size>20*1024**3)){batch.items=[];batch.started=false;input.value='';batch.notice='包含空文件或超过20 GiB的文件，请重新选择；本批尚未开始上传。';drawUpload(batch);return}void window.LouieVault?.clearUploadPreparations?.();clearUploadAutoClose(batch);batch.items=files.map(file=>({file,name:file.name||'文件',mime:file.type||'application/octet-stream',size:file.size,title:(file.name||'文件').slice(0,160),fileId:uid(),materialId:uid(),attachmentId:uid(),uploaded:false,phase:'pending',loaded:0,total:0,error:''}));batch.categoryLocked=false;batch.started=false;batch.dismissed=false;batch.notice='已选择 '+files.length+' 个，将全部加入上传队列。';drawUpload(batch)};
  list.oninput=function(e){const i=e.target.dataset?.privateUploadTitle;if(i!==undefined&&!batch.busy){const item=batch.items[Number(i)];if(item&&item.phase!=='done')item.title=String(e.target.value).slice(0,160)}};
  form.onsubmit=async function(e){e.preventDefault();if(batch.busy||!owner())return;if(!batch.items.length){batch.notice='请先选择文件。';drawUpload(batch);return}const runnable=batch.items.filter(i=>['pending','error'].includes(i.phase));if(!runnable.length)return;if(runnable.some(i=>!i.title.trim())){batch.notice='请填写每个文件名称。';drawUpload(batch);return}if(!batch.categoryLocked){batch.category=String(form.elements.categoryId?.value||'');if(!categoryOK(batch.category)){batch.notice='请选择有效分类。';drawUpload(batch);return}batch.categoryLocked=true}for(const item of runnable)item.phase='pending';await runUpload(batch,runnable)};drawUpload(batch);
 };
