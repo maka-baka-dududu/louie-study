@@ -592,8 +592,8 @@ function odmView(){
  if(!filtered.length)return `${bar}<section class="card empty">${all.length?'没有找到匹配的 ODM 客户。':'点击右上角“＋ 新增 ODM 客户”添加第一条记录。'}</section>`;
  const byRegion=new Map();
  for(const r of filtered){const rg=r.region||'其他';if(!byRegion.has(rg))byRegion.set(rg,[]);byRegion.get(rg).push(r)}
- const cols='<colgroup><col style="width:5.5%"><col style="width:5%"><col style="width:8.5%"><col style="width:6.5%"><col style="width:7%"><col style="width:9.5%"><col style="width:9.5%"><col style="width:9%"><col style="width:5%"><col style="width:6.5%"><col style="width:4.5%"><col style="width:5%"><col style="width:5.5%"><col style="width:9.5%"><col style="width:3.5%"></colgroup>';
- const cell=(r,f,v,ml=false,cls='',bold=false)=>`<td class="work-editable-cell ${cls}" title="点击直接编辑" onclick="event.stopPropagation();workOdmInlineEdit('${r.id}','${f}',this,${ml})">${ml?`<div class="work-clamp-3">${esc(v||'—')}</div>`:(bold?`<b>${esc(v||'—')}</b>`:esc(v||'—'))}</td>`;
+ const cols='<colgroup><col style="width:5.5%"><col style="width:4.5%"><col style="width:8%"><col style="width:6%"><col style="width:6.5%"><col style="width:8.5%"><col style="width:8.5%"><col style="width:8%"><col style="width:4.5%"><col style="width:6%"><col style="width:4%"><col style="width:4.5%"><col style="width:5%"><col style="width:17.5%"><col style="width:3%"></colgroup>';
+ const cell=(r,f,v,ml=false,cls='',bold=false,full=false)=>`<td class="work-editable-cell ${cls}" title="点击直接编辑" onclick="event.stopPropagation();workOdmInlineEdit('${r.id}','${f}',this,${ml})">${full?`<div class="work-note-full">${esc(v||'—')}</div>`:ml?`<div class="work-clamp-3">${esc(v||'—')}</div>`:(bold?`<b>${esc(v||'—')}</b>`:esc(v||'—'))}</td>`;
  const sections=[...byRegion.entries()].map(([rg,rows])=>`<section class="work-odm-group">
   <h2 class="work-odm-region">${esc(rg)} <small>${rows.length} 家</small></h2>
   <div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table work-odm-table">${cols}<thead><tr><th>国家/地区</th><th>类型</th><th>客户</th><th>合作状态</th><th>项目进展</th><th>产品/方向</th><th>合作型号</th><th>后续机会</th><th>订单总量</th><th>26年出货</th><th>潜力</th><th>联系人</th><th>联系方式</th><th>备注</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr>
@@ -610,7 +610,7 @@ function odmView(){
    ${cell(r,'potential',r.potential,false)}
    ${cell(r,'contact',r.contact,false)}
    ${cell(r,'contactInfo',r.contactInfo,false,'work-odm-contact')}
-   ${cell(r,'note',r.note,true)}
+   ${cell(r,'note',r.note,true,'',false,true)}
    <td><button type="button" class="work-ghost-btn" title="弹窗编辑或删除" onclick="event.stopPropagation();workOdmForm('${r.id}')">⋯</button></td>
   </tr>`).join('')}</tbody></table></div>
  </section>`).join('');
@@ -875,6 +875,7 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-odm-table th,.work-odm-table td {padding:9px 8px;overflow-wrap:anywhere}
 .work-odm-table td b {font-size:12.5px}
 .work-odm-table .work-clamp-3 {max-width:none;font-size:12px;line-height:1.5}
+.work-note-full {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:12px;color:var(--ink)}
 .work-odm-table .work-odm-badge {padding:2px 8px;font-size:11.5px}
 .work-odm-contact {word-break:break-all;font-size:11.5px;color:var(--muted)}
 @media(max-width:860px){.work-fact-grid{grid-template-columns:minmax(0,1fr)}.work-mail-columns{grid-template-columns:minmax(0,1fr)}}
