@@ -63,56 +63,144 @@ function customerMatches(row){
 function recentContact(history){
  return history.reduce((latest,entry)=>entry.date>latest?entry.date:latest,'');
 }
+function linkifyMailLine(line){
+ return esc(line)
+  .replace(/(https?:\/\/[^\s<>"'()]+)/g,'<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>')
+  .replace(/([a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,})/g,'<a href="mailto:$1">$1</a>');
+}
+function renderMailParagraphs(text,allowSig=true){
+ const paras=text.trim().split(/\n{2,}/).map(p=>p.trim()).filter(Boolean);
+ if(!paras.length)return '<p class="muted">（无正文内容）</p>';
+ const sigRe=/^(--\s*$|Best regards|Kind regards|Warm regards|Regards|Thanks|Thank you|Sincerely|Cheers|BR,|B\.?R\.?[,:]?|此致|祝好|顺颂商祺|谢谢|感谢)/i;
+ let sigStart=-1;
+ if(allowSig&&paras.length>1){
+  for(let i=Math.max(1,paras.length-3);i<paras.length;i++){
+   if(sigRe.test(paras[i])){sigStart=i;break}
+  }
+ }
+ return paras.map((p,i)=>{
+  const html=p.split('\n').map(l=>linkifyMailLine(l)).join('<br>');
+  if(sigStart>=0&&i>=sigStart)return `<p class="work-mail-p work-mail-sig">${html}</p>`;
+  return `<p class="work-mail-p">${html}</p>`;
+ }).join('');
+}
+function formatRichMail(raw){
+ const clean=String(raw||'').replace(/\r\n?/g,'\n').trim();
+ if(!clean)return '<div class="work-mail-card"><p class="muted">暂无原文</p></div>';
+ const lines=clean.split('\n');
+ const headerRe=/^(From|To|Cc|Bcc|Date|Sent|Subject|Reply-To|发件人|收件人|抄送|日期|时间|主题|文件夹)\s*[:：]\s*(.+)$/i;
+ const headers=[];
+ let idx=0;
+ while(idx<lines.length){
+  const ln=lines[idx].trim();
+  if(!ln){if(headers.length){idx++;break}idx++;continue}
+  const m=ln.match(headerRe);
+  if(m&&headers.length<10){headers.push([m[1],m[2].trim()]);idx++}
+  else break;
+ }
+ const bodyLines=lines.slice(idx);
+ const quoteRe=/^(On .+ wrote:|-{3,}\s*Original Message|-{3,}\s*Forwarded message|_{5,}|在 .+ 写道[:：]|From:\s+.+@.+|发件人[:：]\s+.+@.+)/i;
+ let splitAt=-1;
+ for(let i=0;i<bodyLines.length;i++){
+  const t=bodyLines[i].trim();
+  if(i>0&&quoteRe.test(t)){splitAt=i;break}
+  if(i>1&&/^>/.test(t)&&bodyLines.slice(i,i+3).filter(x=>/^>/.test(x.trim())).length>=2){splitAt=i;break}
+ }
+ const mainText=(splitAt>=0?bodyLines.slice(0,splitAt):bodyLines).join('\n').trim();
+ const quoteText=splitAt>=0?bodyLines.slice(splitAt).join('\n').trim():'';
+ const headerHtml=headers.length?`<dl class="work-mail-headers">${headers.map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${linkifyMailLine(v)}</dd></div>`).join('')}</dl>`:'';
+ const quoteHtml=quoteText?`<details class="work-mail-quote"><summary>展开引用历史邮件</summary><div class="work-mail-quote-body">${renderMailParagraphs(quoteText,false)}</div></details>`:'';
+ return `<div class="work-mail-card">${headerHtml}<div class="work-mail-body">${renderMailParagraphs(mainText||clean,true)}${quoteHtml}</div></div>`;
+}
+function formatBackgroundBlocks(text){
+ const clean=String(text||'').replace(/\r\n?/g,'\n').trim();
+ if(!clean)return '<p class="muted">待补充</p>';
+ const parts=clean.split(/(?=【[^】]{2,16}】)/).map(s=>s.trim()).filter(Boolean);
+ if(parts.length===1&&!/^【/.test(parts[0]))return `<div class="work-bg-block"><p>${linkifyMailLine(parts[0]).replace(/\n/g,'<br>')}</p></div>`;
+ return parts.map(part=>{
+  const m=part.match(/^【([^】]{2,16})】\s*([\s\S]*)$/);
+  if(!m)return `<div class="work-bg-block"><p>${linkifyMailLine(part).replace(/\n/g,'<br>')}</p></div>`;
+  const isFact=/核实|事实/.test(m[1]);
+  return `<div class="work-bg-block ${isFact?'is-fact':'is-claim'}"><span class="work-bg-label">${esc(m[1])}</span><p>${linkifyMailLine(m[2].trim()).replace(/\n/g,'<br>')}</p></div>`;
+ }).join('');
+}
+window.workCopyText=async function(btn){
+ const txt=btn?.dataset?.copy||'';
+ if(!txt)return;
+ try{await navigator.clipboard.writeText(txt);const old=btn.textContent;btn.textContent='已复制';setTimeout(()=>{btn.textContent=old},1400)}
+ catch{toast('复制失败，请手动选中复制')}
+};
+function stageTone(stage){
+ return {'新询盘':'st-new','已回复':'st-replied','样品阶段':'st-sample','报价跟进':'st-quote','已成交':'st-won','暂停':'st-paused'}[stage]||'st-new';
+}
 function customerView(){
  const viewedMail=inboxViewId?inquiryInboxRows().find(x=>x.id===inboxViewId):null;
  if(viewedMail){
   return `<section class="card work-mail-page">
-   <div class="work-customer-head"><div><h2>${esc(viewedMail.subject||'无主题邮件')}</h2><span>${esc([viewedMail.sender,viewedMail.date,viewedMail.folder].filter(Boolean).join(' · '))}</span></div></div>
-   <div class="work-mail-columns">
-    <div><h3>中文翻译</h3>${viewedMail.translationZh?`<pre class="work-mail-preview">${esc(viewedMail.translationZh)}</pre>`:'<p class="muted">暂未生成中文翻译。点击顶部“让 Antigravity 整理新邮件”后会自动补齐中文翻译并整理客户档案。</p>'}</div>
-    <div><h3>邮件原文</h3><pre class="work-mail-preview">${esc(viewedMail.mail)}</pre></div>
+   <div class="work-mail-page-head">
+    <div><span class="work-eyebrow">待归档询盘</span><h2>${esc(viewedMail.subject||'无主题邮件')}</h2><div class="work-meta-pills">${[viewedMail.sender,viewedMail.date,viewedMail.folder].filter(Boolean).map(v=>`<span>${esc(v)}</span>`).join('')}</div></div>
+    <div class="actions"><button type="button" class="primary" onclick="workTriggerAntigravityInquiries()">让 Antigravity 整理新邮件</button><button type="button" onclick="workDismissInboxInquiry('${esc(viewedMail.id)}')">忽略此邮件</button></div>
    </div>
-   <div class="actions" style="margin-top:14px"><button type="button" class="primary" onclick="workTriggerAntigravityInquiries()">让 Antigravity 整理新邮件</button><button type="button" onclick="workDismissInboxInquiry('${esc(viewedMail.id)}')">忽略此邮件</button></div>
+   <div class="work-mail-columns">
+    <div class="work-mail-pane"><div class="work-pane-head"><h3>中文翻译</h3></div>${viewedMail.translationZh?`<div class="work-mail-card"><div class="work-mail-body">${renderMailParagraphs(viewedMail.translationZh,false)}</div></div>`:'<div class="work-mail-card"><p class="muted">暂未生成中文翻译。点击右上角“让 Antigravity 整理新邮件”后会自动补齐中文翻译并整理客户档案。</p></div>'}</div>
+    <div class="work-mail-pane"><div class="work-pane-head"><h3>邮件原文</h3><button type="button" class="work-ghost-btn" data-copy="${esc(viewedMail.mail)}" onclick="workCopyText(this)">复制原文</button></div>${formatRichMail(viewedMail.mail)}</div>
+   </div>
   </section>`;
  }
  const selected=customerRows().find(row=>row.id===customerId);
  if(selected){
   const history=selected.history.slice().reverse().sort((a,b)=>b.date.localeCompare(a.date));
+  const facts=[['年营收',selected.revenue||'待核查'],['体量 · 人数',selected.scale||'待核查'],['海关数据',selected.customs||'待核查']];
   return `<section class="card work-customer-profile">
-   <div class="work-customer-head"><div><h2>${esc(selected.name)}</h2><span>${esc([selected.country,selected.contact,selected.email].filter(Boolean).join(' · '))}</span></div><span class="tag">${esc(selected.stage)}</span></div>
+   <div class="work-customer-head">
+    <div>
+     <span class="work-eyebrow">Cudy 客户档案</span>
+     <h2>${esc(selected.name)}</h2>
+     <div class="work-meta-pills">
+      ${selected.country?`<span>${esc(selected.country)}</span>`:''}
+      ${selected.contact?`<span>联系人：${esc(selected.contact)}</span>`:''}
+      ${selected.email?`<span><a href="mailto:${esc(selected.email)}">${esc(selected.email)}</a></span>`:''}
+      ${selected.website&&sourceLinkOK(selected.website)?`<span><a href="${esc(selected.website)}" target="_blank" rel="noopener noreferrer">${esc(selected.website.replace(/^https?:\/\//,'').replace(/\/$/,''))} ↗</a></span>`:''}
+     </div>
+    </div>
+    <span class="work-stage-badge ${stageTone(selected.stage)}">${esc(selected.stage)}</span>
+   </div>
+   <div class="work-fact-grid">${facts.map(([k,v])=>`<div class="work-fact-card"><span class="work-fact-label">${k}</span><div class="work-fact-val">${esc(v)}</div></div>`).join('')}</div>
    <div class="work-customer-columns">
-    <div><h3>客户背景</h3><div class="work-customer-facts">${[['年营收',selected.revenue],['体量 / 人数',selected.scale],['海关数据',selected.customs]].filter(([,v])=>v).map(([k,v])=>`<p><b>${k}：</b>${esc(v)}</p>`).join('')}</div>${selected.background?`<p class="session-note">${esc(selected.background)}</p>`:'<p class="muted">待补充</p>'}${externalWorkLink(selected.website,'官网或背景来源 ↗')}</div>
-    <div><h3>下一步</h3><p class="session-note">${esc(selected.nextStep||'待安排')}</p>${selected.followUp?`<time datetime="${selected.followUp}">${selected.followUp}</time>`:''}</div>
+    <div class="work-detail-panel"><h3>客户背景</h3><div class="work-bg-stack">${formatBackgroundBlocks(selected.background)}</div></div>
+    <div class="work-detail-panel"><h3>下一步跟进</h3><p class="work-next-step">${esc(selected.nextStep||'待安排')}</p>${selected.followUp?`<div class="work-followup-pill">计划跟进：<time datetime="${selected.followUp}">${selected.followUp}</time></div>`:''}</div>
    </div>
   </section>
-  <section class="work-customer-history"><div class="work-customer-head"><h2>沟通记录</h2><button class="primary" onclick="workContactForm()">＋ 记录沟通</button></div>
-   ${history.map(entry=>`<details class="card work-note"><summary><span><b>${esc(entry.subject)}</b><small>${entry.date} · ${esc(entry.kind)}</small></span></summary>
-    ${entry.summary?`<p class="session-note">${esc(entry.summary)}</p>`:''}
-    ${entry.body?`<details><summary>邮件原文</summary><p class="session-note">${esc(entry.body)}</p></details>`:''}
-    <div class="actions">${externalWorkLink(entry.source,'打开原邮件 ↗')}<button onclick="workContactForm('${entry.id}')">编辑记录</button></div>
+  <section class="work-customer-history"><div class="work-customer-head"><h2>沟通记录 <small>${history.length} 条</small></h2><button class="primary" onclick="workContactForm()">＋ 记录沟通</button></div>
+   ${history.map((entry,idx)=>`<details class="card work-comm-card" ${idx===0?'open':''}><summary><div class="work-comm-summary"><span class="work-kind-pill ${entry.kind==='我方回复'?'is-out':'is-in'}">${esc(entry.kind)}</span><b>${esc(entry.subject)}</b></div><time class="work-comm-date">${entry.date}</time></summary>
+    <div class="work-comm-body">
+     ${entry.summary?`<div class="work-comm-digest"><span class="work-eyebrow">沟通摘要</span><p>${linkifyMailLine(entry.summary).replace(/\n/g,'<br>')}</p></div>`:''}
+     ${entry.body?`<details class="work-raw-mail"><summary><span>邮件原文</span><button type="button" class="work-ghost-btn" data-copy="${esc(entry.body)}" onclick="event.stopPropagation();event.preventDefault();workCopyText(this)">复制原文</button></summary>${formatRichMail(entry.body)}</details>`:''}
+     <div class="actions work-comm-actions">${externalWorkLink(entry.source,'打开原邮件 ↗')}<button onclick="workContactForm('${entry.id}')">编辑记录</button></div>
+    </div>
    </details>`).join('')||'<p class="muted">暂无沟通记录。</p>'}
   </section>`;
  }
  const pending=inquiryInboxRows();
  if(!triggerChecked&&owner()){triggerChecked=true;void window.workCheckInquiryTrigger?.(true)}
  const needsBridgeRefresh=/重启|刷新/.test(triggerStatusText);
- const triggerBanner=`<div class="card work-trigger-banner" role="status"><span>${esc(triggerStatusText||'Antigravity 桥接就绪：点击右上角按钮后，本机 1 分钟内自动读取苹果邮箱并整理。')}</span><div class="actions"><button type="button" onclick="workCheckInquiryTrigger()">刷新状态</button><button type="button" class="${needsBridgeRefresh?'primary':''}" onclick="workCopyBridgeHint()">${needsBridgeRefresh?'复制刷新指令（需刷新桥接）':'重启后刷新桥接提醒'}</button></div></div>`;
+ const triggerBanner=`<div class="card work-trigger-banner" role="status"><div class="work-trigger-dot ${needsBridgeRefresh?'is-warn':''}"></div><span>${esc(triggerStatusText||'Antigravity 桥接就绪：新邮件 1 分钟内自动读取并整理。')}</span><div class="actions"><button type="button" onclick="workCheckInquiryTrigger()">刷新状态</button><button type="button" class="${needsBridgeRefresh?'primary':''}" onclick="workCopyBridgeHint()">${needsBridgeRefresh?'复制刷新指令':'桥接指令'}</button></div></div>`;
  const inboxHtml=pending.length?`<section class="card work-inquiry-inbox" aria-label="待归档询盘">
-  <div class="work-customer-head"><div><h2>待归档询盘（${pending.length}）</h2><span>来自苹果邮箱 ${esc(pending[0].folder||'Cudy / 客户 / 开发信')} · 点击邮件标题查看原文与中文翻译</span></div></div>
+  <div class="work-customer-head"><div><h2>待归档询盘 <small>${pending.length} 封</small></h2><span>来自苹果邮箱 ${esc(pending[0].folder||'Cudy / 客户 / 开发信')} · 点击查看排版原文与中文翻译</span></div></div>
   <div class="work-inbox-list">${pending.map(item=>`<div class="row work-inbox-row"><button type="button" class="work-inbox-open" onclick="workOpenInboxMail('${esc(item.id)}')"><b>${esc(item.subject||'无主题邮件')}</b><small>${esc([item.sender,item.date,item.translationZh?'含中文翻译':''].filter(Boolean).join(' · '))}</small></button><div class="actions"><button type="button" onclick="workDismissInboxInquiry('${esc(item.id)}')">忽略</button></div></div>`).join('')}</div>
  </section>`:'';
  const rows=customerRows().filter(customerMatches).map(row=>({row,recent:recentContact(row.history)}))
   .sort((a,b)=>b.recent.localeCompare(a.recent)||a.row.name.localeCompare(b.row.name));
  const tableHtml=rows.length?`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table"><thead><tr><th>客户公司</th><th>地区</th><th>联系人</th><th>邮箱</th><th>年营收</th><th>体量 / 人数</th><th>海关数据</th><th>背景</th><th>阶段 / 跟进</th></tr></thead><tbody>${rows.map(({row,recent})=>`<tr onclick="workOpenCustomer('${row.id}')" tabindex="0" onkeydown="if(event.key==='Enter')workOpenCustomer('${row.id}')">
-  <td><b>${esc(row.name)}</b>${row.website?`<small>${esc(row.website.replace(/^https?:\/\//,'').slice(0,40))}</small>`:''}</td>
-  <td>${esc(row.country||'—')}</td>
-  <td>${esc(row.contact||'—')}</td>
+  <td class="work-col-company"><b>${esc(row.name)}</b>${row.website?`<small>${esc(row.website.replace(/^https?:\/\//,'').replace(/\/$/,'').slice(0,40))}</small>`:''}</td>
+  <td class="work-col-nowrap">${esc(row.country||'—')}</td>
+  <td class="work-col-contact">${esc(row.contact||'—')}</td>
   <td class="work-cell-email">${esc(row.email||'—')}</td>
-  <td>${esc(row.revenue||'—')}</td>
-  <td>${esc(row.scale||'—')}</td>
-  <td class="work-cell-clamp">${esc(row.customs||'—')}</td>
-  <td class="work-cell-clamp">${esc(row.background||'—')}</td>
-  <td><span class="tag">${esc(row.stage)}</span><small>${recent?'最近：'+recent:''}</small>${row.followUp?`<small>跟进：${row.followUp}</small>`:''}</td>
+  <td><div class="work-clamp-3">${esc(row.revenue||'—')}</div></td>
+  <td><div class="work-clamp-3">${esc(row.scale||'—')}</div></td>
+  <td><div class="work-clamp-3">${esc(row.customs||'—')}</div></td>
+  <td><div class="work-clamp-3">${esc(row.background||'—')}</div></td>
+  <td class="work-col-stage"><span class="work-stage-badge ${stageTone(row.stage)}">${esc(row.stage)}</span><small>${recent?'最近 '+recent:''}</small>${row.followUp?`<small>跟进 ${row.followUp}</small>`:''}</td>
  </tr>`).join('')}</tbody></table></div>`:`<section class="card empty">${query?'没有找到匹配的客户。':'添加第一个 Cudy 客户，集中查看背景与跟进。'}</section>`;
  return `${triggerBanner}${inboxHtml}${tableHtml}`;
 }
@@ -454,20 +542,20 @@ function odmView(){
  const sections=[...byRegion.entries()].map(([rg,rows])=>`<section class="work-odm-group">
   <h2 class="work-odm-region">${esc(rg)} <small>${rows.length} 家</small></h2>
   <div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table work-odm-table"><thead><tr><th>国家/地区</th><th>类型</th><th>客户</th><th>合作状态</th><th>项目进展</th><th>产品/方向</th><th>合作型号</th><th>后续机会</th><th>订单总量</th><th>26年出货</th><th>业务潜力</th><th>联系人</th><th>联系方式</th><th>备注</th></tr></thead><tbody>${rows.map(r=>`<tr onclick="workOdmForm('${r.id}')" tabindex="0" onkeydown="if(event.key==='Enter')workOdmForm('${r.id}')">
-   <td><b>${esc(r.country||'—')}</b></td>
-   <td>${esc(r.type||'—')}</td>
+   <td class="work-col-nowrap"><b>${esc(r.country||'—')}</b></td>
+   <td class="work-col-nowrap">${esc(r.type||'—')}</td>
    <td><b>${esc(r.name)}</b></td>
-   <td><span class="work-odm-badge st-${r.status}">${esc(r.status)}</span></td>
+   <td class="work-col-nowrap"><span class="work-odm-badge st-${r.status}">${esc(r.status)}</span></td>
    <td>${esc(r.progress||'—')}</td>
-   <td class="work-cell-clamp">${esc(r.product||'—')}</td>
-   <td class="work-cell-clamp">${esc(r.models||'—')}</td>
-   <td class="work-cell-clamp">${esc(r.opportunity||'—')}</td>
-   <td>${esc(r.volume||'—')}</td>
-   <td>${esc(r.shipment26||'—')}</td>
-   <td>${esc(r.potential||'—')}</td>
-   <td>${esc(r.contact||'—')}</td>
+   <td><div class="work-clamp-3">${esc(r.product||'—')}</div></td>
+   <td><div class="work-clamp-3">${esc(r.models||'—')}</div></td>
+   <td><div class="work-clamp-3">${esc(r.opportunity||'—')}</div></td>
+   <td class="work-col-nowrap">${esc(r.volume||'—')}</td>
+   <td class="work-col-nowrap">${esc(r.shipment26||'—')}</td>
+   <td class="work-col-nowrap">${esc(r.potential||'—')}</td>
+   <td class="work-col-nowrap">${esc(r.contact||'—')}</td>
    <td class="work-cell-email">${esc(r.contactInfo||'—')}</td>
-   <td class="work-cell-clamp">${esc(r.note||'—')}</td>
+   <td><div class="work-clamp-3">${esc(r.note||'—')}</div></td>
   </tr>`).join('')}</tbody></table></div>
  </section>`).join('');
  return `<div class="work-odm-toolbar">${stats}</div>${regionBar}${sections}`;
@@ -607,39 +695,111 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-customer-row {grid-template-columns:minmax(0,1fr) auto;margin:0;overflow-wrap:anywhere}
 .work-customer-row > span:last-child {text-align:right}
 .work-inquiry-inbox {margin-bottom:18px}
-.work-inbox-row {align-items:center;flex-wrap:wrap;gap:10px}
+.work-inbox-list {display:grid;gap:6px;margin-top:12px}
+.work-inbox-row {align-items:center;flex-wrap:wrap;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;transition:background .15s,border-color .15s}
+.work-inbox-row:hover {background:var(--bg,#f8f9fb);border-color:color-mix(in srgb,var(--ink,#222) 18%,transparent)}
 .work-inbox-row > div:first-child {flex:1 1 220px;min-width:0}
-.work-inbox-row b {display:block;overflow-wrap:anywhere}
+.work-inbox-row b {display:block;font-size:14px;overflow-wrap:anywhere}
 .work-inbox-row small {display:block;color:var(--muted);font-size:12px;margin-top:4px;overflow-wrap:anywhere}
-.work-mail-preview {white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.75 system-ui,-apple-system,sans-serif;background:var(--bg,#f6f7f9);border:1px solid var(--line);border-radius:10px;padding:14px;max-height:55dvh;overflow:auto;margin:12px 0 16px}
-.work-inbox-open {flex:1 1 220px;min-width:0;text-align:left;border:0!important;background:transparent!important;padding:6px 4px;box-shadow:none!important}
-.work-inbox-open:hover b {text-decoration:underline}
-.work-mail-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:12px}
-.work-trigger-banner {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:0 0 14px;padding:12px 16px;font-size:13px}
+.work-inbox-open {flex:1 1 220px;min-width:0;text-align:left;border:0!important;background:transparent!important;padding:2px 4px;box-shadow:none!important}
+.work-inbox-open:hover b {color:var(--accent,var(--ink))}
+.work-eyebrow {display:inline-block;font-size:11px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin-bottom:4px}
+.work-meta-pills {display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.work-meta-pills span {display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;color:var(--muted);background:var(--bg,#f5f6f8);border:1px solid var(--line)}
+.work-meta-pills a {color:inherit;text-decoration:none}
+.work-meta-pills a:hover {text-decoration:underline;color:var(--ink)}
+.work-mail-page-head {display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:14px;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.work-mail-page-head h2 {margin:2px 0 0;font-size:20px;line-height:1.35}
+.work-mail-columns {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;margin-top:16px}
+.work-mail-pane {min-width:0;display:flex;flex-direction:column}
+.work-pane-head {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px}
+.work-pane-head h3 {margin:0;font-size:13px;font-weight:600;color:var(--muted);letter-spacing:.04em}
+.work-ghost-btn {font-size:12px;padding:4px 10px;border-radius:7px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer;transition:background .15s,color .15s}
+.work-ghost-btn:hover {background:var(--bg,#f3f4f6);color:var(--ink)}
+.work-mail-card {background:var(--bg,#f9fafb);border:1px solid var(--line);border-radius:12px;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.work-mail-headers {margin:0;padding:12px 16px;background:color-mix(in srgb,var(--card,#fff) 75%,var(--bg,#f5f6f8));border-bottom:1px solid var(--line);display:grid;gap:6px;font-size:12.5px}
+.work-mail-headers > div {display:grid;grid-template-columns:72px minmax(0,1fr);gap:10px;align-items:baseline}
+.work-mail-headers dt {color:var(--muted);font-weight:600;font-size:11.5px;text-transform:uppercase;letter-spacing:.03em}
+.work-mail-headers dd {margin:0;color:var(--ink);overflow-wrap:anywhere;line-height:1.5}
+.work-mail-body {padding:16px 18px;max-height:58dvh;overflow:auto;font:13.5px/1.8 system-ui,-apple-system,'PingFang SC',sans-serif;color:var(--ink)}
+.work-mail-p {margin:0 0 12px;overflow-wrap:anywhere}
+.work-mail-p:last-child {margin-bottom:0}
+.work-mail-p a,.work-mail-headers dd a {color:var(--accent,#2563eb);text-decoration:none}
+.work-mail-p a:hover,.work-mail-headers dd a:hover {text-decoration:underline}
+.work-mail-sig {margin-top:16px;padding-top:12px;border-top:1px dashed var(--line);color:var(--muted);font-size:12.5px;line-height:1.7}
+.work-mail-sig + .work-mail-sig {margin-top:8px;padding-top:0;border-top:0}
+.work-mail-quote {margin-top:16px;border-top:1px solid var(--line);padding-top:10px}
+.work-mail-quote > summary {cursor:pointer;display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);padding:4px 10px;border-radius:999px;background:var(--card,#fff);border:1px solid var(--line);list-style:none}
+.work-mail-quote > summary:hover {color:var(--ink)}
+.work-mail-quote-body {margin-top:10px;padding:12px 14px;border-left:3px solid var(--line);background:color-mix(in srgb,var(--card,#fff) 60%,transparent);color:var(--muted);font-size:12.5px;line-height:1.7;border-radius:0 8px 8px 0}
+.work-fact-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}
+.work-fact-card {background:var(--bg,#f8f9fb);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
+.work-fact-label {display:block;font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--muted);margin-bottom:6px}
+.work-fact-val {font-size:13px;line-height:1.6;color:var(--ink);overflow-wrap:anywhere}
+.work-detail-panel {background:var(--bg,#fafbfc);border:1px solid var(--line);border-radius:12px;padding:16px 18px!important;border-top:1px solid var(--line)!important}
+.work-detail-panel h3 {font-size:13px;font-weight:600;color:var(--muted);letter-spacing:.04em;margin:0 0 12px!important}
+.work-bg-stack {display:grid;gap:10px}
+.work-bg-block {padding:10px 12px;border-radius:9px;background:var(--card,#fff);border:1px solid var(--line)}
+.work-bg-block.is-fact {border-left:3px solid #2f855a}
+.work-bg-block.is-claim {border-left:3px solid #3182ce}
+.work-bg-label {display:inline-block;font-size:11px;font-weight:600;color:var(--muted);margin-bottom:5px}
+.work-bg-block p {margin:0;font-size:13.5px;line-height:1.7;overflow-wrap:anywhere}
+.work-next-step {margin:0;font-size:14px;line-height:1.75;color:var(--ink);white-space:pre-wrap}
+.work-followup-pill {display:inline-flex;align-items:center;margin-top:12px;padding:4px 10px;border-radius:999px;font-size:12px;background:var(--card,#fff);border:1px solid var(--line);color:var(--muted)}
+.work-comm-card {margin-top:12px;padding:0!important;overflow:hidden;border-radius:14px}
+.work-comm-card > summary {display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 18px;cursor:pointer;list-style:none;transition:background .15s}
+.work-comm-card > summary:hover {background:var(--bg,#f8f9fb)}
+.work-comm-summary {display:flex;align-items:center;gap:10px;min-width:0;flex:1}
+.work-comm-summary b {font-size:14.5px;line-height:1.4;overflow-wrap:anywhere}
+.work-comm-date {flex:none;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.work-kind-pill {flex:none;font-size:11px;font-weight:600;padding:3px 9px;border-radius:999px}
+.work-kind-pill.is-in {background:#e0edff;color:#1d4ed8}
+.work-kind-pill.is-out {background:#dcfce7;color:#15803d}
+.work-comm-body {padding:0 18px 16px;border-top:1px solid var(--line);display:grid;gap:12px}
+.work-comm-digest {margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--bg,#f8f9fb);border:1px solid var(--line)}
+.work-comm-digest p {margin:2px 0 0;font-size:13.5px;line-height:1.75;overflow-wrap:anywhere}
+.work-raw-mail {border:1px solid var(--line);border-radius:12px;background:var(--card,#fff);overflow:hidden}
+.work-raw-mail > summary {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;cursor:pointer;font-size:13px;font-weight:600;color:var(--ink);background:var(--bg,#f8f9fb);list-style:none}
+.work-raw-mail > summary:hover {background:color-mix(in srgb,var(--bg,#f8f9fb) 70%,var(--line))}
+.work-raw-mail .work-mail-card {border:0;border-radius:0;box-shadow:none;border-top:1px solid var(--line)}
+.work-comm-actions {padding-top:4px}
+.work-stage-badge {display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.work-stage-badge.st-new {background:#e0f2fe;color:#0369a1}
+.work-stage-badge.st-replied {background:#ede9fe;color:#6d28d9}
+.work-stage-badge.st-sample {background:#fef3c7;color:#b45309}
+.work-stage-badge.st-quote {background:#ffedd5;color:#c2410c}
+.work-stage-badge.st-won {background:#dcfce7;color:#15803d}
+.work-stage-badge.st-paused {background:#f1f5f9;color:#475569}
+.work-trigger-banner {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:0 0 14px;padding:10px 14px;font-size:12.5px;border-radius:12px}
+.work-trigger-dot {width:8px;height:8px;border-radius:50%;background:#16a34a;flex:none;box-shadow:0 0 0 3px rgba(22,163,74,.16)}
+.work-trigger-dot.is-warn {background:#d97706;box-shadow:0 0 0 3px rgba(217,119,6,.18)}
 .work-trigger-banner > span {flex:1 1 240px;min-width:0;color:var(--muted)}
-.work-trigger-banner button {font-size:12px;padding:6px 10px}
-.work-customer-table-wrap {padding:0;overflow-x:auto}
-.work-customer-table {width:100%;border-collapse:collapse;font-size:13px;min-width:920px}
-.work-customer-table th,.work-customer-table td {text-align:left;vertical-align:top;padding:12px 13px;border-bottom:1px solid var(--line)}
-.work-customer-table th {font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap;background:var(--bg,#f8f9fb)}
+.work-trigger-banner button {font-size:12px;padding:5px 10px;border-radius:8px}
+.work-customer-table-wrap {padding:0;overflow:auto;border-radius:14px;box-shadow:0 1px 3px rgba(15,23,42,.04)}
+.work-customer-table {width:100%;border-collapse:separate;border-spacing:0;font-size:13px;min-width:980px}
+.work-customer-table th,.work-customer-table td {text-align:left;vertical-align:top;padding:13px 14px;border-bottom:1px solid var(--line)}
+.work-customer-table thead th {position:sticky;top:0;z-index:2;font-size:11.5px;letter-spacing:.03em;color:var(--muted);font-weight:600;white-space:nowrap;background:var(--bg,#f8f9fb)}
 .work-customer-table tbody tr {cursor:pointer;transition:background .12s}
-.work-customer-table tbody tr:hover {background:var(--accent-soft,#f2f5ff)}
+.work-customer-table tbody tr:hover td {background:var(--accent-soft,#f4f7ff)}
 .work-customer-table tbody tr:last-child td {border-bottom:0}
-.work-customer-table td b {display:block;font-size:14px}
-.work-customer-table td small {display:block;font-size:11px;color:var(--muted);margin-top:3px;white-space:nowrap}
-.work-cell-email {word-break:break-all;min-width:150px}
-.work-cell-clamp {max-width:220px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
-.work-customer-facts p {margin:4px 0;font-size:13px;line-height:1.6}
-.work-odm-toolbar,.work-odm-regions {display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
-.work-odm-pill,.work-odm-badge {display:inline-block;padding:4px 10px;border-radius:6px;font-size:12px;font-weight:600;border:1px solid transparent}
+.work-customer-table td b {display:block;font-size:13.5px;line-height:1.4}
+.work-customer-table td small {display:block;font-size:11.5px;color:var(--muted);margin-top:4px;white-space:nowrap}
+.work-col-company {min-width:190px;max-width:240px}
+.work-col-nowrap {white-space:nowrap}
+.work-col-contact {min-width:110px;max-width:160px}
+.work-col-stage {white-space:nowrap}
+.work-cell-email {word-break:break-all;min-width:155px;max-width:200px;color:var(--muted);font-size:12.5px}
+.work-clamp-3 {display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.55;max-width:230px;font-size:12.5px}
+.work-odm-toolbar,.work-odm-regions {display:flex;flex-wrap:wrap;gap:7px;margin-bottom:12px}
+.work-odm-pill,.work-odm-badge {display:inline-flex;align-items:center;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:600;border:1px solid transparent;white-space:nowrap}
 .work-odm-pill.is-active {outline:2px solid var(--ink,#222);outline-offset:1px}
-.st-已合作 {background:#c6efce!important;color:#145224!important}
-.st-跟进中 {background:#bdd7ee!important;color:#143d66!important}
-.st-待开发 {background:#ffc7ce!important;color:#7a1c24!important}
-.work-odm-region {font-size:16px;margin:22px 0 10px;display:flex;align-items:center;gap:10px}
-.work-odm-region small {font-size:12px;font-weight:400;color:var(--muted)}
+.st-已合作 {background:#dcfce7!important;color:#166534!important;border-color:#bbf7d0!important}
+.st-跟进中 {background:#dbeafe!important;color:#1e40af!important;border-color:#bfdbfe!important}
+.st-待开发 {background:#ffe4e6!important;color:#9f1239!important;border-color:#fecdd3!important}
+.work-odm-region {font-size:15px;font-weight:700;margin:24px 0 10px;padding-left:10px;border-left:3px solid var(--accent,#2563eb);display:flex;align-items:center;gap:8px}
+.work-odm-region small {font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;background:var(--bg,#f3f4f6);color:var(--muted)}
 .work-odm-table {min-width:1280px}
-@media(max-width:750px){.work-mail-columns{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:860px){.work-fact-grid{grid-template-columns:minmax(0,1fr)}.work-mail-columns{grid-template-columns:minmax(0,1fr)}}
 .work-company-cards {display:grid;gap:12px;margin-top:12px}
 .work-company-card {display:flex;align-items:center;gap:12px;padding:10px 14px;margin:0}
 .work-company-enter {flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:12px;border:0!important;background:transparent!important;text-align:left;padding:8px 4px;box-shadow:none!important}
