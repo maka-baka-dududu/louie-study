@@ -17,3 +17,5 @@
 - `hd-shusu-*`、`zi-shusu-*` · [蜀素帖](https://commons.wikimedia.org/wiki/File:蜀素帖.jpg)，国立故宫博物院藏。底图 14898 × 792。
 
 [公版标记](https://creativecommons.org/publicdomain/mark/1.0/)
+
+`full-lanting.jpg` 和 `full-shusu.jpg` 分别保留上述神龙本正文扫描和《蜀素帖》全卷扫描。后续收录的单字图仍直接从上述同源扫描裁切，原先的文件编号继续可用。

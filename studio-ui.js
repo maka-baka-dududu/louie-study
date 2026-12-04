@@ -22,9 +22,9 @@ const scriptModels={
  shusu:{title:'米芾《蜀素帖》',meta:'北宋墨迹 · 国立故宫博物院藏',focus:'节奏与取势',task:'看一行里哪些字收紧、哪些字放开。临一组后，挑同类结构的字换进去，写一句自己的话。',source:'https://digitalarchive.npm.gov.tw/Collection/Detail/912?dep=P',credit:'宋米芾蜀素帖　卷',pages:['shusu-1','shusu-2','shusu-3']}
 };
 const scriptScans={
- sheng:{title:'怀仁集王羲之《圣教序》',credit:'上海博物馆藏拓本',size:'4742 × 4209',source:'https://commons.wikimedia.org/wiki/File:怀仁集王圣教序_6.jpg',pages:2,chars:'綜括宏遠具有文義道源其化'},
- lanting:{title:'王羲之《兰亭序》神龙本',credit:'冯承素摹本 · 故宫博物院藏',size:'3629 × 1190',source:'https://commons.wikimedia.org/wiki/File:LantingXu_Shenglongben.jpg',pages:3,chars:'永和九年歲在暮春天朗氣清'},
- shusu:{title:'米芾《蜀素帖》',credit:'国立故宫博物院藏墨迹',size:'14898 × 792',source:'https://commons.wikimedia.org/wiki/File:蜀素帖.jpg',pages:4,chars:'擬古青松勁挺姿凌霄恥屈出'}
+ sheng:{title:'怀仁集王羲之《圣教序》',credit:'上海博物馆藏拓本',size:'4742 × 4209',source:'https://commons.wikimedia.org/wiki/File:怀仁集王圣教序_6.jpg',pages:2,chars:'綜括宏遠具有文義道源其化旨極空精微體生滅機要顯幽履者莫測聖慈所被業開法維紀'},
+ lanting:{title:'王羲之《兰亭序》神龙本',credit:'冯承素摹本 · 故宫博物院藏',size:'3629 × 1190',source:'https://commons.wikimedia.org/wiki/File:LantingXu_Shenglongben.jpg',pages:3,chars:'永和九年歲在暮春天朗氣清之初會于山陰之亭稧事賢畢至少長咸有崇山峻茂林脩又有清流激日也惠風和暢'},
+ shusu:{title:'米芾《蜀素帖》',credit:'国立故宫博物院藏墨迹',size:'14898 × 792',source:'https://commons.wikimedia.org/wiki/File:蜀素帖.jpg',pages:4,chars:'擬古青松勁挺姿凌霄恥屈出盤種枝連上松秋花起絳烟雲錦不自立光見青松'}
 };
 const glyphFile=(model,index)=>`zi-${model}-${String(index+1).padStart(2,'0')}`;
 const scanFile=(model,index)=>`hd-${model}-${index+1}`;
@@ -57,23 +57,32 @@ function selectScriptSample(index){
  const scan=scriptScans[scriptModel],count=scriptDisplay==='glyphs'?scan.chars.length:scan.pages;
  if(Number.isInteger(index)&&index>=0&&index<count){scriptSample=index;render();document.getElementById('script-sample-'+index)?.focus({preventScroll:true})}
 }
+const glyphsPerGroup=18;
 function scriptModelView(){
  const model=scriptModels[scriptModel],scan=scriptScans[scriptModel],glyphMode=scriptDisplay==='glyphs';
  const sample=glyphMode?glyphFile(scriptModel,scriptSample):scanFile(scriptModel,scriptSample);
  const title=scriptSampleTitle(scriptModel,sample);
- const samples=glyphMode?[...scan.chars]:Array.from({length:scan.pages},(_,i)=>String(i+1));
+ const group=glyphMode?Math.floor(scriptSample/glyphsPerGroup):0;
+ const count=glyphMode?scan.chars.length:scan.pages;
+ const start=group*glyphsPerGroup,end=Math.min(start+glyphsPerGroup,count);
+ const samples=glyphMode?[...scan.chars.slice(start,end)]:Array.from({length:count},(_,i)=>String(i+1));
+ const wholeRoll=['lanting','shusu'].includes(scriptModel);
  return `<section class="card script-shelf"><div class="script-catalog" role="group" aria-label="行书字帖">
-  ${Object.entries(scriptModels).map(([id,entry])=>`<button type="button" aria-pressed="${id===scriptModel}" class="${id===scriptModel?'primary':''}" onclick="selectScriptModel('${id}')"><strong>${esc(scriptScans[id].title)}</strong><small>${esc(entry.focus)}</small></button>`).join('')}
+  ${Object.entries(scriptModels).map(([id,entry])=>`<button type="button" aria-pressed="${id===scriptModel}" class="${id===scriptModel?'primary':''}" onclick="selectScriptModel('${id}')"><strong>${esc(scriptScans[id].title)}</strong><small>${esc(entry.focus)} · ${scriptScans[id].chars.length} 张单字图</small></button>`).join('')}
  </div><div class="script-reader-controls">
    <div class="actions script-pages" role="group" aria-label="字帖查看方式">
     <button type="button" class="${glyphMode?'primary':''}" aria-pressed="${glyphMode}" onclick="setScriptDisplay('glyphs')">单字临摹</button>
     <button type="button" class="${glyphMode?'':'primary'}" aria-pressed="${!glyphMode}" onclick="setScriptDisplay('scans')">高清原帖</button>
    </div>
-   <div class="actions script-pages script-sample-selector" role="group" aria-label="${glyphMode?'选择单字':'选择图页'}">${samples.map((label,i)=>`<button type="button" id="script-sample-${i}" aria-pressed="${i===scriptSample}" class="${i===scriptSample?'primary':''}" onclick="selectScriptSample(${i})">${label}</button>`).join('')}</div>
+   ${glyphMode?`<label class="script-group-label">选字范围<select aria-label="单字分组" onchange="selectScriptSample(Number(this.value))">
+    ${Array.from({length:Math.ceil(count/glyphsPerGroup)},(_,i)=>{const first=i*glyphsPerGroup;return `<option value="${first}" ${i===group?'selected':''}>${first+1}–${Math.min(first+glyphsPerGroup,count)} / ${count}</option>`}).join('')}
+   </select></label>`:''}
+   <div class="actions script-pages script-sample-selector" role="group" aria-label="${glyphMode?'选择单字':'选择图页'}">${samples.map((label,i)=>{const index=start+i;return `<button type="button" id="script-sample-${index}" aria-pressed="${index===scriptSample}" class="${index===scriptSample?'primary':''}" onclick="selectScriptSample(${index})">${label}</button>`}).join('')}</div>
  </div><div class="script-reader">${glyphMode?`<figure class="script-glyph"><a href="${scriptAsset(sample)}" target="_blank" rel="noopener" title="打开单字原图"><img src="${scriptAsset(sample)}" alt="${esc(title)}" decoding="async"></a><figcaption>${scriptCredit(scriptModel,sample)}</figcaption></figure>`:`<figure><a href="${scriptAsset(sample)}" target="_blank" rel="noopener" title="打开高清原图"><img src="${scriptAsset(sample)}" alt="${esc(title)}" decoding="async"></a><figcaption>${scriptCredit(scriptModel,sample)} · 原扫描 ${scan.size}</figcaption></figure>`}
   <div class="script-reader-tools"><h2>${esc(scan.title)}</h2>
    <p>${esc(model.task)}</p>
    <div class="actions">${scriptEditable()?`<button type="button" class="primary" onclick="comparisonForm('', '${scriptModel}', '${sample}')">${glyphMode?'用这个字上传习作':'用这幅图上传习作'}</button>`:''}
+    ${wholeRoll?`<a href="${scriptAsset('full-'+scriptModel)}" target="_blank" rel="noopener noreferrer">${scriptModel==='lanting'?'打开正文全图':'打开全卷原图'} ↗</a>`:''}
     <a href="${scan.source}" target="_blank" rel="noopener noreferrer">扫描来源 ↗</a>${scan.source!==model.source?`<a href="${model.source}" target="_blank" rel="noopener noreferrer">${scriptModel==='lanting'?'定武本馆藏':'馆藏全帖'} ↗</a>`:''}</div></div>
  </div></section><details class="card script-method"><summary>从临帖到自己写</summary><ol>
   <li><b>对临</b>　一次盯一个问题，如重心或左右比例，临 4–6 字。</li>
@@ -97,7 +106,7 @@ scriptStyle.textContent=`
 .script-reader figure{margin:0;min-width:0}.script-reader img{display:block;width:100%;max-height:64dvh;object-fit:contain;background:#242321;border-radius:10px}
 .script-reader .script-glyph img{height:clamp(220px,40vh,390px);background:var(--bg)}.script-sample-selector button{min-width:38px;min-height:40px;font-size:16px;padding:6px 10px}
 .script-reader figcaption{font-size:11px;color:var(--muted);margin-top:8px;overflow-wrap:anywhere}
-.script-reader-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;margin-top:12px}.script-reader-controls .script-pages{margin:0}.script-reader-tools h2{margin-top:0}.script-reader-tools p{margin:0 0 12px}.script-pages{margin:14px 0}
+.script-reader-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;margin-top:12px}.script-reader-controls .script-pages{margin:0}.script-group-label{display:inline-flex;gap:8px;align-items:center;margin:0;white-space:nowrap}.script-group-label select{width:auto;margin:0}.script-reader-controls .script-sample-selector{flex:1 1 100%}.script-reader-tools h2{margin-top:0}.script-reader-tools p{margin:0 0 12px}.script-pages{margin:14px 0}
 .script-method li{margin:7px 0}.script-caption{margin:0 0 10px}.comparison-board.script-work-only{grid-template-columns:minmax(0,1fr)}
 @media(max-width:640px){.script-reader{grid-template-columns:minmax(0,1fr);gap:15px}.script-catalog{grid-template-columns:minmax(0,1fr)}.script-reader img{max-height:53dvh}}
 `;
