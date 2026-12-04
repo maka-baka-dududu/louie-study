@@ -81,7 +81,7 @@ function index(chats=[]){
 function openQuestion(track,id){
  if(role()!=='edit'||isPrivate()||typeof teacherChatId==='undefined')return;
  openTrack(track);
- if(window.LouieProjectScope?.project()!==track||page!=='track')return;
+ if(window.LouieProjectScope?.project()!==track||!['track','calligraphyStudio'].includes(page))return;
  teacherTab='chat';teacherChatId=id;
  go('teacher');
 }

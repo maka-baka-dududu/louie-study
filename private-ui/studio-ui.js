@@ -8,12 +8,36 @@ let restTimer=null,restEnd=0,restRemaining=0;
 const currentComparison=()=>db.studio.comparisons.find(c=>c.id===comparisonId&&!c.archived)||db.studio.comparisons.find(c=>!c.archived)||null;
 const currentFitnessPlan=()=>db.studio.plans.find(p=>p.id===fitnessPlanId)||db.studio.plans.find(p=>!p.archived)||null;
 const renderBeforeStudio=render;
-render=function(){normalizeStudio();if(navigationProject==='fitness'&&page==='today')page='track';const target=page;if(['calligraphyStudio','fitnessStudio'].includes(target)){page='track';renderBeforeStudio();page=target;$('#view').innerHTML=target==='calligraphyStudio'?calligraphyStudioView():fitnessStudioView();renderPersonalNav();renderNavigationContext();if(target==='calligraphyStudio')loadStudioImages();else{updatePracticeClock();updateRestClock()}}else renderBeforeStudio()};
+const calligraphyLanding=target=>navigationProject==='calligraphy'&&['track','today'].includes(target)?'calligraphyStudio':target;
+const studioNavItems=projectNavItems;
+projectNavItems=function(){
+ const items=studioNavItems();
+ return navigationProject==='calligraphy'?items.filter(item=>item!=='track'&&item!=='today'):items;
+};
+const studioNavLabel=projectNavLabel;
+projectNavLabel=function(key){return navigationProject==='calligraphy'&&key==='tracking'?'练习记录':studioNavLabel(key)};
+render=function(){
+ normalizeStudio();
+ if(navigationProject==='fitness'&&page==='today')page='track';
+ page=calligraphyLanding(page);
+ const target=page;
+ if(!['calligraphyStudio','fitnessStudio'].includes(target))return renderBeforeStudio();
+ page='track';renderBeforeStudio();page=target;
+ $('#view').innerHTML=target==='calligraphyStudio'?calligraphyStudioView():fitnessStudioView();
+ renderPersonalNav();renderNavigationContext();
+ if(target==='calligraphyStudio')void Promise.resolve().then(()=>{if(page===target)return loadStudioImages()});
+ else{updatePracticeClock();updateRestClock()}
+};
 const studioTrackActionBefore=window.LouiePractice.trackAction;
 window.LouiePractice.trackAction=id=>id==='calligraphy'?'<button class="primary" onclick="openStudio(\'calligraphy\')">书法练习室</button>':id==='fitness'?'<button class="primary" onclick="openStudio(\'fitness\')">↗ 训练计划</button>':studioTrackActionBefore(id);
 function openStudio(id){if(!preparePracticeLeave())return;setProjectContext(id);go(id==='calligraphy'?'calligraphyStudio':'fitnessStudio')}
 const goBeforeStudio=go;
-go=function(target){const before=page;goBeforeStudio(target);if(page!==before){flushStudioDraft();stopRestTimer();releaseStudioImages()}};
+go=function(target){
+ const before=page;
+ if(navigationProject==='calligraphy'&&target==='track')scriptTab='home';
+ goBeforeStudio(calligraphyLanding(target));
+ if(page!==before){flushStudioDraft();stopRestTimer();releaseStudioImages()}
+};
 function releaseStudioImages(){studioImageGeneration++;for(const url of studioImageURLs.values())URL.revokeObjectURL(url);studioImageURLs.clear()}
 async function loadStudioImages(){const generation=++studioImageGeneration;for(const img of document.querySelectorAll('[data-studio-image]')){const id=img.dataset.studioImage,m=db.materials.find(m=>m.id===id);if(!m?.fileId)continue;try{let url=studioImageURLs.get(id);if(!url){const raw=await fileOp('get',m.fileId);if(generation!==studioImageGeneration)return;url=URL.createObjectURL(new Blob([raw],{type:m.mime||'image/jpeg'}));studioImageURLs.set(id,url)}if(img.isConnected&&generation===studioImageGeneration)img.src=url}catch(_){if(img.isConnected){img.alt='图片未能读取，可检查资料附件或恢复完整备份。';img.classList.add('image-error')}}}}
 const scriptModels={
@@ -23,7 +47,7 @@ const scriptModels={
 };
 const scriptScans={
  sheng:{title:'怀仁集王羲之《圣教序》',credit:'上海博物馆藏拓本',size:'4742 × 4209',source:'https://commons.wikimedia.org/wiki/File:怀仁集王圣教序_6.jpg',pages:2,chars:'綜括宏遠具有文義道源其化旨極空精微體生滅機要顯幽履者莫測聖慈所被業開法維紀'},
- lanting:{title:'王羲之《兰亭序》神龙本',credit:'冯承素摹本 · 故宫博物院藏',size:'3629 × 1190',source:'https://commons.wikimedia.org/wiki/File:LantingXu_Shenglongben.jpg',pages:3,chars:'永和九年歲在暮春天朗氣清之初會于山陰之亭稧事賢畢至少長咸有崇山峻茂林脩又有清流激日也惠風和暢'},
+ lanting:{title:'王羲之《兰亭序》神龙本',credit:'冯承素摹本 · 故宫博物院藏',size:'3629 × 1190',source:'https://commons.wikimedia.org/wiki/File:LantingXu_Shenglongben.jpg',pages:3,chars:'永和九年歲在暮春天朗氣清之初會于山陰之亭稧事賢畢至少長咸有崇山峻茂林脩又有清流激日也惠風和暢觀宇宙之俯察盛遊目騁懷足以極聽之娛信也夫人俯仰或取諸懷抱悟一室之內老之及之為陳跡猶若合一契未嘗不文嗟悼斯'},
  shusu:{title:'米芾《蜀素帖》',credit:'宋米芾蜀素帖 卷 · 國立故宮博物院，臺北',size:'3058 × 2289',source:'https://commons.wikimedia.org/wiki/File:NPM-故書000071_宋米芾蜀素帖_卷.pdf',pages:6,chars:'擬古青松勁挺姿凌霄恥屈出盤種枝連上松秋花起絳烟雲錦不自立光見青松葉牽端旖旎殷羞舒射丸保歲寒吐子效鶴疑縮還龜鶴年壽齊所託種是靈得形軀鶴有霄龜將雲衢報汝慎語苧東南入境寄集賢揚帆載月遠過佳時和天分秋'}
 };
 const glyphFile=(model,index)=>`zi-${model}-${String(index+1).padStart(2,'0')}`;
@@ -50,8 +74,8 @@ const scriptPractice=['对临','背临','集字','自写'];
 const scriptEditable=()=>window.LouieAccessRole!=='read'&&!window.LouiePrivatePage;
 const scriptAsset=id=>'/calligraphy-assets/'+id+'.jpg'+(/^(?:hd|zi)-shusu-/.test(id)?'?v=museum-1':'');
 const scriptImageOK=(model,sample)=>Object.hasOwn(scriptModels,model)&&scriptSamples(model).some(([id])=>id===sample);
-let scriptTab='models',scriptModel='sheng',scriptSample=0,scriptDisplay='glyphs';
-function setScriptTab(tab){if(['models','works'].includes(tab)){scriptTab=tab;render()}}
+let scriptTab='home',scriptModel='sheng',scriptSample=0,scriptDisplay='glyphs';
+function setScriptTab(tab){if(['home','models','works'].includes(tab)){scriptTab=tab;render()}}
 function selectScriptModel(model){if(Object.hasOwn(scriptModels,model)){scriptModel=model;scriptSample=0;render()}}
 function setScriptDisplay(display){if(['glyphs','scans'].includes(display)){scriptDisplay=display;scriptSample=0;render()}}
 function selectScriptSample(index){
@@ -81,7 +105,7 @@ function scriptModelView(){
   <div class="actions script-pages script-sample-selector" role="group" aria-label="${glyphMode?'全部单字':'选择图页'}">
    ${samples.map((label,index)=>`<button type="button" id="script-sample-${index}" aria-pressed="${index===scriptSample}" class="${index===scriptSample?'primary':''}" onclick="selectScriptSample(${index})">${label}</button>`).join('')}
   </div>
-  <p class="muted script-position">${glyphMode?'全部 '+count+' 张 · 当前第 '+(scriptSample+1)+' 张':'第 '+(scriptSample+1)+' / '+count+' 幅'}</p>
+  <p class="muted script-position">${glyphMode?'已收录 '+count+' 张 · 当前第 '+(scriptSample+1)+' 张':'第 '+(scriptSample+1)+' / '+count+' 幅'}</p>
  </div><div class="script-reader">${glyphMode?`<figure class="script-glyph"><a href="${scriptAsset(sample)}" target="_blank" rel="noopener" title="打开单字原图"><img src="${scriptAsset(sample)}" alt="${esc(title)}" decoding="async"></a><figcaption>${scriptCredit(scriptModel,sample)}</figcaption></figure>`:`<figure><a href="${scriptAsset(sample)}" target="_blank" rel="noopener" title="打开高清原图"><img src="${scriptAsset(sample)}" alt="${esc(title)}" decoding="async"></a><figcaption>${scriptCredit(scriptModel,sample)} · 原扫描 ${scan.size}</figcaption></figure>`}
   <div class="script-reader-tools"><h2>${esc(scan.title)}</h2>
    <p>${esc(model.task)}</p>
@@ -95,12 +119,44 @@ function scriptModelView(){
   <li><b>自写</b>　自己选一句话，把帖里的笔意用进去。上传成稿，记下下次想改的一个地方。</li>
  </ol></details>`;
 }
+function scriptHomeView(){
+ const works=db.studio.comparisons.filter(item=>!item.archived).slice().reverse().sort((a,b)=>b.date.localeCompare(a.date));
+ const latest=works[0],hasReference=latest?.modelId&&/^(?:zi|hd)-/.test(latest.sampleId)&&scriptImageOK(latest.modelId,latest.sampleId);
+ const reference=hasReference?scriptSampleTitle(latest.modelId,latest.sampleId):'怀仁集王羲之《圣教序》';
+ const next=hasReference?`continueScriptModel('${latest.modelId}','${latest.sampleId}')`:"continueScriptModel('sheng')";
+ const minutes=db.sessions.filter(item=>recordTrack(item)==='calligraphy'&&item.date>=plusDay(-6)&&item.date<=today())
+  .reduce((sum,item)=>sum+item.minutes,0);
+ return `<section class="card script-home">
+  <div><h2>${hasReference?'接着练':'从行书字帖开始'}</h2>
+  <p class="script-home-title">${esc(reference)}</p>
+  <p>${latest?.note?'上次练习笔记 · '+esc(latest.note):'选一个字，先对临，再合帖写一遍，记下下次要改的一笔。'}</p>
+  <div class="actions"><button type="button" class="primary" onclick="${next}">${hasReference?'打开上次用的字帖':'打开字帖'}</button>
+   ${scriptEditable()?'<button type="button" onclick="sessionForm(undefined,\'calligraphy\')">记录练习时长</button><button type="button" onclick="trackForm(\'calligraphy\')">编辑项目</button>':''}</div>
+  </div><div class="script-home-stats"><div><strong>${works.length}</strong><span>现有作品</span></div>
+  <div><strong>${minutes}</strong><span>近 7 天 · 分钟</span></div></div>
+ </section>${works.length?`<section class="card script-recent"><div class="actions" style="justify-content:space-between"><h2>最近作品</h2><button type="button" onclick="setScriptTab('works')">全部作品</button></div>
+  ${works.slice(0,3).map(item=>`<button type="button" onclick="selectComparison('${item.id}')"><strong>${esc(item.title)}</strong><small>${esc(item.date)} · ${esc(item.practice||item.style)}</small></button>`).join('')}</section>`:''}`;
+}
+function continueScriptModel(model,sample=''){
+ if(!Object.hasOwn(scriptScans,model))return;
+ scriptDisplay='glyphs';scriptSample=0;
+ if(scriptImageOK(model,sample)){
+  const scan=scriptScans[model];
+  const glyph=[...scan.chars].findIndex((_,i)=>glyphFile(model,i)===sample);
+  const panel=Array.from({length:scan.pages},(_,i)=>scanFile(model,i)).indexOf(sample);
+  if(glyph>=0)scriptSample=glyph;
+  if(panel>=0){scriptDisplay='scans';scriptSample=panel}
+ }
+ scriptModel=model;setScriptTab('models');
+}
+
 function calligraphyStudioView(){
  return `<div class="pagehead"><h1>书法练习室</h1>${scriptEditable()?'<button class="primary" onclick="comparisonForm()">＋ 上传作品</button>':''}</div>
  <div class="actions script-tabs" role="group" aria-label="书法练习室">
+  <button type="button" class="${scriptTab==='home'?'primary':''}" aria-pressed="${scriptTab==='home'}" onclick="setScriptTab('home')">练习首页</button>
   <button type="button" class="${scriptTab==='models'?'primary':''}" aria-pressed="${scriptTab==='models'}" onclick="setScriptTab('models')">行书字帖</button>
   <button type="button" class="${scriptTab==='works'?'primary':''}" aria-pressed="${scriptTab==='works'}" onclick="setScriptTab('works')">我的作品</button>
- </div>${scriptTab==='models'?scriptModelView():scriptWorksView()}`;
+ </div>${scriptTab==='home'?scriptHomeView():scriptTab==='models'?scriptModelView():scriptWorksView()}`;
 }
 const scriptStyle=document.createElement('style');
 scriptStyle.textContent=`
@@ -111,6 +167,8 @@ scriptStyle.textContent=`
 .script-reader .script-glyph img{height:clamp(220px,40vh,390px);background:var(--bg)}.script-sample-selector button{min-width:38px;min-height:40px;font-size:16px;padding:6px 10px}
 .script-reader figcaption{font-size:11px;color:var(--muted);margin-top:8px;overflow-wrap:anywhere}
 .script-reader-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;margin-top:12px}.script-reader-controls .script-pages{margin:0}.script-choices{margin-top:10px}.script-choices .script-pages{margin:0}.script-choices .script-sample-selector{max-height:170px;overflow:auto;scrollbar-width:thin;align-content:start;padding:2px 6px 4px 2px}.script-position{margin:8px 0 0;font-size:12px}.script-reader-tools h2{margin-top:0}.script-reader-tools p{margin:0 0 12px}.script-pages{margin:14px 0}
+.script-home{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:22px;align-items:start}.script-home h2,.script-recent h2{margin:0}.script-home p{white-space:pre-wrap;overflow-wrap:anywhere}.script-home-title{font-size:20px;font-weight:650;margin:8px 0}.script-home-stats{display:flex;gap:24px}.script-home-stats div{display:grid;gap:2px}.script-home-stats strong{font-size:23px;font-variant-numeric:tabular-nums}.script-home-stats span,.script-recent small{color:var(--muted);font-size:12px}.script-recent>button{display:flex;width:100%;justify-content:space-between;align-items:baseline;text-align:left;gap:12px;margin-top:8px}.script-recent>button strong{overflow-wrap:anywhere}
+@media(max-width:620px){.script-home{grid-template-columns:minmax(0,1fr);gap:14px}.script-recent>button{flex-wrap:wrap;gap:3px 12px}}
 .script-method li{margin:7px 0}.script-caption{margin:0 0 10px}.comparison-board.script-work-only{grid-template-columns:minmax(0,1fr)}
 @media(max-width:640px){.script-reader{grid-template-columns:minmax(0,1fr);gap:15px}.script-catalog{grid-template-columns:minmax(0,1fr)}.script-reader img{max-height:53dvh}}
 `;
