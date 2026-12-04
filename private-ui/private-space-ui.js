@@ -3,7 +3,7 @@
 const id='privateSpace',owner=()=>window.LouieAccessRole==='edit'&&window.LouiePrivatePage===true,empty=()=>({diary:[],attachments:[],goals:[],pendingDeletes:[]}),state=()=>({...empty(),...(db.personal.privateSpace||{})});let tab='home',queue=Promise.resolve();
 const dateOK=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T12:00:00Z'))&&new Date(s+'T12:00:00Z').toISOString().slice(0,10)===s;
 const idOK=s=>typeof s==='string'&&/^[a-zA-Z0-9-]{1,100}$/.test(s),text=(s,n)=>typeof s==='string'&&s.length<=n;
-function diaryOK(e){return e&&idOK(e.id)&&dateOK(e.date)&&text(e.title,120)&&text(e.content,20000)&&e.content.trim().length>0&&typeof e.archived==='boolean'}
+function diaryOK(e){return e&&idOK(e.id)&&dateOK(e.date)&&text(e.title,120)&&text(e.content,20000)&&e.content.trim().length>0&&(e.rich===undefined||text(e.rich,60000))&&typeof e.archived==='boolean'}
 const pendingPhotoThumbs=new Map(),photoThumbOK=t=>t&&idOK(t.fileId)&&t.version===1&&typeof t.src==='string'&&t.src.length<=6000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(t.src);
 let photoThumbFlushTimer=null;
 function schedulePhotoThumbFlush(){
@@ -149,6 +149,97 @@ function diaryFormatDate(iso){
  const wk=weeks[new Date(Date.UTC(y,m-1,d,12)).getUTCDay()]||'';
  return {full:`${y}.${String(m).padStart(2,'0')}.${String(d).padStart(2,'0')} ${wk}`,short:`${String(m).padStart(2,'0')}/${String(d).padStart(2,'0')} ${wk}`};
 }
+const diaryTags=new Set(['div','p','br','h2','h3','strong','b','em','i','u','s','strike','ul','ol','li','blockquote','span','font']);
+const diaryFonts=['system-ui','serif','monospace'];
+let diarySelection=null;
+
+function diaryColor(value){
+ if(/^#[0-9a-f]{6}$/i.test(value))return value.toLowerCase();
+ const channels=/^rgb\(\s*(\d{1,3}),\s*(\d{1,3}),\s*(\d{1,3})\s*\)$/.exec(value);
+ if(!channels)return '';
+ const rgb=channels.slice(1).map(Number);
+ return rgb.every(v=>v<=255)?'#'+rgb.map(v=>v.toString(16).padStart(2,'0')).join(''):'';
+}
+
+// Parse in a detached template and rebuild only the formatting that the diary offers.
+function cleanDiaryHTML(markup){
+ const template=document.createElement('template');
+ template.innerHTML=markup;
+ const clean=(node,depth)=>{
+  if(node.nodeType===3)return esc(node.textContent);
+  if(node.nodeType!==1||depth>100)return '';
+  const tag=node.localName;
+  if(['script','style','iframe','object','template','svg','math'].includes(tag))return '';
+  const content=Array.from(node.childNodes,child=>clean(child,depth+1)).join('');
+  if(!diaryTags.has(tag))return content;
+  if(tag==='br')return '<br>';
+  const styles=[];
+  const color=diaryColor(node.style.color||node.getAttribute('color')||'');
+  if(color)styles.push('color:'+color);
+  const face=(node.style.fontFamily||node.getAttribute('face')||'').replace(/["']/g,'').toLowerCase();
+  if(diaryFonts.includes(face))styles.push('font-family:'+face);
+  const sizes={2:'0.875em',3:'1em',4:'1.25em',5:'1.5em','small':'0.875em','medium':'1em','large':'1.25em','x-large':'1.5em'};
+  const sizeAttribute=node.getAttribute('size'),fontSize=node.style.fontSize;
+  const size=(Object.hasOwn(sizes,sizeAttribute)?sizes[sizeAttribute]:'')
+   ||(Object.hasOwn(sizes,fontSize)?sizes[fontSize]:'')
+   ||(['0.875em','1em','1.25em','1.5em'].includes(node.style.fontSize)?node.style.fontSize:'');
+  if(size)styles.push('font-size:'+size);
+  if(['bold','700'].includes(node.style.fontWeight))styles.push('font-weight:bold');
+  if(node.style.fontStyle==='italic')styles.push('font-style:italic');
+  if(node.style.textDecorationLine==='underline')styles.push('text-decoration:underline');
+  const safeTag=tag==='font'?'span':tag;
+  return `<${safeTag}${styles.length?' style="'+styles.join(';')+'"':''}>${content}</${safeTag}>`;
+ };
+ return Array.from(template.content.childNodes,node=>clean(node,0)).join('');
+}
+function diaryBodyHTML(entry){
+ if(entry.rich){const html=cleanDiaryHTML(entry.rich);if(html)return html}
+ return esc(entry.content).replace(/\r?\n/g,'<br>');
+}
+window.privateDiaryRememberSelection=function(){
+ const editor=document.querySelector('#diaryCanvasBody'),selection=window.getSelection();
+ if(editor&&selection?.rangeCount&&editor.contains(selection.getRangeAt(0).commonAncestorContainer)){
+  diarySelection=selection.getRangeAt(0).cloneRange();
+ }
+};
+window.privateDiaryFormat=function(command,value){
+ if(!owner())return;
+ const editor=document.querySelector('#diaryCanvasBody');
+ if(!editor)return;
+ const permitted=['bold','italic','underline','insertUnorderedList','insertOrderedList','removeFormat'].includes(command)
+  ||command==='foreColor'&&!!diaryColor(value)
+  ||command==='fontName'&&diaryFonts.includes(value)
+  ||command==='fontSize'&&['2','3','4','5'].includes(value)
+  ||command==='formatBlock'&&['p','h2','h3','blockquote'].includes(value);
+ if(!permitted)return;
+ const selection=window.getSelection();
+ const range=diarySelection&&editor.contains(diarySelection.commonAncestorContainer)?diarySelection:null;
+ editor.focus({preventScroll:true});
+ if(range){selection.removeAllRanges();selection.addRange(range)}
+ else if(!selection.rangeCount||!editor.contains(selection.getRangeAt(0).commonAncestorContainer)){
+  const end=document.createRange();end.selectNodeContents(editor);end.collapse(false);
+  selection.removeAllRanges();selection.addRange(end);
+ }
+ try{document.execCommand(command,false,value)}catch{}
+ window.privateDiaryRememberSelection();
+ window.privateDiaryCount(editor);
+};
+window.privateDiaryPaste=function(event){
+ event.preventDefault();
+ const plain=event.clipboardData?.getData('text/plain')||'';
+ if(plain)document.execCommand('insertText',false,plain.slice(0,20000));
+};
+function diaryToolbar(){
+ const button=(cmd,label,glyph)=>`<button type="button" title="${label}" aria-label="${label}" onmousedown="event.preventDefault()" onclick="privateDiaryFormat('${cmd}')">${glyph}</button>`;
+ return `<div class="diary-formatbar" role="group" aria-label="正文格式" onpointerdown="privateDiaryRememberSelection()">
+  <select aria-label="段落格式" onchange="privateDiaryFormat('formatBlock',this.value);this.selectedIndex=0"><option value="" selected disabled>段落</option><option value="p">正文</option><option value="h2">大标题</option><option value="h3">小标题</option><option value="blockquote">引用</option></select>
+  <select aria-label="字体" onchange="privateDiaryFormat('fontName',this.value);this.selectedIndex=0"><option value="" selected disabled>字体</option><option value="system-ui">系统字体</option><option value="serif">衬线体</option><option value="monospace">等宽体</option></select>
+  <select aria-label="字号" onchange="privateDiaryFormat('fontSize',this.value);this.selectedIndex=0"><option value="" selected disabled>字号</option><option value="2">小</option><option value="3">标准</option><option value="4">大</option><option value="5">特大</option></select>
+  <label class="diary-ink-color" title="文字颜色"><span>颜色</span><input type="color" aria-label="文字颜色" value="#e9eaf0" onchange="privateDiaryFormat('foreColor',this.value)"></label>
+  <div class="diary-format-buttons">${button('bold','加粗','<b>B</b>')}${button('italic','斜体','<i>I</i>')}${button('underline','下划线','<u>U</u>')}${button('insertUnorderedList','项目列表','•≡')}${button('insertOrderedList','编号列表','1≡')}${button('removeFormat','清除文字格式','清除')}</div>
+ </div>`;
+}
+
 window.privateDiarySelect=function(key){if(!owner())return;diaryDraftNew=false;diarySelectedId=key;render()};
 window.privateDiaryNew=function(){
  if(!owner())return;
@@ -166,7 +257,8 @@ window.privateDiarySaveInline=async function(){
   id:existing?existing.id:uid(),
   date:String(dateEl.value||today()),
   title:String(titleEl.value||'').trim(),
-  content:String(bodyEl.value||'').trim(),
+  content:bodyEl.innerText.trim(),
+  rich:cleanDiaryHTML(bodyEl.innerHTML),
   archived:false
  };
  if(!value.content){if(statusEl)statusEl.textContent='先写点内容再保存';return}
@@ -186,12 +278,10 @@ window.privateDiarySaveInline=async function(){
 window.privateDiaryKey=function(e){
  if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='s'){e.preventDefault();void window.privateDiarySaveInline()}
 };
-window.privateDiaryAutoGrow=function(el){
+window.privateDiaryCount=function(el){
  if(!el)return;
- el.style.height='auto';
- el.style.height=Math.max(360,el.scrollHeight)+'px';
  const cnt=document.querySelector('#diaryCanvasCount');
- if(cnt)cnt.textContent=el.value.replace(/\s+/g,'').length+' 字';
+ if(cnt)cnt.textContent=el.innerText.replace(/\s+/g,'').length+' 字';
 };
 function diaryView(){
  const entries=state().diary.filter(d=>!d.archived).slice().sort((a,b)=>b.date.localeCompare(a.date));
@@ -223,7 +313,8 @@ function diaryView(){
     </div>
    </div>
    <input id="diaryCanvasTitle" class="diary-title-inline" maxlength="120" value="${esc(active.title)}" placeholder="写下标题…" aria-label="日记标题">
-   <textarea id="diaryCanvasBody" class="diary-body-inline" maxlength="20000" placeholder="此刻在想什么？直接在这里写…" aria-label="日记正文" oninput="privateDiaryAutoGrow(this)">${esc(active.content)}</textarea>
+   ${diaryToolbar()}
+   <div id="diaryCanvasBody" class="diary-body-inline" contenteditable="true" role="textbox" aria-multiline="true" aria-label="日记正文" data-placeholder="写下此刻的想法…" oninput="privateDiaryCount(this)" onpaste="privateDiaryPaste(event)" ondrop="event.preventDefault()">${diaryBodyHTML(active)}</div>
   </div>
  </section>`;
 }
@@ -237,7 +328,12 @@ function refreshPrivateFileList(){
  current.replaceWith(next);window.LouieVault?.hydratePhotoCovers?.(next)
 }
 function commit(change,retryUpload=false){if(!owner())return Promise.resolve(false);const run=async()=>{for(let attempt=0;attempt<(retryUpload?3:1);attempt++){if(typeof diskQueue!=='undefined')await diskQueue.catch(()=>{});if(attempt){if(!window.LouieVault?.refreshUploadBase)throw Error('其他窗口已更新，上传文件保留；请同步最新记录后重试');await window.LouieVault.refreshUploadBase()}const before=db.personal.privateSpace,next=structuredClone(state()),materials=db.materials.slice();change(next,materials);const appliedThumbs=[];for(const a of next.attachments){if(a.archived)continue;const m=materials.find(m=>m.id===a.materialId&&m.trackId===id),src=pendingPhotoThumbs.get(m?.fileId);if(src&&!photoThumbOK(a.photoThumb)){a.photoThumb={fileId:m.fileId,src,version:1};appliedThumbs.push([m.fileId,src])}}db.personal.privateSpace=next;const oldMaterials=db.materials;db.materials=materials;try{const ok=await save();if(ok){for(const [key,src] of appliedThumbs)if(pendingPhotoThumbs.get(key)===src)pendingPhotoThumbs.delete(key);return true}if(before===undefined)delete db.personal.privateSpace;else db.personal.privateSpace=before;db.materials=oldMaterials;const conflict=typeof diskError!=='undefined'&&/其他设备已更新|未覆盖记录/.test(diskError);const temporary=typeof diskError!=='undefined'&&/HTTP 5\d{2}|网络连接中断/.test(diskError);if(!retryUpload||!conflict&&!temporary)return false;if(temporary)await new Promise(r=>setTimeout(r,1000*(attempt+1)));}catch(e){if(before===undefined)delete db.personal.privateSpace;else db.personal.privateSpace=before;db.materials=oldMaterials;throw e}}throw Error('云端尚未确认记录，已上传文件保留；'+(typeof diskError!=='undefined'?diskError:''))};const job=queue.then(run,run);queue=job.catch(()=>{});return job}
-window.privateDiaryForm=function(key){if(!owner())return;const old=state().diary.find(d=>d.id===key);if(key&&!old)return;const d=old||{id:uid(),date:today(),title:'',content:'',archived:false};const initChars=(d.content||'').replace(/\s+/g,'').length;show(`<form id="privateDiaryForm" class="diary-desk"><div class="diary-desk-top"><span class="diary-book-eyebrow">${old?'EDITING PAGE · 修订旧页':'NEW PAGE · 新的一页'}</span><label class="diary-desk-date">日期 <input type="date" name="date" required max="${today()}" value="${esc(d.date)}"></label></div><input class="diary-desk-title" name="title" maxlength="120" value="${esc(d.title)}" placeholder="写一个标题，或留空作「无题」…" aria-label="日记标题"><textarea class="diary-desk-paper" name="content" required maxlength="20000" placeholder="此刻在想什么？慢慢写下来…" aria-label="日记正文">${esc(d.content)}</textarea><div class="diary-desk-foot"><span id="privateDiaryCount">${initChars} 字</span><p id="privateDiaryStatus" role="status"></p><button class="diary-ink-btn" type="submit">合上并保存</button></div></form>`);const form=document.querySelector('#privateDiaryForm'),ta=form.querySelector('textarea'),cnt=document.querySelector('#privateDiaryCount');ta.addEventListener('input',()=>{cnt.textContent=ta.value.replace(/\s+/g,'').length+' 字'});let saving=false;form.onsubmit=async event=>{event.preventDefault();if(saving)return;const f=new FormData(event.target),value={...d,date:String(f.get('date')),title:String(f.get('title')).trim(),content:String(f.get('content')).trim()};if(!diaryOK(value)||value.date>today()||!old&&state().diary.length>=3000)return;const button=event.target.querySelector('button[type=submit]'),status=document.querySelector('#privateDiaryStatus');saving=true;button.disabled=true;try{if(await commit(s=>{const i=s.diary.findIndex(e=>e.id===d.id);if(i<0)s.diary.push(value);else s.diary[i]=value})){diarySelectedId=value.id;closeModal();render()}else status.textContent='尚未保存，请重试。'}catch{status.textContent='尚未保存，请重试。'}finally{saving=false;button.disabled=false}}};
+window.privateDiaryForm=function(key){
+ if(!owner())return;
+ if(key)window.privateDiarySelect(key);
+ else window.privateDiaryNew();
+};
+
 let uploadBatch=null;
 const uploadLabels={pending:'等待上传',checking:'正在加密校验',uploading:'正在上传',retrying:'正在重试',cover:'正在保存本地封面',saving:'正在保存记录',done:'已完成',error:'未完成',stopped:'已终止'};
 const selectedCategory=()=>categoryOK(fileCategory)?fileCategory:'';
@@ -664,7 +760,7 @@ const diaryCss=document.createElement('style');diaryCss.textContent=`
  letter-spacing:-.02em;
 }
 .private-shell .diary-shell input.diary-title-inline::placeholder {color:rgba(238,239,244,.28)}
-.private-shell .diary-shell textarea.diary-body-inline {
+.private-shell .diary-shell .diary-body-inline {
  width:100%!important;
  flex:1;
  min-height:380px;
@@ -680,13 +776,43 @@ const diaryCss=document.createElement('style');diaryCss.textContent=`
  color:rgba(238,239,244,.9)!important;
  letter-spacing:.01em;
 }
-.private-shell .diary-shell textarea.diary-body-inline::placeholder {color:rgba(238,239,244,.26)}
+.private-shell .diary-shell .diary-body-inline:empty::before {content:attr(data-placeholder);color:#8991a5;pointer-events:none}
+.private-shell .diary-shell .diary-body-inline {overflow-wrap:anywhere;white-space:pre-wrap;caret-color:#c5d2ff}
+.diary-body-inline :is(h2,h3,p,ul,ol,blockquote) {margin:.35em 0}
+.diary-body-inline :is(ul,ol) {padding-inline-start:1.5em}
+.diary-body-inline h2 {font-size:1.45em;line-height:1.45}
+.diary-body-inline h3 {font-size:1.2em;line-height:1.45}
+.diary-body-inline blockquote {border-inline-start:2px solid #66769a;padding-inline-start:1em}
+.private-shell .diary-formatbar {
+ display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px;
+ margin:6px 0 16px;border:1px solid #30384b;border-radius:12px;background:#181d29;
+}
+.diary-format-buttons {display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.private-shell .diary-formatbar :is(button,select,.diary-ink-color) {
+ min-height:36px;margin:0;padding:4px 8px;border-radius:7px;box-sizing:border-box;
+}
+.private-shell .diary-formatbar button {min-width:34px}
+.private-shell .diary-formatbar select {width:auto;max-width:100%;padding-inline-end:18px}
+.private-shell .diary-formatbar .diary-ink-color {
+ display:flex;align-items:center;gap:6px;color:#d1d7e8;
+}
+.private-shell .diary-formatbar input[type=color] {width:28px;height:28px;min-height:0;margin:0;padding:2px}
+@media (max-width:650px){
+ .private-shell .diary-formatbar :is(button,select,.diary-ink-color){min-height:44px}
+ .private-shell .diary-formatbar button{min-width:40px}
+}
+
 @media(max-width:820px){
  .private-shell .diary-shell {grid-template-columns:minmax(0,1fr);gap:14px}
  .private-shell .diary-shell .diary-sidebar {min-height:auto;padding:16px}
- .private-shell .diary-shell .diary-nav-list {max-height:160px}
- .private-shell .diary-shell .diary-canvas {padding:22px 20px 28px;min-height:420px}
- .private-shell .diary-shell input.diary-title-inline {font-size:22px!important}
+ .private-shell .diary-shell .diary-nav-list {
+  grid-auto-flow:column;grid-auto-columns:minmax(125px,45%);grid-template-rows:auto;
+  max-height:none;overflow-x:auto;overflow-y:hidden;
+ }
+ .private-shell .diary-shell .diary-canvas {padding:18px 16px 28px;min-height:420px}
+ .private-shell .diary-shell input.diary-title-inline {font-size:24px!important}
+ .private-shell .diary-shell .diary-canvas-bar {margin-bottom:14px;gap:8px}
+ .private-shell .diary-shell .diary-meta-muted:first-child {display:none}
 }
 `;document.head.append(diaryCss);
 if(personalTrackId==='selfdiscipline')tab='discipline';window.LouiePrivateSpaceReady=true;
