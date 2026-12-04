@@ -208,7 +208,7 @@ function customerView(){
    </div>
    <div class="work-metrics-strip">${facts.map(([k,v])=>`<div class="work-metric-col"><span class="work-metric-label">${k}</span><div class="work-metric-val">${esc(v)}</div></div>`).join('')}</div>
    <div class="work-profile-grid">
-    <div><h3 class="work-sec-label">客户背景</h3>${formatBackgroundBlocks(selected.background)}</div>
+    <div><div class="work-sec-head"><h3 class="work-sec-label">客户背景</h3><button type="button" class="work-ghost-btn" onclick="workOpenDueDiligence(${esc(JSON.stringify(selected.id))})">🔍 一键背调 / SOP</button></div>${formatBackgroundBlocks(selected.background)}</div>
     <div><h3 class="work-sec-label">下一步跟进</h3><p class="work-prose">${esc(selected.nextStep||'待安排')}</p>${selected.followUp?`<div class="work-followup-line">计划跟进：<time datetime="${selected.followUp}">${selected.followUp}</time></div>`:''}</div>
    </div>
   </section>
@@ -776,8 +776,8 @@ function view(){
  const customerActions=inboxViewId
   ?`<button onclick="workOpenInboxMail('')">← 返回 Cudy 客户</button>${agyButton}`
   :customerId
-   ?`<button onclick="workOpenCustomer()">← 全部客户</button><button onclick="workCustomerForm('${customerId}')">编辑客户</button>${agyButton}`
-   :`${agyButton}<button onclick="workCustomerForm()">＋ 新增客户</button><button type="button" onclick="workInquiryForm()">粘贴单封整理</button>`;
+   ?`<button onclick="workOpenCustomer()">← 全部客户</button><button type="button" onclick="workOpenDueDiligence('${customerId}')">🔍 客户背调</button><button onclick="workCustomerForm('${customerId}')">编辑客户</button>${agyButton}`
+   :`${agyButton}<button type="button" onclick="workOpenDueDiligence()">🔍 客户背调 SOP</button><button onclick="workCustomerForm()">＋ 新增客户</button><button type="button" onclick="workInquiryForm()">粘贴单封整理</button>`;
  const action=tab==='company'?backBtn:tab==='customers'?backBtn+customerActions:tab==='odm'?backBtn+'<button type="button" class="primary" onclick="workOdmForm()">＋ 新增 ODM 客户</button>':tab==='trash'?backBtn:tab==='study'?backBtn+(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?backBtn+'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':backBtn+`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
  const filter=tab==='overview'||tab==='company'?'':tab==='customers'?(customerId||inboxViewId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、地区、联系人或询盘主题" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='odm'?`<div class="work-customer-search"><input type="search" aria-label="搜索 ODM 客户" placeholder="搜索国家、客户、型号、联系人或备注" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
  return `<section class="work-shell"><div class="work-heading"><div><span class="eyebrow">WORKSPACE</span><h1>工作 <span>/ ${esc(section)}</span></h1></div><div class="actions">${action}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='customers'?customerView():tab==='odm'?odmView():recordList()}</div>`}</section>`;
@@ -835,6 +835,119 @@ window.workCompanyForm=function(id){
  };
 };
 
+const CUDY_DD_DIMENSIONS=[
+ ['1. 海关与进出口数据（看真实采购与前任代工厂）',[
+  '高透明提单级：美国（US CBP）、印度、拉美（巴西/墨西哥/秘鲁/智利/哥伦比亚/阿根廷）、独联体（俄/哈/乌）、越南、印尼、巴基斯坦、菲律宾——可查具体发货人/中国代工厂、HS 编码、重量与频次。',
+  '半透明/隐去收货人：欧盟/英国（GDPR）、日韩、中东（阿联酋/沙特/阿曼）——实操上通过中国/印度/越南出口摘要或美国转运提单反推。',
+  'Cudy 核心 HS Code：8517.62（路由器/AP/交换机/4G-5G CPE/ONT）、8517.69（通信设备）、8517.70/71/79（PCBA/天线/SKD 散件）、8504.40（PoE/电源）。',
+  '反向穿透绝招：一旦在 ImportYeti / Volza / Panjiva 查到对方过往供应商（如 TP-Link、Tenda、Zyxel、Sercomm、Arcadyan、GL.iNet），即可判断其价格带、芯片偏好与真实年采量。'
+ ]],
+ ['2. 国内外工商登记与企业信用（天眼查 + 各国官方库）',[
+  '中国大陆：天眼查、企查查、爱企查、国家企业信用信息公示系统（gsxt.gov.cn）、中国海关企业信用公示（credit.customs.gov.cn）。硬核看实缴资本、社保参保人数、关联工厂、涉诉与中标记录。',
+  '欧美权威库：OpenCorporates（全球聚合）、英国 Companies House（免费公开完整财报与实控人）、爱尔兰 CRO、法国 Pappers（免费看营收人数）、德国 North Data、欧盟 VIES（VAT 税号）、美国 SEC EDGAR / SAM.gov。',
+  '亚太/俄语/中东：韩国 DART（年报营收）+ BizNo/JobKorea；日本法人番号；台湾 findbiz/MOPS；香港 ICRIS；俄罗斯 Rusprofile/Checko（免费看准确营收人数）；哈萨克斯坦 Kompra/Uchet；土耳其 İTO/MERSIS；印度 ZaubaCorp/MCA；伊朗 RasmiO/IranTalent；巴西 CNPJ。'
+ ]],
+ ['3. 网通/电信行业硬核背调（Cudy ODM 最值钱）',[
+  '无线电型号核准库反查：美国 FCC ID（fccid.io 可直接看内部拆机照、芯片方案与原 ODM 厂！）、韩国 KC/RRA、印尼 SDPPI/DJID、巴西 ANATEL、台湾 NCC、日本 TELEC、欧盟 DoC。',
+  'ISP / 运营商真实规模：查 bgp.he.net、PeeringDB、APNIC/RIPE/AFRINIC/LACNIC WHOIS——看有没有独立 ASN、持有多少 IPv4（/24 小 WISP vs /16 区域大网）及上游带宽。',
+  '电信监管牌照与研发实力：查各国通信管理局（ARPCE/NCC/BTK/CRA/TRA）牌照；查 Wi-Fi Alliance 认证机型、GitHub 与 OpenWrt 社区代码活跃度，验证“自研固件”真伪。'
+ ]],
+ ['4. 年营收、体量/人数与融资信号',[
+  '上市公司直接查交易所财报（SEC / DART / 港交所）；私营企业交叉核对 LinkedIn（在职人数 + 岗位分布，看有无真硬件/嵌入式/采购岗）、PitchBook、Crunchbase、D&B。',
+  '当地招聘站反查（极准）：JobKorea、IranTalent、Kariyer.net、hh.ru、Indeed、BOSS直聘——从在招职位与薪资规模判断真实团队实力。'
+ ]],
+ ['5. 渠道动销、域名年龄与实地地址核验',[
+  '主流电商查自有品牌在售 SKU、价位与评论数：Amazon、MercadoLibre、Trendyol、Coupang、Ozon/Wildberries、Shopee/Lazada、MediaMarkt/DNS。',
+  'WHOIS 查域名注册年份（警惕刚注册数周却自称老牌大厂）、Wayback Machine 看历史业务演变、Google Maps / Street View 核实厂房或写字楼地址真伪。'
+ ]],
+ ['6. 联系人身份与决策链核实',[
+  '核对发件邮箱域名与官网是否一致；使用 Gmail/Yahoo/QQ 等免费邮箱时需额外核实官方身份。',
+  '通过 LinkedIn、官网管理层页、行业展会（MWC/Computex/GITEX/CES）核实职位（Founder/CTO/工程总监/采购经理/贸易中介）及真实决策权。'
+ ]],
+ ['7. 风控、合规与异常红线（外贸必查）',[
+  '制裁与出口管制：筛查 OFAC SDN、EU/UN 制裁清单与美国 BIS 实体清单；涉及伊朗、俄罗斯、白俄罗斯等高敏地区，提前标明合规、芯片限制与收汇风险。',
+  '跨行业预警：工商/海关主营农产品、大宗化工或贸易代理却突然询盘数千台路由器时，标明“跨界待核实（自用/孵化/代采）”。',
+  '供应商反向开发信识别：辨别对方是买家还是来推销代工/安防的供应商，反向推销标“暂停”。'
+ ]],
+ ['8. 档案口径与客户初评铁律',[
+  '严禁杜撰：查不到公开数据时写清“未公开 / 公开渠道未查到明细（原因）”。',
+  '背景分块：严格拆分【已核实事实】（附来源链接）与【客户来信自述】，并给 A/B/C/D 初评（A 成熟运营商/大牌，B 成长期软硬件项目，C 初创/小单/跨界待核实，D 信息极少或反向推销）。'
+ ]]
+];
+function buildDueDiligenceLinks(rawName,rawDomain){
+ const q=String(rawName||'').trim(),d=String(rawDomain||'').replace(/^https?:\/\//i,'').replace(/^www\./i,'').split('/')[0].trim();
+ const enc=s=>encodeURIComponent(s);
+ const term=q||d||'TP-Link';
+ const g=s=>`https://www.google.com/search?q=${enc(s)}`;
+ return [
+  ['海关与提单',[
+   ['ImportYeti（美线查代工厂）',`https://www.importyeti.com/search?q=${enc(term)}`],
+   ['Google 查 HS 851762 提单',g(`"${term}" ("851762" OR "8517.62" OR "customs" OR "shipment" OR "bill of lading")`)],
+   ['Volza 进出口摘要',g(`site:volza.com "${term}"`)],
+   ['Panjiva / Trademo 摘要',g(`(site:panjiva.com OR site:trademo.com OR site:eximpedia.app) "${term}"`)],
+   ['中国海关企业信用公示','http://credit.customs.gov.cn/']
+  ]],
+  ['国内外工商与信用',[
+   ['天眼查（中国大陆）',`https://www.tianyancha.com/search?key=${enc(term)}`],
+   ['企查查（中国大陆）',`https://www.qcc.com/web/search?key=${enc(term)}`],
+   ['OpenCorporates（全球工商）',`https://opencorporates.com/companies?q=${enc(term)}`],
+   ['英国 Companies House',`https://find-and-update.company-information.service.gov.uk/search?q=${enc(term)}`],
+   ['法国 Pappers（营收人数）',`https://www.pappers.fr/recherche?q=${enc(term)}`],
+   ['韩国 DART 电子公示','https://dart.fss.or.kr/'],
+   ['俄语区 Rusprofile',g(`site:rusprofile.ru OR site:kompra.kz "${term}"`)]
+  ]],
+  ['网通 / 电信硬核背调',[
+   ['FCC ID（拆机与前任代工厂）',g(`site:fccid.io "${term}"`)],
+   ['bgp.he.net（查 ISP ASN/IP）',`https://bgp.he.net/search?search%5Bsearch%5D=${enc(term)}&commit=Search`],
+   ['PeeringDB（运营商互联）',`https://www.peeringdb.com/search?q=${enc(term)}`],
+   ['Wi-Fi Alliance 认证机型',g(`site:wi-fi.org "${term}"`)],
+   ['GitHub / OpenWrt 研发查验',g(`(site:github.com OR site:openwrt.org) "${term}"`)],
+   ['韩国 KC / 印尼 SDPPI 核准',g(`"${term}" ("KC certification" OR "rra.go.kr" OR "SDPPI" OR "ANATEL")`) ]
+  ]],
+  ['规模 / 渠道 / 地址 / 风控',[
+   ['LinkedIn 公司与员工',g(`site:linkedin.com/company "${term}"`)],
+   ['Crunchbase / PitchBook',g(`(site:crunchbase.com OR site:pitchbook.com) "${term}"`)],
+   ['Wayback Machine（建站史）',`https://web.archive.org/web/*/${d||term}`],
+   ['WHOIS 查域名年龄',`https://who.is/whois/${enc(d||term)}`],
+   ['Google Maps 查地址真伪',`https://www.google.com/maps/search/${enc(term)}`],
+   ['Amazon 搜品牌在售',`https://www.amazon.com/s?k=${enc(term)}`],
+   ['OFAC 制裁名单筛查','https://sanctionssearch.ofac.treas.gov/']
+  ]]
+ ];
+}
+window.workOpenDueDiligence=function(id=''){
+ if(!owner())return;
+ const cust=id?customerRows().find(r=>r.id===id):null;
+ const initName=cust?.name||'';
+ const initDomain=cust?.website?cust.website.replace(/^https?:\/\//i,'').replace(/\/.*$/,''):'';
+ show(`<div class="work-dd-modal">
+  <div class="work-dd-head">
+   <div><span class="eyebrow">CUDY DUE DILIGENCE SOP</span><h2>客户背景调查手册 &amp; 一键背调工具</h2></div>
+  </div>
+  <div class="work-dd-skill-banner">
+   <b>已接入 Antigravity 自动背调 Skill：</b><code>cudy-customer-due-diligence</code>
+   <span>今后每封新询盘在自动同步或点击“让 Antigravity 整理新邮件”时，都会严格按以下 8 大维度多源交叉核查并写入客户档案。</span>
+  </div>
+  <div class="work-dd-launcher">
+   <div class="work-dd-inputs">
+    <label>目标公司 / 品牌名<input id="workDdName" type="text" value="${esc(initName)}" placeholder="输入任意公司名，实时刷新下方直达链接…"></label>
+    <label>官网域名（选填）<input id="workDdDomain" type="text" value="${esc(initDomain)}" placeholder="例如 seetrol.com"></label>
+   </div>
+   <div id="workDdLinks" class="work-dd-link-groups"></div>
+  </div>
+  <h3 class="work-sec-label" style="margin:18px 0 10px">8 大维度完整背调方法论（Skill 标准流程）</h3>
+  <div class="work-dd-grid">${CUDY_DD_DIMENSIONS.map(([title,items])=>`<section class="work-dd-card"><h4>${esc(title)}</h4><ul>${items.map(it=>`<li>${esc(it)}</li>`).join('')}</ul></section>`).join('')}</div>
+ </div>`);
+ const renderLinks=()=>{
+  const box=document.getElementById('workDdLinks');
+  if(!box)return;
+  const groups=buildDueDiligenceLinks(document.getElementById('workDdName')?.value,document.getElementById('workDdDomain')?.value);
+  box.innerHTML=groups.map(([gTitle,links])=>`<div class="work-dd-link-group"><b>${esc(gTitle)}</b><div class="work-dd-chips">${links.map(([label,href])=>`<a class="work-dd-chip" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(label)} ↗</a>`).join('')}</div></div>`).join('');
+ };
+ renderLinks();
+ document.getElementById('workDdName')?.addEventListener('input',renderLinks);
+ document.getElementById('workDdDomain')?.addEventListener('input',renderLinks);
+};
 window.archiveWorkNote=async function(id,archived){if(!owner()||archived&&!confirm('移至回收站？之后可以恢复。'))return;try{if(await commit(w=>{const n=w.notes.find(n=>n.id===id);if(n){n.archived=archived;n.updatedAt=new Date().toISOString()}}))render();else toast('尚未保存，请重试。')}catch{toast('尚未保存，请重试。')}};
 const css=document.createElement('style');css.textContent='.work-experiences{display:flex;flex-wrap:wrap;gap:12px;margin:0 0 22px}.work-experience{display:flex;flex-direction:column;gap:5px;padding:14px 18px;border:1px solid var(--line);border-radius:12px;background:var(--paper,#fff)}.work-experience b{font-size:13px}.work-experience small{font-size:12px;color:var(--muted)}@media(max-width:650px){.work-experience{width:100%}}.work-company-bar{margin:0 0 22px;display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap}.work-company-edit{align-self:flex-start;margin-top:4px;font-size:11px;padding:4px 8px}.work-company-bar label{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--muted);margin:0}.work-company-bar select{margin:0;width:min(100%,360px)}@media(max-width:650px){.work-company-bar label{align-items:flex-start;flex-direction:column;gap:6px}.work-company-bar select{width:100%}}.work-note{margin-bottom:14px}.work-note summary>span{display:inline-flex;flex-direction:column;gap:6px;vertical-align:top}.work-note summary small{font-size:11px;color:var(--muted);font-weight:400}.work-note>.session-note{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.9}.work-actions{background:var(--accent-soft);padding:16px;border-radius:10px;margin:18px 0}.work-actions .session-note{white-space:pre-wrap;overflow-wrap:anywhere}.work-search{padding:12px;margin-bottom:18px}.work-search input{width:100%;margin:0}.work-entry-grid .direction-card{width:100%}.work-entry-grid small{font-size:12px;color:var(--muted)}@media(max-width:650px){.work-entry-grid{grid-template-columns:1fr}.work-note summary b{overflow-wrap:anywhere}.work-note .actions{flex-wrap:wrap}}';css.textContent+=`.work-notebooks{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:20px}.work-notebook{position:relative;display:flex;flex-direction:column;text-align:left;align-items:flex-start;min-height:210px;padding:26px 26px 24px 34px;border:1px solid var(--line);border-radius:8px 18px 18px 8px;background:var(--paper,#fff);box-shadow:inset 9px 0 0 var(--accent-soft),0 7px 20px #00000008;overflow:hidden}.work-notebook:hover{transform:translateY(-3px);box-shadow:inset 9px 0 0 var(--accent-soft),0 10px 24px #00000012}.work-book-spine{position:absolute;left:16px;top:0;bottom:0;border-left:1px solid var(--line)}.work-book-icon{font-size:24px;color:var(--accent);margin-bottom:24px}.work-notebook b{font-size:21px;overflow-wrap:anywhere;padding-right:18px}.work-notebook small{font-size:12px;color:var(--muted);margin-top:12px}.work-book-arrow{position:absolute;right:20px;bottom:22px;color:var(--muted)}.work-book-title{display:flex;justify-content:space-between;align-items:center;gap:14px;margin:26px 0}.work-book-title h2{font-size:27px;margin:6px 0}.work-book-title small{color:var(--muted)}@media(max-width:600px){.work-notebooks{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.work-notebook{min-height:185px;padding:20px 16px 22px 28px}.work-notebook b{font-size:18px}.work-book-icon{margin-bottom:20px}}.work-filter-row{display:grid;grid-template-columns:minmax(220px,320px) minmax(180px,360px);align-items:center;gap:20px;padding:16px 20px;margin-bottom:22px}.work-filter-row>input{width:100%;min-width:0;margin:0}.work-filter-row .work-company-picker{max-width:none}.work-trash .row small{display:block;color:var(--muted);font-size:12px;margin-top:6px}@media(max-width:600px){.work-filter-row{grid-template-columns:minmax(0,1fr);gap:12px;padding:14px}}.work-overview-experiences h2{font-size:17px;margin:0 0 6px}.work-overview-experiences .work-experience-row{padding:20px 0;border-bottom:1px solid var(--line)}.work-overview-experiences .work-experience-row:last-child{border-bottom:0;padding-bottom:0}.work-overview-experiences .work-experience-row b{font-size:15px}.work-overview-experiences .work-experience-row small{margin-top:7px}.work-overview-experiences .work-experience-row button{font-size:12px;padding:8px 12px}.work-shell .work-company-panel{grid-template-columns:1fr}.work-shell{max-width:1240px;margin:0 auto}.work-heading{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:24px 0}.work-heading .eyebrow{font-size:10px;letter-spacing:2px}.work-heading h1{font-size:34px;line-height:1.25;margin:6px 0 0;letter-spacing:-1px}.work-heading h1 span{font-size:16px;font-weight:400;letter-spacing:0;color:var(--muted);vertical-align:middle}.work-company-panel{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:12px 24px;padding:20px 22px;margin:0 0 22px}.work-company-picker{min-width:0;max-width:640px}.work-company-picker label{display:flex;align-items:center;gap:16px;margin:0;font-size:12px;color:var(--muted)}.work-company-picker select{min-width:0;flex:1;margin:0;font-size:14px;padding:11px 13px;width:100%}.work-company-meta{display:flex;flex-wrap:wrap;gap:8px 16px;padding-left:40px;margin-top:9px;color:var(--muted);font-size:12px}.work-company-actions{justify-content:flex-end;gap:8px}.work-company-actions button{font-size:12px;padding:10px 13px;white-space:nowrap}.work-experience-list{grid-column:1/-1;border-top:1px solid var(--line);padding-top:12px;margin:0}.work-experience-list>summary{font-size:12px;color:var(--muted);font-weight:400;cursor:pointer}.work-experience-list>div{max-height:300px;overflow:auto}.work-experience-row{display:flex;justify-content:space-between;align-items:center;gap:14px;padding:14px 0 0}.work-experience-row b{font-size:13px}.work-experience-row small{display:block;font-size:12px;color:var(--muted);margin-top:4px}.work-experience-row button{font-size:11px;padding:5px 10px}.work-stat-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));border:1px solid var(--line);border-radius:14px;background:var(--paper,#fff);margin-bottom:28px;padding:18px 0}.work-stat-strip>div{padding:0 22px;border-right:1px solid var(--line);display:flex;flex-direction:column;gap:7px}.work-stat-strip>div:last-child{border:0}.work-stat-strip small{color:var(--muted);font-size:12px}.work-stat-strip strong{font:600 26px/1.2 system-ui,-apple-system,sans-serif;font-variant-numeric:tabular-nums}.work-recent>h2{font-size:17px;margin:0 0 16px}.work-shell .work-search{padding:10px 12px}.work-shell .empty{padding:30px;font-size:13px}.work-shell .work-note{margin-bottom:12px}
 @media(max-width:900px){.work-heading{margin:16px 0 20px}.work-company-panel{gap:14px;padding:16px}.work-company-picker label{align-items:flex-start;flex-direction:column;gap:6px}.work-company-meta{padding-left:0}.work-company-actions{align-self:end;padding-bottom:1px}.work-heading h1{font-size:29px}}
@@ -1058,6 +1171,28 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-customer-columns h3 {margin:0}
 .work-customer-history {margin-top:24px}
 .work-customer-history > .work-note {margin-top:10px}
+.work-sec-head {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px}
+.work-sec-head .work-sec-label {margin:0}
+dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-width:980px!important;max-height:calc(100dvh - 36px)!important}
+.work-dd-modal {display:flex;flex-direction:column;gap:12px}
+.work-dd-head h2 {margin:4px 0 0;font-size:21px}
+.work-dd-skill-banner {display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:11px 14px;border-radius:10px;background:var(--accent-soft,rgba(37,99,235,.08));border:1px solid rgba(37,99,235,.2);font-size:12.5px;line-height:1.6}
+.work-dd-skill-banner code {padding:1px 6px;border-radius:5px;background:var(--card,#fff);font-size:12px}
+.work-dd-skill-banner span {color:var(--muted);flex:1 1 100%}
+.work-dd-launcher {padding:14px 16px;border-radius:12px;border:1px solid var(--line);background:var(--bg,#f8f9fb);display:grid;gap:12px}
+.work-dd-inputs {display:grid;grid-template-columns:1.4fr 1fr;gap:10px}
+.work-dd-inputs label {font-size:12px;color:var(--muted);margin:0}
+.work-dd-inputs input {margin-top:4px;width:100%}
+.work-dd-link-groups {display:grid;gap:10px}
+.work-dd-link-group b {display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+.work-dd-chips {display:flex;flex-wrap:wrap;gap:6px}
+.work-dd-chip {display:inline-flex;align-items:center;padding:5px 10px;border-radius:999px;font-size:12px;text-decoration:none;color:var(--ink);background:var(--card,#fff);border:1px solid var(--line);transition:border-color .12s,background .12s}
+.work-dd-chip:hover {border-color:var(--accent,#2563eb);background:rgba(37,99,235,.06);color:var(--accent,#2563eb)}
+.work-dd-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.work-dd-card {padding:14px 16px;border-radius:12px;border:1px solid var(--line);background:var(--card,#fff)}
+.work-dd-card h4 {margin:0 0 8px;font-size:13.5px;color:var(--ink)}
+.work-dd-card ul {margin:0;padding-left:18px;display:grid;gap:6px;font-size:12.5px;line-height:1.65;color:var(--muted)}
+@media(max-width:720px){.work-dd-inputs,.work-dd-grid{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:560px){
  .work-customer-columns {grid-template-columns:minmax(0,1fr)}
  .work-entrance,.work-customer-row {padding:12px;gap:8px}
