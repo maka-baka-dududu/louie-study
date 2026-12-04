@@ -1,20 +1,32 @@
 'use strict';
 
-Object.assign(labels, {kanaChart:'五十音图', englishWords:'背单词', englishSentences:'每日句子'});
-Object.assign(navGlyph, {kanaChart:'あ', englishWords:'Aa', englishSentences:'✎'});
-projectTools.japanese = ['kanaChart'];
+const sentenceLanguages={
+  english:{name:'英语',page:'englishSentences',locale:'en-US'},
+  japanese:{name:'日语',page:'japaneseSentences',locale:'ja-JP'},
+  cantonese:{name:'粤语',page:'cantoneseSentences',locale:'yue-HK'}
+};
+const sentenceLanguage=()=>Object.entries(sentenceLanguages).find(([,info])=>info.page===page)?.[0]||'english';
+const sentenceOwner=()=>!window.LouiePrivatePage&&window.LouieAccessRole!=='read';
+Object.assign(labels, {japaneseSentences:'每日句子',cantoneseSentences:'每日句子',kanaChart:'五十音图', englishWords:'背单词', englishSentences:'每日句子'});
+Object.assign(navGlyph, {japaneseSentences:'✎',cantoneseSentences:'✎',kanaChart:'あ', englishWords:'Aa', englishSentences:'✎'});
+projectTools.japanese = ['kanaChart','japaneseSentences'];
+projectTools.cantonese = ['cantoneseSentences'];
 projectTools.english.push('englishWords', 'englishSentences');
 
 const languageTrackAction = window.LouiePractice.trackAction;
 window.LouiePractice.trackAction = id => {
   const mainAction = languageTrackAction(id);
-  if (id === 'japanese') return '<button class="primary" data-page="kanaChart">五十音图</button>';
+  if (id === 'japanese') return '<button class="primary" data-page="kanaChart">五十音图</button><button data-page="japaneseSentences">每日句子</button>';
+  if (id === 'cantonese') return mainAction + '<button data-page="cantoneseSentences">每日句子</button>';
   if (id === 'english') return mainAction + '<button data-page="englishWords">背单词</button><button data-page="englishSentences">每日句子</button>';
   return mainAction;
 };
 
 function languageRecords() {
-  return db.languages ??= {version:1, reviews:{cet6:{}, kaoyan:{}, ielts:{}}, sentences:[]};
+  if(db.languages)return db.languages;
+  const initial={version:1, reviews:{cet6:{}, kaoyan:{}, ielts:{}}, sentences:[]};
+  if(window.LouieAccessRole!=='read')db.languages=initial;
+  return initial;
 }
 
 function languageButton(text, action, pressed) {
@@ -24,10 +36,12 @@ function languageButton(text, action, pressed) {
 function speakLanguage(text, locale) {
   const synth = window.speechSynthesis;
   if (!synth || !window.SpeechSynthesisUtterance) return toast('当前浏览器不支持朗读。');
-  const voice = synth.getVoices().find(item => item.lang.toLowerCase().startsWith(locale.slice(0,2)));
+  const voices=synth.getVoices();
+  const voice=voices.find(item=>item.lang.toLowerCase().startsWith(locale==='yue-HK'?'yue':locale.slice(0,2)))
+    ||(locale==='yue-HK'?voices.find(item=>item.lang.toLowerCase()==='zh-hk'):undefined);
   if (!voice) return toast('暂时没有找到所需语音，可在设备上安装该语言的系统语音后重试。');
   const speech = new SpeechSynthesisUtterance(text);
-  speech.lang = locale;
+  speech.lang = voice.lang;
   speech.voice = voice;
   speech.rate = .86;
   speech.onerror = event => {
@@ -539,6 +553,10 @@ function englishWordView() {
 const sentenceCategories = ['商务','生活','考试','口语','其他'];
 let sentenceCategory = 'all';
 let sentenceDisplay = 'both';
+let sentenceReviewOnly=false;
+let lastSentenceLanguage='';
+const languageSentences=()=>languageRecords().sentences.filter(item=>(item.language||'english')===sentenceLanguage());
+const recallDue=item=>Boolean(item.translation)&&(!item.recallDue||item.recallDue<=today());
 try { const saved = localStorage.getItem('louie-sentence-display'); if (['en','zh','both'].includes(saved)) sentenceDisplay = saved; } catch {}
 function setSentenceDisplay(value) {
   if (!['en','zh','both'].includes(value)) return;
@@ -547,36 +565,68 @@ function setSentenceDisplay(value) {
   $('#sentenceList').innerHTML = sentenceList();
 }
 function sentenceContent(item) {
-  const english = `<h2>${esc(item.text)}</h2>`;
+  const answer = `<h2>${esc(item.text)}</h2>${item.reading?`<p class="muted">${esc(item.reading)}</p>`:''}`;
   const chinese = item.translation ? `<p>${esc(item.translation)}</p>` : '<p class="muted">尚未填写中文释义</p>';
-  if (sentenceDisplay === 'zh') return chinese + `<details><summary>查看英文</summary>${english}</details>`;
-  if (sentenceDisplay === 'en') return english + (item.translation ? `<details><summary>查看中文</summary>${chinese}</details>` : '');
-  return english + (item.translation ? chinese : '');
+  if (sentenceDisplay === 'zh' || sentenceReviewOnly) {
+    const locale=sentenceLanguages[sentenceLanguage()].locale;
+    return chinese + `<details><summary>查看原句和读音</summary>${answer}
+      <button type="button" data-speech="${esc(item.text)}" onclick="speakLanguage(this.dataset.speech,'${locale}')">朗读</button>
+      ${item.note?`<p class="muted">${esc(item.note)}</p>`:''}
+      ${sentenceReviewOnly&&sentenceOwner()?`<div class="actions"><button type="button" onclick="recordSentenceRecall('${item.id}',false)">没想起来</button><button type="button" class="primary" onclick="recordSentenceRecall('${item.id}',true)">想起来了</button></div>`:''}
+      </details>`;
+  }
+  return answer+(sentenceDisplay==='both'?(item.translation?chinese:''):(item.translation?`<details><summary>查看中文</summary>${chinese}</details>`:''));
+}
+function toggleSentenceReview(){
+ sentenceReviewOnly=!sentenceReviewOnly;
+ sentenceLimit=30;sentenceCategory='all';sentenceDateFilter='all';sentenceQuery='';
+ render();
+}
+async function recordSentenceRecall(id,remembered){
+ if(!sentenceOwner()||languageWriting||typeof remembered!=='boolean')return;
+ const item=languageSentences().find(sentence=>sentence.id===id&&recallDue(sentence));
+ if(!item)return;
+ const previous=item.recallDue,next=plusDay(remembered?4:1);
+ languageWriting=true;
+ item.recallDue=next;
+ try{
+  if(!await save())throw Error();
+  toast(remembered?'已复习 · '+next+' 再练':'已加入明天的复习');
+  render();
+ }catch{
+  if(previous===undefined)delete item.recallDue;else item.recallDue=previous;
+  toast('复习结果尚未保存，请重试。');
+ }finally{languageWriting=false}
 }
 let sentenceDateFilter = 'all', sentenceQuery = '', sentenceLimit = 30;
 
 function sentenceList() {
   const query = sentenceQuery.trim().toLowerCase();
-  const records = languageRecords().sentences.filter(item =>
+  const records = languageSentences().filter(item =>
+    (!sentenceReviewOnly || recallDue(item)) &&
     (sentenceDateFilter === 'all' || item.date === sentenceDateFilter) &&
     (sentenceCategory === 'all' || (item.category || '其他') === sentenceCategory) &&
-    (!query || [item.text,item.translation,item.note].some(value => String(value || '').toLowerCase().includes(query)))
+    (!query || [item.text,item.translation,item.note,item.reading].some(value => String(value || '').toLowerCase().includes(query)))
   ).sort((a,b) => b.date.localeCompare(a.date) || b.created - a.created);
   return records.slice(0,sentenceLimit).map(item => `<article class="card sentence-card">
     <time datetime="${item.date}">${item.date} · ${esc(item.category || '其他')}</time>
     ${sentenceContent(item)}
-    ${item.note ? `<p class="muted">${esc(item.note)}</p>` : ''}
-    <button type="button" onclick="sentenceForm('${item.id}')">编辑</button>
+    ${item.note&&sentenceDisplay!=='zh'&&!sentenceReviewOnly?`<p class="muted">${esc(item.note)}</p>`:''}
+    ${sentenceOwner()&&!sentenceReviewOnly?`<button type="button" onclick="sentenceForm('${item.id}')">编辑</button>`:''}
   </article>`).join('') + (records.length > sentenceLimit ? '<button id="sentenceMore" onclick="moreSentences()">显示更多</button>' : '') +
-    (!records.length ? '<section class="card empty">这里还没有句子。把今天学到的一句记下来。</section>' : '');
+    (!records.length ? '<section class="card empty">'+(sentenceReviewOnly?'今天的复习完成了。新增带中文释义的句子后也会出现在这里。':'没有符合当前条件的句子。')+'</section>' : '');
 }
 
 function englishSentencesView() {
-  const dates = new Set([today(),...languageRecords().sentences.map(item => item.date)]);
-  return `<div class="pagehead"><h1>每日句子</h1><button class="primary" onclick="sentenceForm()">＋ 记一句</button></div>
-    <div class="language-toolbar sentence-filters">
+  const language=sentenceLanguage(),name=sentenceLanguages[language].name;
+  if(lastSentenceLanguage!==language){
+    lastSentenceLanguage=language;sentenceReviewOnly=false;sentenceCategory='all';sentenceDateFilter='all';sentenceQuery='';sentenceLimit=30;
+  }
+  const records=languageSentences(),dates=new Set([today(),...records.map(item=>item.date)]);
+  return `<div class="pagehead"><h1>${name}每日句子</h1><div class="actions">${sentenceOwner()?`<button type="button" aria-pressed="${sentenceReviewOnly}" onclick="toggleSentenceReview()">${sentenceReviewOnly?'返回句子':'遮住答案 · '+records.filter(recallDue).length+' 待复习'}</button><button class="primary" onclick="sentenceForm()">＋ 记一句</button>`:''}</div></div>
+    ${sentenceReviewOnly?'':`<div class="language-toolbar sentence-filters">
       <select aria-label="句子显示语言" onchange="setSentenceDisplay(this.value)">
-        ${[['both','双语'],['zh','中文 · 回想英文'],['en','英文']].map(([value,label])=>`<option value="${value}" ${sentenceDisplay===value?'selected':''}>${label}</option>`).join('')}
+        ${[['both','双语'],['zh','中文 · 回想'+name],['en',name]].map(([value,label])=>`<option value="${value}" ${sentenceDisplay===value?'selected':''}>${label}</option>`).join('')}
       </select>
       <select aria-label="按分类查看句子" onchange="sentenceCategory=this.value;sentenceLimit=30;document.querySelector('#sentenceList').innerHTML=sentenceList()">
         <option value="all">全部分类</option>
@@ -587,7 +637,7 @@ function englishSentencesView() {
         ${[...dates].sort().reverse().map(date=>`<option value="${date}" ${date===sentenceDateFilter?'selected':''}>${date===today()?'今天 · ':''}${date}</option>`).join('')}
       </select>
       <input type="search" aria-label="搜索句子" placeholder="搜索原句、翻译和笔记" maxlength="100" value="${esc(sentenceQuery)}" oninput="searchSentences(this.value)">
-    </div>
+    </div>`}
     <div id="sentenceList" class="language-card">${sentenceList()}</div>`;
 }
 
@@ -610,14 +660,17 @@ function moreSentences() {
 }
 
 function sentenceForm(id) {
+  if(!sentenceOwner())return;
+  const language=sentenceLanguage(),name=sentenceLanguages[language].name;
   const records = languageRecords().sentences;
-  const existing = id ? records.find(item => item.id === id) : null;
+  const existing = id ? languageSentences().find(item => item.id === id) : null;
   if (id && !existing) return;
-  const item = existing || {id:uid(), date:today(), text:'', translation:'', note:'', created:Date.now()};
+  const item = existing || {id:uid(), language, date:today(), text:'', translation:'', note:'', created:Date.now()};
   show(`<h2>${existing?'编辑句子':'记一句'}</h2><form id="sentenceEditor">
     <label>分类<select name="category">${sentenceCategories.map(category=>`<option value="${category}" ${(item.category || '其他')===category?'selected':''}>${category}</option>`).join('')}</select></label>
     <label>学习日期<input name="date" type="date" required value="${item.date}"></label>
-    <label>英语原句<textarea name="text" required maxlength="1000">${esc(item.text)}</textarea></label>
+    <label>${name}原句<textarea name="text" required maxlength="1000">${esc(item.text)}</textarea></label>
+    <label>读音（可选）<input name="reading" maxlength="300" value="${esc(item.reading||'')}" placeholder="${language==='cantonese'?'粤拼':language==='japanese'?'罗马音或假名':'音标或发音提醒'}"></label>
     <label>中文释义（可选）<input name="translation" maxlength="600" value="${esc(item.translation)}"></label>
     <label>用法或笔记（可选）<textarea name="note" maxlength="1000">${esc(item.note)}</textarea></label>
     <div class="actions"><button class="primary">保存句子</button>
@@ -628,8 +681,8 @@ function sentenceForm(id) {
     if (languageWriting) return;
     const fields = new FormData(event.target);
     const next = {...item, category:fields.get('category'), date:fields.get('date'), text:String(fields.get('text') || '').trim(),
-      translation:String(fields.get('translation') || '').trim(), note:String(fields.get('note') || '').trim()};
-    if (!sentenceCategories.includes(next.category) || !scheduleDate(next.date) || !next.text) return toast('请填写日期和英语原句。');
+      reading:String(fields.get('reading')||'').trim(), translation:String(fields.get('translation') || '').trim(), note:String(fields.get('note') || '').trim()};
+    if (!sentenceCategories.includes(next.category) || !scheduleDate(next.date) || !next.text) return toast('请填写日期和原句。');
     const index = records.findIndex(record => record.id === item.id);
     if (index < 0 && records.length >= 10000) return toast('句子数量已达上限，请先整理或备份。');
     const previous = records[index];
@@ -642,6 +695,7 @@ function sentenceForm(id) {
         else records[index] = previous;
         return;
       }
+      sentenceReviewOnly=false;
       sentenceCategory = next.category;
       sentenceDateFilter = next.date;
       sentenceQuery = '';
@@ -653,6 +707,7 @@ function sentenceForm(id) {
 }
 
 async function deleteLanguageSentence(id) {
+  if(!sentenceOwner())return;
   const records = languageRecords().sentences, index = records.findIndex(item => item.id === id);
   if (index < 0 || languageWriting || !confirm('删除这条句子？')) return;
   const [removed] = records.splice(index,1);
@@ -665,7 +720,7 @@ async function deleteLanguageSentence(id) {
   } finally { languageWriting = false; }
 }
 
-const languageViews = {kanaChart:kanaChartView, englishWords:englishWordView, englishSentences:englishSentencesView};
+const languageViews = {kanaChart:kanaChartView, englishWords:englishWordView, englishSentences:englishSentencesView,japaneseSentences:englishSentencesView,cantoneseSentences:englishSentencesView};
 const renderBeforeLanguages = render;
 render = function () {
   const target = page;
@@ -703,6 +758,8 @@ validData = function (data) {
       (item.lastCorrect === undefined || (item.lastCorrect === null ? item.level === 0 :
         item.level > 0 && scheduleDate(item.lastCorrect) && item.lastCorrect < item.due)));
   }) && state.sentences.every(item => item && /^[a-zA-Z0-9-]{1,100}$/.test(item.id) &&
+    (item.language===undefined||Object.hasOwn(sentenceLanguages,item.language))&&
+    (item.reading===undefined||text(item.reading,300))&&(item.recallDue===undefined||scheduleDate(item.recallDue))&&
     (item.category === undefined || sentenceCategories.includes(item.category)) && scheduleDate(item.date) && text(item.text,1000) && item.text.trim().length > 0 && text(item.translation,600) &&
     text(item.note,1000) && Number.isFinite(item.created)) &&
     new Set(state.sentences.map(item => item.id)).size === state.sentences.length;

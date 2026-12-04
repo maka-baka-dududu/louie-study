@@ -60,6 +60,7 @@ function index(chats=[]){
  const companyName=id=>work.companies?.find(company=>company.id===id)?.name||'工作';
  const books=new Map((work.notebooks||[]).map(book=>[book.id,book.title]));
  for(const [id,title] of books)push('工作笔记本',title,'工作',[],()=>window.workOpenSearchRecord('notebook',id));
+ for(const card of work.knowledgeCards||[])push('知识卡片',card.term,companyName(card.companyId),[card.definition,card.usage,card.example],()=>window.workOpenSearchRecord('knowledge',card.id));
  for(const note of work.notes||[]){
   if(!note.archived)push(formatKinds[note.kind]||'工作记录',note.title,[companyName(note.companyId),books.get(note.notebookId),note.date].filter(Boolean).join(' · '),[note.content,note.actions],()=>window.workOpenSearchRecord('note',note.id));
  }

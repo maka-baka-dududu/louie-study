@@ -620,7 +620,7 @@ function showInquiryDraft({draft,fingerprint},target,inboxItem=null){
  };
 }
 
-const valid=validData;validData=function(data){if(!valid(data))return false;const w=data.personal?.workSpace;if(w?.customers!==undefined&&!customersOK(w.customers))return false;if(w?.odmCustomers!==undefined&&!odmRowsOK(w.odmCustomers))return false;if(w?.inquiryInbox!==undefined&&!inquiryInboxOK(w.inquiryInbox))return false;if(w?.inquiryHandledIds!==undefined&&!inquiryHandledOK(w.inquiryHandledIds))return false;if(w?.notebooks!==undefined&&(!Array.isArray(w.notebooks)||w.notebooks.length>200||!w.notebooks.every(b=>b&&typeof b.id==='string'&&/^[\w-]{1,100}$/.test(b.id)&&b.id!=='_unfiled'&&typeof b.title==='string'&&b.title.trim().length>0&&b.title.length<=80)||new Set(w.notebooks.map(b=>b.id)).size!==w.notebooks.length))return false;if(w?.companies!==undefined&&(!Array.isArray(w.companies)||w.companies.length>50||!w.companies.every(c=>c&&typeof c.id==='string'&&/^[\w-]{1,100}$/.test(c.id)&&!['all','_unassigned'].includes(c.id)&&(typeof c.name==='string'&&c.name.trim().length>0&&c.name.length<=100||c.name===undefined&&companyDefaults.some(([id])=>id===c.id))&&monthOK(c.startMonth)&&(c.endMonth===''||monthOK(c.endMonth)&&c.endMonth>=c.startMonth)&&typeof c.role==='string'&&c.role.length<=20&&(c.position===undefined||typeof c.position==='string'&&c.position.length<=80))||new Set(w.companies.map(c=>c.id)).size!==w.companies.length))return false;if((data.materials||[]).some(m=>m.trackId===project&&!companyOK(m.companyId,data)))return false;return w===undefined||w&&Array.isArray(w.notes)&&w.notes.length<=5000&&w.notes.every(n=>noteOK(n,data))&&new Set(w.notes.map(n=>n.id)).size===w.notes.length};
+const valid=validData;validData=function(data){if(!valid(data))return false;const w=data.personal?.workSpace;if(w?.knowledgeCards!==undefined&&(!Array.isArray(w.knowledgeCards)||w.knowledgeCards.length>2000||!w.knowledgeCards.every(card=>knowledgeCardOK(card,data))||new Set(w.knowledgeCards.map(card=>card.id)).size!==w.knowledgeCards.length))return false;if(w?.customers!==undefined&&!customersOK(w.customers))return false;if(w?.odmCustomers!==undefined&&!odmRowsOK(w.odmCustomers))return false;if(w?.inquiryInbox!==undefined&&!inquiryInboxOK(w.inquiryInbox))return false;if(w?.inquiryHandledIds!==undefined&&!inquiryHandledOK(w.inquiryHandledIds))return false;if(w?.notebooks!==undefined&&(!Array.isArray(w.notebooks)||w.notebooks.length>200||!w.notebooks.every(b=>b&&typeof b.id==='string'&&/^[\w-]{1,100}$/.test(b.id)&&b.id!=='_unfiled'&&typeof b.title==='string'&&b.title.trim().length>0&&b.title.length<=80)||new Set(w.notebooks.map(b=>b.id)).size!==w.notebooks.length))return false;if(w?.companies!==undefined&&(!Array.isArray(w.companies)||w.companies.length>50||!w.companies.every(c=>c&&typeof c.id==='string'&&/^[\w-]{1,100}$/.test(c.id)&&!['all','_unassigned'].includes(c.id)&&(typeof c.name==='string'&&c.name.trim().length>0&&c.name.length<=100||c.name===undefined&&companyDefaults.some(([id])=>id===c.id))&&monthOK(c.startMonth)&&(c.endMonth===''||monthOK(c.endMonth)&&c.endMonth>=c.startMonth)&&typeof c.role==='string'&&c.role.length<=20&&(c.position===undefined||typeof c.position==='string'&&c.position.length<=80))||new Set(w.companies.map(c=>c.id)).size!==w.companies.length))return false;if((data.materials||[]).some(m=>m.trackId===project&&!companyOK(m.companyId,data)))return false;return w===undefined||w&&Array.isArray(w.notes)&&w.notes.length<=5000&&w.notes.every(n=>noteOK(n,data))&&new Set(w.notes.map(n=>n.id)).size===w.notes.length};
 
 const isCudyCompany=id=>id==='cudy'||companyName(id).toLowerCase().includes('cudy');
 function activeWorkSections(){
@@ -630,9 +630,9 @@ function activeWorkSections(){
 const previous=trackView;trackView=function(){return personalTrackId===project?view():previous()};const nav=projectNavItems;projectNavItems=function(){return navigationProject===project?activeWorkSections().map(s=>s[0]):nav()};
 const files=()=>db.materials.filter(m=>m.trackId===project&&matchesCompany(m)),notes=()=>state().notes.filter(n=>!n.archived&&matchesCompany(n)),sorted=rows=>rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.updatedAt.localeCompare(a.updatedAt));
 window.workOpenCompany=function(id=''){if(!owner())return;if(!id){company='all';tab='overview';query='';notebook='';customerId='';inboxViewId='';render();return}if(!companyOK(id))return;company=id;tab='company';query='';notebook='';customerId='';inboxViewId='';render()};
-window.workTab=function(value){if(!owner()||!['overview','company','files','trash','customers','odm',...Object.keys(kinds)].includes(value))return;if(value==='overview')company='all';tab=value;query='';notebook='';customerId='';inboxViewId='';render()};
-window.workSearch=function(value){query=String(value).slice(0,200);const results=document.querySelector('#workResults');if(results)results.innerHTML=tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='customers'?customerView():tab==='odm'?odmView():recordList()};
-const workSections=[['workOverview','overview','全部公司','◫'],['workCustomers','customers','Cudy 询盘客户','◎'],['workOdm','odm','ODM 客户表','▦'],['workStudy','study','学习笔记','▤'],['workFiles','files','重要文件','▣'],['workMeetings','meeting','会议记录','◷'],['workTrash','trash','回收站','♲']];
+window.workTab=function(value){if(!owner()||!['overview','company','files','trash','customers','odm','knowledgeCards',...Object.keys(kinds)].includes(value))return;if(value==='overview')company='all';tab=value;query='';notebook='';customerId='';inboxViewId='';render()};
+window.workSearch=function(value){query=String(value).slice(0,200);const results=document.querySelector('#workResults');if(results)results.innerHTML=tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='customers'?customerView():tab==='odm'?odmView():recordList()};
+const workSections=[['workOverview','overview','全部公司','◫'],['workCustomers','customers','Cudy 询盘客户','◎'],['workOdm','odm','ODM 客户表','▦'],['workStudy','study','学习笔记','▤'],['workKnowledge','knowledgeCards','知识卡片','◇'],['workFiles','files','重要文件','▣'],['workMeetings','meeting','会议记录','◷'],['workTrash','trash','回收站','♲']];
 for(const [key,,label,glyph]of workSections){labels[key]=label;navGlyph[key]=glyph}
 const previousWorkLabel=projectNavLabel;projectNavLabel=function(key){return navigationProject===project?(workSections.find(s=>s[0]===key)?.[2]||previousWorkLabel(key)):previousWorkLabel(key)};
 const previousWorkActive=activeNavigationPage;activeNavigationPage=function(){return navigationProject===project&&page==='track'?(workSections.find(s=>s[1]===tab)?.[0]||'workOverview'):previousWorkActive()};
@@ -808,9 +808,9 @@ function view(){
   :customerId
    ?`<button onclick="workOpenCustomer()">← 全部客户</button><button type="button" onclick="workOpenDueDiligence('${customerId}')">🔍 客户背调</button><button onclick="workCustomerForm('${customerId}')">编辑客户</button>${agyButton}`
    :`${agyButton}<button type="button" onclick="workOpenDueDiligence()">🔍 客户背调 SOP</button><button onclick="workCustomerForm()">＋ 新增客户</button><button type="button" onclick="workInquiryForm()">粘贴单封整理</button>`;
- const action=tab==='company'?backBtn:tab==='customers'?backBtn+customerActions:tab==='odm'?backBtn+'<button type="button" class="primary" onclick="workOdmForm()">＋ 新增 ODM 客户</button>':tab==='trash'?backBtn:tab==='study'?backBtn+(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?backBtn+'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':backBtn+`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
- const filter=tab==='overview'||tab==='company'?'':tab==='customers'?(customerId||inboxViewId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、地区、联系人或询盘主题" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='odm'?`<div class="work-customer-search"><input type="search" aria-label="搜索 ODM 客户" placeholder="搜索国家、客户、型号、联系人或备注" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
- return `<section class="work-shell"><div class="work-heading"><div><span class="eyebrow">WORKSPACE</span><h1>工作 <span>/ ${esc(section)}</span></h1></div><div class="actions">${action}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='customers'?customerView():tab==='odm'?odmView():recordList()}</div>`}</section>`;
+ const action=tab==='company'?backBtn:tab==='customers'?backBtn+customerActions:tab==='odm'?backBtn+'<button type="button" class="primary" onclick="workOdmForm()">＋ 新增 ODM 客户</button>':tab==='trash'?backBtn:tab==='knowledgeCards'?backBtn+'<button class="primary" onclick="workKnowledgeForm()">＋ 知识卡片</button>':tab==='study'?backBtn+'<button type="button" onclick="workTab(\'knowledgeCards\')">知识卡片</button>'+(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?backBtn+'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':backBtn+`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
+ const filter=tab==='overview'||tab==='company'?'':tab==='customers'?(customerId||inboxViewId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、地区、联系人或询盘主题" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='odm'?`<div class="work-customer-search"><input type="search" aria-label="搜索 ODM 客户" placeholder="搜索国家、客户、型号、联系人或备注" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':tab==='knowledgeCards'?'搜索术语、解释或例子':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
+ return `<section class="work-shell"><div class="work-heading"><div><span class="eyebrow">WORKSPACE</span><h1>工作 <span>/ ${esc(section)}</span></h1></div><div class="actions">${action}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='customers'?customerView():tab==='odm'?odmView():recordList()}</div>`}</section>`;
 }
 function overview(){
  return experienceView();
@@ -825,6 +825,12 @@ window.workOpenSearchRecord=function(kind,id){
  window.workOpenCompany('');
  if(kind==='customer'){window.workTab('customers');window.workOpenCustomer(id);return}
  if(kind==='odm'){window.workTab('odm');window.workOdmForm(id);return}
+ if(kind==='knowledge'){
+  window.workTab('knowledgeCards');
+  const record=document.getElementById('work-knowledge-'+id);
+  if(record){record.open=true;record.scrollIntoView({block:'center'})}
+  return;
+ }
  if(kind==='notebook'){window.workTab('study');window.workOpenNotebook(id);return}
  window.workTab(note.kind);
  if(note.kind==='study')window.workOpenNotebook(note.notebookId||'_unfiled');
@@ -839,7 +845,76 @@ function studyView(){
  return `<div class="work-notebooks">${books.map(b=>{const rows=study.filter(n=>n.notebookId===b.id),last=sorted(rows)[0];return `<button class="work-notebook" onclick="workOpenNotebook('${b.id}')"><span class="work-book-spine"></span><span class="work-book-icon">▤</span><b>${esc(b.title)}</b><small>${rows.length} 篇笔记${last?' · '+esc(last.date):''}</small><span class="work-book-arrow">↗</span></button>`}).join('')}${study.some(n=>!n.notebookId)&&(!query||visible.some(n=>!n.notebookId))?`<button class="work-notebook work-unfiled" onclick="workOpenNotebook('_unfiled')"><span class="work-book-spine"></span><span class="work-book-icon">▤</span><b>未归入笔记本</b><small>${study.filter(n=>!n.notebookId).length} 篇笔记</small><span class="work-book-arrow">↗</span></button>`:''}</div>${books.length||study.some(n=>!n.notebookId)&&(!query||visible.some(n=>!n.notebookId))?'':'<section class="card empty">'+(query?'没有找到匹配笔记本。':'新建一个笔记本，按 MTK、网络知识等主题整理。')+'</section>'}`;
 }
 window.workNotebookForm=function(id){if(!owner())return;const old=notebooks().find(b=>b.id===id);if(id&&!old)return;const book=old||{id:uid(),title:''};show(`<h2>${old?'重命名':'新建'}笔记本</h2><form id="workNotebookForm"><label>笔记本名称<input name="title" maxlength="80" required value="${esc(book.title)}" placeholder="例如：MTK、网络基础、产品知识"></label><p id="workNotebookStatus" role="status"></p><button class="primary">保存笔记本</button></form>`);let busy=false;document.querySelector('#workNotebookForm').onsubmit=async e=>{e.preventDefault();if(busy)return;const title=String(new FormData(e.target).get('title')||'').trim(),status=document.querySelector('#workNotebookStatus'),button=e.target.querySelector('button');if(!title||title.length>80){status.textContent='请输入80字以内的名称。';return}if(!old&&notebooks().length>=200){status.textContent='最多保存200个笔记本。';return}busy=true;button.disabled=true;try{if(await commit(w=>{w.notebooks??=[];const i=w.notebooks.findIndex(b=>b.id===book.id);if(i<0)w.notebooks.push({...book,title});else w.notebooks[i]={...book,title}})){notebook=book.id;closeModal();render()}else status.textContent='尚未保存，请重试。'}catch{status.textContent='尚未保存，请重试。'}finally{busy=false;button.disabled=false}}};
-function recordCard(n){return `<details class="card work-note" id="work-note-${esc(n.id)}"><summary><span><b>${esc(n.title)}</b><small>${esc(n.date)} · ${kinds[n.kind]} · ${esc(companyName(n.companyId))}</small></span></summary>${n.content?`<p class="session-note">${esc(n.content)}</p>`:''}${n.actions?`<div class="work-actions"><b>后续行动</b><p class="session-note">${esc(n.actions)}</p></div>`:''}<div class="actions"><button onclick="workNoteForm('${n.id}')">编辑</button><button onclick="archiveWorkNote('${n.id}',true)">移至回收站</button></div></details>`}
+const knowledgeCards=(data=db)=>data.personal?.workSpace?.knowledgeCards||[];
+function knowledgeCardOK(card,data=db){
+ return card&&workIdOK(card.id)&&workTextOK(card.term,100)&&card.term.trim()
+  &&workTextOK(card.definition,1500)&&card.definition.trim()
+  &&workTextOK(card.usage,2000)&&workTextOK(card.example,2000)
+  &&companyOK(card.companyId,data)&&(!card.noteId||workIdOK(card.noteId));
+}
+function knowledgeView(){
+ const term=query.normalize('NFKC').toLowerCase().trim();
+ const cards=knowledgeCards().filter(card=>matchesCompany(card)&&[card.term,card.definition,card.usage,card.example]
+  .some(value=>value.normalize('NFKC').toLowerCase().includes(term)));
+ return cards.length?cards.slice().reverse().map(card=>{
+  const note=state().notes.find(n=>n.id===card.noteId&&!n.archived);
+  return `<details class="card work-note" id="work-knowledge-${esc(card.id)}"><summary><span><b>${esc(card.term)}</b><small>${esc(companyName(card.companyId))}</small></span></summary>
+   <p class="session-note">${esc(card.definition)}</p>
+   ${card.usage?`<h4>工作中怎么用</h4><p class="session-note">${esc(card.usage)}</p>`:''}
+   ${card.example?`<h4>遇到的例子</h4><p class="session-note">${esc(card.example)}</p>`:''}
+   <div class="actions">${note?`<button type="button" onclick="workOpenSearchRecord('note','${note.id}')">原笔记 · ${esc(note.title)}</button>`:''}
+    <button type="button" onclick="workKnowledgeForm('${card.id}')">编辑</button></div></details>`;
+ }).join(''):`<section class="card empty">${term?'没有找到相关知识卡片。':'还没有知识卡片。可以先记下一个术语或工作经验。'}</section>`;
+}
+window.workKnowledgeForm=function(id='',noteId=''){
+ if(!owner()||window.LouiePrivatePage)return;
+ const existing=knowledgeCards().find(card=>card.id===id);
+ if(id&&!existing)return;
+ const linked=state().notes.find(note=>note.id===noteId&&note.kind==='study'&&!note.archived);
+ const card=existing||{id:uid(),term:'',definition:'',usage:'',example:'',companyId:linked?.companyId||defaultCompany(),noteId:linked?.id||''};
+ const noteChoices=state().notes.filter(note=>note.kind==='study'&&(!note.archived||note.id===card.noteId));
+ if(card.noteId&&!noteChoices.some(note=>note.id===card.noteId))noteChoices.push({id:card.noteId,title:'原笔记已移除'});
+ show(`<h2>${existing?'编辑知识卡片':'新建知识卡片'}</h2><form id="workKnowledgeForm">
+  <label>术语或主题<input name="term" required maxlength="100" value="${esc(card.term)}" placeholder="例如 ECN"></label>
+  <label>是什么<textarea name="definition" required maxlength="1500" rows="3">${esc(card.definition)}</textarea></label>
+  <label>工作中怎么用<textarea name="usage" maxlength="2000" rows="2">${esc(card.usage)}</textarea></label>
+  <label>遇到的例子<textarea name="example" maxlength="2000" rows="2">${esc(card.example)}</textarea></label>
+  <div class="formgrid"><label>公司<select name="companyId">${companyOptions(card.companyId||'')}</select></label>
+  <label>关联笔记<select name="noteId"><option value="">无</option>${noteChoices.map(note=>`<option value="${esc(note.id)}" ${note.id===card.noteId?'selected':''}>${esc(note.title)}</option>`).join('')}</select></label></div>
+  <p role="status"></p><div class="actions"><button class="primary" type="submit">保存卡片</button>${existing?'<button type="button" data-delete-knowledge>删除卡片</button>':''}</div>
+ </form>`);
+ const form=document.querySelector('#workKnowledgeForm');
+ const write=async change=>{
+  const buttons=[...form.querySelectorAll('button')];
+  if(buttons.some(button=>button.disabled)||!owner())return;
+  buttons.forEach(button=>button.disabled=true);
+  const status=form.querySelector('[role=status]');
+  try{
+   if(await commit(change)){closeModal();render()}
+   else status.textContent='尚未保存，请重试。';
+  }catch(error){status.textContent=error.message||'尚未保存，请重试。'}
+  finally{buttons.forEach(button=>button.disabled=false)}
+ };
+ form.onsubmit=event=>{
+  event.preventDefault();
+  const fields=new FormData(form);
+  const value={id:card.id,...Object.fromEntries(['term','definition','usage','example','companyId','noteId'].map(key=>[key,workField(fields,key)]))};
+  if(!knowledgeCardOK(value)){form.querySelector('[role=status]').textContent='请填写有效的术语和解释。';return}
+  return write(work=>{
+   work.knowledgeCards??=[];
+   const index=work.knowledgeCards.findIndex(item=>item.id===card.id);
+   if(index>=0)work.knowledgeCards[index]=value;
+   else if(!existing&&work.knowledgeCards.length<2000)work.knowledgeCards.push(value);
+   else throw Error(existing?'这张卡片已被删除。':'卡片已达 2000 张。');
+  });
+ };
+ const remove=form.querySelector('[data-delete-knowledge]');
+ if(remove)remove.onclick=()=>{
+  if(confirm('删除这张知识卡片？关联笔记会保留。'))void write(work=>{work.knowledgeCards=(work.knowledgeCards||[]).filter(item=>item.id!==id)});
+ };
+};
+
+function recordCard(n){return `<details class="card work-note" id="work-note-${esc(n.id)}"><summary><span><b>${esc(n.title)}</b><small>${esc(n.date)} · ${kinds[n.kind]} · ${esc(companyName(n.companyId))}</small></span></summary>${n.content?`<p class="session-note">${esc(n.content)}</p>`:''}${n.actions?`<div class="work-actions"><b>后续行动</b><p class="session-note">${esc(n.actions)}</p></div>`:''}<div class="actions">${n.kind==='study'?`<button type="button" onclick="workKnowledgeForm('', '${n.id}')">＋ 提炼卡片</button>`:''}<button onclick="workNoteForm('${n.id}')">编辑</button><button onclick="archiveWorkNote('${n.id}',true)">移至回收站</button></div></details>`}
 const matchesQuery=n=>!query||[n.title,n.content,n.actions,n.fileName,n.note].filter(Boolean).join('\n').toLowerCase().includes(query.toLowerCase());
 function recordList(){const rows=sorted(notes().filter(n=>n.kind===tab&&matchesQuery(n)));return rows.map(recordCard).join('')+(rows.length?'':'<section class="card empty">'+(query?'没有找到匹配记录。':'还没有'+kinds[tab]+'。')+'</section>')}
 function trashList(){const rows=sorted(state().notes.filter(n=>n.archived&&matchesCompany(n)&&matchesQuery(n)));return `<section class="card work-trash">${rows.map(n=>`<div class="row"><div><b>${esc(n.title)}</b><small>${esc(n.date)} · ${kinds[n.kind]} · ${esc(companyName(n.companyId))}</small></div><button onclick="archiveWorkNote('${n.id}',false)">恢复</button></div>`).join('')||'<p class="empty">'+(query?'没有找到匹配记录。':'回收站为空。')+'</p>'}</section>`}
