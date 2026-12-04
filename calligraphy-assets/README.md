@@ -19,3 +19,9 @@
 [公版标记](https://creativecommons.org/publicdomain/mark/1.0/)
 
 `full-lanting.jpg` 和 `full-shusu.jpg` 分别保留上述神龙本正文扫描和《蜀素帖》全卷扫描。后续收录的单字图仍直接从上述同源扫描裁切，原先的文件编号继续可用。
+
+## 《蜀素帖》更新
+
+`hd-shusu-1.jpg` 至 `hd-shusu-6.jpg`、`zi-shusu-01.jpg` 至 `zi-shusu-96.jpg` 更新为《宋米芾蜀素帖 卷》官方 IIIF 开放相册的中阶图像裁切。源页为 3058 × 2289，保留原像素。高清图选相册标板编号 3、4、5、6、7、9，单字取自标板 3、4、5。既有单字编号 01–32 对应的字保持一致。
+
+國立故宮博物院，臺北，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) @ www.npm.gov.tw。[馆藏](https://digitalarchive.npm.gov.tw/Collection/Detail/912?dep=P) · [开放图像汇编 PDF](https://commons.wikimedia.org/wiki/File:NPM-故書000071_宋米芾蜀素帖_卷.pdf)

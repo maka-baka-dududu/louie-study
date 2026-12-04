@@ -24,7 +24,7 @@ const scriptModels={
 const scriptScans={
  sheng:{title:'怀仁集王羲之《圣教序》',credit:'上海博物馆藏拓本',size:'4742 × 4209',source:'https://commons.wikimedia.org/wiki/File:怀仁集王圣教序_6.jpg',pages:2,chars:'綜括宏遠具有文義道源其化旨極空精微體生滅機要顯幽履者莫測聖慈所被業開法維紀'},
  lanting:{title:'王羲之《兰亭序》神龙本',credit:'冯承素摹本 · 故宫博物院藏',size:'3629 × 1190',source:'https://commons.wikimedia.org/wiki/File:LantingXu_Shenglongben.jpg',pages:3,chars:'永和九年歲在暮春天朗氣清之初會于山陰之亭稧事賢畢至少長咸有崇山峻茂林脩又有清流激日也惠風和暢'},
- shusu:{title:'米芾《蜀素帖》',credit:'国立故宫博物院藏墨迹',size:'14898 × 792',source:'https://commons.wikimedia.org/wiki/File:蜀素帖.jpg',pages:4,chars:'擬古青松勁挺姿凌霄恥屈出盤種枝連上松秋花起絳烟雲錦不自立光見青松'}
+ shusu:{title:'米芾《蜀素帖》',credit:'宋米芾蜀素帖 卷 · 國立故宮博物院，臺北',size:'3058 × 2289',source:'https://commons.wikimedia.org/wiki/File:NPM-故書000071_宋米芾蜀素帖_卷.pdf',pages:6,chars:'擬古青松勁挺姿凌霄恥屈出盤種枝連上松秋花起絳烟雲錦不自立光見青松葉牽端旖旎殷羞舒射丸保歲寒吐子效鶴疑縮還龜鶴年壽齊所託種是靈得形軀鶴有霄龜將雲衢報汝慎語苧東南入境寄集賢揚帆載月遠過佳時和天分秋'}
 };
 const glyphFile=(model,index)=>`zi-${model}-${String(index+1).padStart(2,'0')}`;
 const scanFile=(model,index)=>`hd-${model}-${index+1}`;
@@ -42,12 +42,13 @@ function scriptCredit(model,sample){
  const scan=scriptScans[model],isNew=sample.startsWith('hd-')||sample.startsWith('zi-'),legacy=scriptModels[model];
  const source=isNew?scan.source:legacy.source;
  const credit=isNew?scan.credit:'國立故宮博物院，臺北';
- const license=isNew?'https://creativecommons.org/publicdomain/mark/1.0/':'https://creativecommons.org/licenses/by/4.0/';
- return `<a href="${source}" target="_blank" rel="noopener noreferrer">${esc(credit)}</a> · <a href="${license}" target="_blank" rel="noopener noreferrer">${isNew?'公版图像，裁切':'CC BY 4.0'}</a>`;
+ const publicDomain=isNew&&model!=='shusu';
+ const license=publicDomain?'https://creativecommons.org/publicdomain/mark/1.0/':'https://creativecommons.org/licenses/by/4.0/';
+ return `<a href="${source}" target="_blank" rel="noopener noreferrer">${esc(credit)}</a> · <a href="${license}" target="_blank" rel="noopener noreferrer">${publicDomain?'公版图像，裁切':isNew?'CC BY 4.0，裁切':'CC BY 4.0'}</a>`;
 }
 const scriptPractice=['对临','背临','集字','自写'];
 const scriptEditable=()=>window.LouieAccessRole!=='read'&&!window.LouiePrivatePage;
-const scriptAsset=id=>'/calligraphy-assets/'+id+'.jpg';
+const scriptAsset=id=>'/calligraphy-assets/'+id+'.jpg'+(/^(?:hd|zi)-shusu-/.test(id)?'?v=museum-1':'');
 const scriptImageOK=(model,sample)=>Object.hasOwn(scriptModels,model)&&scriptSamples(model).some(([id])=>id===sample);
 let scriptTab='models',scriptModel='sheng',scriptSample=0,scriptDisplay='glyphs';
 function setScriptTab(tab){if(['models','works'].includes(tab)){scriptTab=tab;render()}}
@@ -55,18 +56,20 @@ function selectScriptModel(model){if(Object.hasOwn(scriptModels,model)){scriptMo
 function setScriptDisplay(display){if(['glyphs','scans'].includes(display)){scriptDisplay=display;scriptSample=0;render()}}
 function selectScriptSample(index){
  const scan=scriptScans[scriptModel],count=scriptDisplay==='glyphs'?scan.chars.length:scan.pages;
- if(Number.isInteger(index)&&index>=0&&index<count){scriptSample=index;render();document.getElementById('script-sample-'+index)?.focus({preventScroll:true})}
+ if(!Number.isInteger(index)||index<0||index>=count)return;
+ const scroll=document.querySelector('.script-sample-selector')?.scrollTop||0;
+ scriptSample=index;render();
+ const list=document.querySelector('.script-sample-selector'),selected=document.getElementById('script-sample-'+index);
+ if(list)list.scrollTop=scroll;
+ selected?.focus({preventScroll:true});
 }
-const glyphsPerGroup=18;
 function scriptModelView(){
  const model=scriptModels[scriptModel],scan=scriptScans[scriptModel],glyphMode=scriptDisplay==='glyphs';
  const sample=glyphMode?glyphFile(scriptModel,scriptSample):scanFile(scriptModel,scriptSample);
  const title=scriptSampleTitle(scriptModel,sample);
- const group=glyphMode?Math.floor(scriptSample/glyphsPerGroup):0;
  const count=glyphMode?scan.chars.length:scan.pages;
- const start=group*glyphsPerGroup,end=Math.min(start+glyphsPerGroup,count);
- const samples=glyphMode?[...scan.chars.slice(start,end)]:Array.from({length:count},(_,i)=>String(i+1));
- const wholeRoll=['lanting','shusu'].includes(scriptModel);
+ const samples=glyphMode?[...scan.chars]:Array.from({length:count},(_,i)=>String(i+1));
+
  return `<section class="card script-shelf"><div class="script-catalog" role="group" aria-label="行书字帖">
   ${Object.entries(scriptModels).map(([id,entry])=>`<button type="button" aria-pressed="${id===scriptModel}" class="${id===scriptModel?'primary':''}" onclick="selectScriptModel('${id}')"><strong>${esc(scriptScans[id].title)}</strong><small>${esc(entry.focus)} · ${scriptScans[id].chars.length} 张单字图</small></button>`).join('')}
  </div><div class="script-reader-controls">
@@ -74,16 +77,17 @@ function scriptModelView(){
     <button type="button" class="${glyphMode?'primary':''}" aria-pressed="${glyphMode}" onclick="setScriptDisplay('glyphs')">单字临摹</button>
     <button type="button" class="${glyphMode?'':'primary'}" aria-pressed="${!glyphMode}" onclick="setScriptDisplay('scans')">高清原帖</button>
    </div>
-   ${glyphMode?`<label class="script-group-label">选字范围<select aria-label="单字分组" onchange="selectScriptSample(Number(this.value))">
-    ${Array.from({length:Math.ceil(count/glyphsPerGroup)},(_,i)=>{const first=i*glyphsPerGroup;return `<option value="${first}" ${i===group?'selected':''}>${first+1}–${Math.min(first+glyphsPerGroup,count)} / ${count}</option>`}).join('')}
-   </select></label>`:''}
-   <div class="actions script-pages script-sample-selector" role="group" aria-label="${glyphMode?'选择单字':'选择图页'}">${samples.map((label,i)=>{const index=start+i;return `<button type="button" id="script-sample-${index}" aria-pressed="${index===scriptSample}" class="${index===scriptSample?'primary':''}" onclick="selectScriptSample(${index})">${label}</button>`}).join('')}</div>
+ </div><div class="script-choices">
+  <div class="actions script-pages script-sample-selector" role="group" aria-label="${glyphMode?'全部单字':'选择图页'}">
+   ${samples.map((label,index)=>`<button type="button" id="script-sample-${index}" aria-pressed="${index===scriptSample}" class="${index===scriptSample?'primary':''}" onclick="selectScriptSample(${index})">${label}</button>`).join('')}
+  </div>
+  <p class="muted script-position">${glyphMode?'全部 '+count+' 张 · 当前第 '+(scriptSample+1)+' 张':'第 '+(scriptSample+1)+' / '+count+' 幅'}</p>
  </div><div class="script-reader">${glyphMode?`<figure class="script-glyph"><a href="${scriptAsset(sample)}" target="_blank" rel="noopener" title="打开单字原图"><img src="${scriptAsset(sample)}" alt="${esc(title)}" decoding="async"></a><figcaption>${scriptCredit(scriptModel,sample)}</figcaption></figure>`:`<figure><a href="${scriptAsset(sample)}" target="_blank" rel="noopener" title="打开高清原图"><img src="${scriptAsset(sample)}" alt="${esc(title)}" decoding="async"></a><figcaption>${scriptCredit(scriptModel,sample)} · 原扫描 ${scan.size}</figcaption></figure>`}
   <div class="script-reader-tools"><h2>${esc(scan.title)}</h2>
    <p>${esc(model.task)}</p>
    <div class="actions">${scriptEditable()?`<button type="button" class="primary" onclick="comparisonForm('', '${scriptModel}', '${sample}')">${glyphMode?'用这个字上传习作':'用这幅图上传习作'}</button>`:''}
-    ${wholeRoll?`<a href="${scriptAsset('full-'+scriptModel)}" target="_blank" rel="noopener noreferrer">${scriptModel==='lanting'?'打开正文全图':'打开全卷原图'} ↗</a>`:''}
-    <a href="${scan.source}" target="_blank" rel="noopener noreferrer">扫描来源 ↗</a>${scan.source!==model.source?`<a href="${model.source}" target="_blank" rel="noopener noreferrer">${scriptModel==='lanting'?'定武本馆藏':'馆藏全帖'} ↗</a>`:''}</div></div>
+    ${scriptModel==='lanting'?`<a href="${scriptAsset('full-lanting')}" target="_blank" rel="noopener noreferrer">打开正文全图 ↗</a>`:''}
+    <a href="${scan.source}" target="_blank" rel="noopener noreferrer">${scriptModel==='shusu'?'故宫高清全卷 PDF':'扫描来源'} ↗</a>${scan.source!==model.source?`<a href="${model.source}" target="_blank" rel="noopener noreferrer">${scriptModel==='lanting'?'定武本馆藏':'馆藏全帖'} ↗</a>`:''}</div></div>
  </div></section><details class="card script-method"><summary>从临帖到自己写</summary><ol>
   <li><b>对临</b>　一次盯一个问题，如重心或左右比例，临 4–6 字。</li>
   <li><b>背临</b>　合上帖再写，把记错的结构圈出来，对着原帖改一遍。</li>
@@ -106,7 +110,7 @@ scriptStyle.textContent=`
 .script-reader figure{margin:0;min-width:0}.script-reader img{display:block;width:100%;max-height:64dvh;object-fit:contain;background:#242321;border-radius:10px}
 .script-reader .script-glyph img{height:clamp(220px,40vh,390px);background:var(--bg)}.script-sample-selector button{min-width:38px;min-height:40px;font-size:16px;padding:6px 10px}
 .script-reader figcaption{font-size:11px;color:var(--muted);margin-top:8px;overflow-wrap:anywhere}
-.script-reader-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;margin-top:12px}.script-reader-controls .script-pages{margin:0}.script-group-label{display:inline-flex;gap:8px;align-items:center;margin:0;white-space:nowrap}.script-group-label select{width:auto;margin:0}.script-reader-controls .script-sample-selector{flex:1 1 100%}.script-reader-tools h2{margin-top:0}.script-reader-tools p{margin:0 0 12px}.script-pages{margin:14px 0}
+.script-reader-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;margin-top:12px}.script-reader-controls .script-pages{margin:0}.script-choices{margin-top:10px}.script-choices .script-pages{margin:0}.script-choices .script-sample-selector{max-height:170px;overflow:auto;scrollbar-width:thin;align-content:start;padding:2px 6px 4px 2px}.script-position{margin:8px 0 0;font-size:12px}.script-reader-tools h2{margin-top:0}.script-reader-tools p{margin:0 0 12px}.script-pages{margin:14px 0}
 .script-method li{margin:7px 0}.script-caption{margin:0 0 10px}.comparison-board.script-work-only{grid-template-columns:minmax(0,1fr)}
 @media(max-width:640px){.script-reader{grid-template-columns:minmax(0,1fr);gap:15px}.script-catalog{grid-template-columns:minmax(0,1fr)}.script-reader img{max-height:53dvh}}
 `;
