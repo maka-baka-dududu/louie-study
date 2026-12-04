@@ -1,4 +1,4 @@
-import assert from 'node:assert/strict';import {visitorDocument} from './visitor-data.mjs';
+import assert from 'node:assert/strict';import {visitorDocument,lockedOwnerDocument} from './visitor-data.mjs';
 const source={data:{personal:{finance:{balance:123},activeTrack:'savings',tracks:[{id:'exam',subjects:[]},{id:'savings',subjects:['收支记录']}]},materials:[{id:'m1',fileId:'private',trackId:'savings'},{id:'m2',fileId:'alias',trackId:'exam'},{id:'m3',fileId:'public',trackId:'exam'}],sessions:[{trackId:'savings',note:'private'},{subject:'收支记录',note:'legacy-private'},{trackId:'exam',note:'public'}]},files:{private:{driveId:'private-drive'},alias:{driveId:'private-drive'},public:{driveId:'public-drive'}}};
 const result=visitorDocument(source);assert(!result.data.personal.finance);assert.equal(result.data.personal.activeTrack,'exam');assert(!result.data.personal.tracks.some(t=>t.id==='savings'));assert.equal(result.data.sessions.length,1);assert.equal(result.data.materials.length,1);assert.deepEqual(Object.keys(result.files),['public']);assert.equal(source.data.personal.finance.balance,123);
 console.log('Visitor document: account, legacy records, private file aliases and file capabilities removed; owner document unchanged');
@@ -9,3 +9,14 @@ const originalSpace=structuredClone(privateSpace),publicSpace=visitorDocument(pr
 {
  const {lockedOwnerDocument,mergeLockedOwnerWrite}=await import('./visitor-data.mjs');const original={data:{materials:[{id:'linked-alias',trackId:'exam',fileId:'encrypted-id'}],personal:{privateSpace:{protectedMaterialIds:['linked-alias'],diary:[]},tracks:[{id:'privateSpace'}]}},files:{'encrypted-id':{driveId:'opaque'}}};const locked=lockedOwnerDocument(original);assert.equal(locked.data.materials.length,0);assert.equal(mergeLockedOwnerWrite(locked.data,original).materials.length,1);console.log('Encrypted legacy aliases remain private after migration and normal saves');
 }
+
+const artDoc={data:{personal:{tracks:[{id:'calligraphy'}]},studio:{comparisons:[{id:'mine',ownerOnly:true},{id:'legacy'}]},
+ sessions:[{id:'art-session',studio:{kind:'calligraphy',comparisonId:'mine'}},{id:'old-session',studio:{kind:'calligraphy',comparisonId:'legacy'}}],
+ materials:[{id:'mine-photo',trackId:'calligraphy',ownerOnly:true,fileId:'mine-file'},{id:'alias',fileId:'alias-file'},{id:'old-photo',trackId:'calligraphy',fileId:'old-file'}]},
+ files:{'mine-file':{driveId:'asset'},'alias-file':{driveId:'asset'},'old-file':{driveId:'legacy'}}};
+const artGuest=visitorDocument(artDoc);
+assert.deepEqual(artGuest.data.studio.comparisons.map(c=>c.id),['legacy']);
+assert.deepEqual(artGuest.data.sessions.map(s=>s.id),['old-session']);
+assert.deepEqual(Object.keys(artGuest.files),['old-file']);
+assert.deepEqual(lockedOwnerDocument(artDoc),artDoc);
+console.log('New artwork, practice notes, and attachment aliases are excluded from visitor mode.');

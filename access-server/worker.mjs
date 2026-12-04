@@ -183,6 +183,10 @@ async function systemCheck(env){
 }
 export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled([...(new Date(event.scheduledTime||Date.now()).getUTCHours()===1?[systemCheck(env)]:[]),scheduledSnapshotCleanup(env,{drive,stateCall})]))},async fetch(request,env,ctx){try{
  const url=new URL(request.url),path=url.pathname,origin=request.headers.get('Origin');
+ if(/^\/calligraphy-assets\/(?:sheng-[1-3]|lanting-[12]|shusu-[1-3])\.jpg$/.test(path)&&['GET','HEAD'].includes(request.method)){
+  const asset=await staticCode('https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+path,ctx);
+  return new Response(request.method==='HEAD'?null:asset.body,{status:asset.status,headers:{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'}});
+ }
  const publicAsset=/^\/(?:vendor|travel-assets)\//.test(path)||['/judge-host.html','/judge-host.js','/judge-worker.js'].includes(path);
  if(publicAsset&&['GET','HEAD','OPTIONS'].includes(request.method)&&!path.includes('..')&&!path.includes('%')){if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET, HEAD, OPTIONS'}});const r=path==='/travel-assets/frame.html'
   ?await staticCode('https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+path,ctx)

@@ -1,28 +1,180 @@
 'use strict';
 const calligraphyStyles=['篆书','隶书','楷书','行书','草书'];
 function normalizeStudio(){db.studio??={version:1,comparisons:[],plans:[],workoutDrafts:{}}}
-normalizeStudio();Object.assign(labels,{calligraphyStudio:'临帖对照',fitnessStudio:'训练计划'});
+normalizeStudio();Object.assign(labels,{calligraphyStudio:'书法练习室',fitnessStudio:'训练计划'});
 let comparisonId=null,comparisonMode='side',comparisonZoom=100,comparisonOpacity=50,fitnessPlanId=null,fitnessWeekDay=0,studioDraftTimer=null,studioSaving=false,studioImageGeneration=0;
 const studioImageURLs=new Map(),studioStagedImages=new WeakMap();
 let restTimer=null,restEnd=0,restRemaining=0;
-const currentComparison=()=>db.studio.comparisons.find(c=>c.id===comparisonId)||db.studio.comparisons.find(c=>!c.archived)||null;
+const currentComparison=()=>db.studio.comparisons.find(c=>c.id===comparisonId&&!c.archived)||db.studio.comparisons.find(c=>!c.archived)||null;
 const currentFitnessPlan=()=>db.studio.plans.find(p=>p.id===fitnessPlanId)||db.studio.plans.find(p=>!p.archived)||null;
 const renderBeforeStudio=render;
 render=function(){normalizeStudio();if(navigationProject==='fitness'&&page==='today')page='track';const target=page;if(['calligraphyStudio','fitnessStudio'].includes(target)){page='track';renderBeforeStudio();page=target;$('#view').innerHTML=target==='calligraphyStudio'?calligraphyStudioView():fitnessStudioView();renderPersonalNav();renderNavigationContext();if(target==='calligraphyStudio')loadStudioImages();else{updatePracticeClock();updateRestClock()}}else renderBeforeStudio()};
 const studioTrackActionBefore=window.LouiePractice.trackAction;
-window.LouiePractice.trackAction=id=>id==='calligraphy'?'<button class="primary" onclick="openStudio(\'calligraphy\')">永 临帖对照</button>':id==='fitness'?'<button class="primary" onclick="openStudio(\'fitness\')">↗ 训练计划</button>':studioTrackActionBefore(id);
+window.LouiePractice.trackAction=id=>id==='calligraphy'?'<button class="primary" onclick="openStudio(\'calligraphy\')">书法练习室</button>':id==='fitness'?'<button class="primary" onclick="openStudio(\'fitness\')">↗ 训练计划</button>':studioTrackActionBefore(id);
 function openStudio(id){if(!preparePracticeLeave())return;setProjectContext(id);go(id==='calligraphy'?'calligraphyStudio':'fitnessStudio')}
 const goBeforeStudio=go;
 go=function(target){const before=page;goBeforeStudio(target);if(page!==before){flushStudioDraft();stopRestTimer();releaseStudioImages()}};
 function releaseStudioImages(){studioImageGeneration++;for(const url of studioImageURLs.values())URL.revokeObjectURL(url);studioImageURLs.clear()}
 async function loadStudioImages(){const generation=++studioImageGeneration;for(const img of document.querySelectorAll('[data-studio-image]')){const id=img.dataset.studioImage,m=db.materials.find(m=>m.id===id);if(!m?.fileId)continue;try{let url=studioImageURLs.get(id);if(!url){const raw=await fileOp('get',m.fileId);if(generation!==studioImageGeneration)return;url=URL.createObjectURL(new Blob([raw],{type:m.mime||'image/jpeg'}));studioImageURLs.set(id,url)}if(img.isConnected&&generation===studioImageGeneration)img.src=url}catch(_){if(img.isConnected){img.alt='图片未能读取，可检查资料附件或恢复完整备份。';img.classList.add('image-error')}}}}
-function calligraphyStudioView(){const c=currentComparison(),image=(id,label)=>id&&db.materials.some(m=>m.id===id)?`<img data-studio-image="${id}" alt="${label}" style="transform:scale(${comparisonZoom/100})">`:`<p class="empty">${label}暂无图片</p>`;return `<div class="pagehead"><div><h1>临帖对照</h1></div><button class="primary" onclick="comparisonForm()">＋ 添加习作</button></div>${c?`<section class="card"><div class="studio-toolbar"><label>当前习作<select aria-label="当前习作" onchange="selectComparison(this.value)">${db.studio.comparisons.filter(x=>!x.archived).map(x=>`<option value="${x.id}" ${x.id===c.id?'selected':''}>${esc(x.title)} · ${esc(x.date)}</option>`).join('')}</select></label><span class="tag">${esc(c.style)}</span><button onclick="comparisonForm('${c.id}')">编辑</button></div><div class="studio-toolbar comparison-tools"><button class="${comparisonMode==='side'?'primary':''}" onclick="comparisonMode='side';render()">并排对照</button><button class="${comparisonMode==='overlay'?'primary':''}" onclick="comparisonMode='overlay';render()">叠图对照</button><label>缩放 <input aria-label="对照缩放" type="range" min="100" max="250" step="10" value="${comparisonZoom}" oninput="setComparisonZoom(this.value)"></label>${comparisonMode==='overlay'?`<label>习作透明度 <input aria-label="习作透明度" type="range" min="0" max="100" value="${comparisonOpacity}" oninput="setComparisonOpacity(this.value)"></label>`:''}</div><div class="comparison-board ${comparisonMode==='overlay'?'overlay':''}"><figure><figcaption>参考字帖</figcaption><div class="comparison-image">${image(c.referenceId,'参考字帖')}</div></figure><figure class="work-image"><figcaption>我的习作</figcaption><div class="comparison-image" style="${comparisonMode==='overlay'?'opacity:'+comparisonOpacity/100:''}">${image(c.workId,'我的习作')}</div></figure></div>${c.note?`<p class="practice-note">${esc(c.note)}</p>`:''}<small class="muted">叠图按图片外框对齐，适合拍摄角度接近的图片。</small></section>`:'<section class="card empty"><h2>把字帖和自己的习作放在一起</h2><p>上传参考图与习作照片，比较结构、笔画和章法，留下一次具体的改进记录。</p></section>'}<details class="card"><summary>习作记录 / 已归档</summary>${db.studio.comparisons.slice().reverse().map(x=>`<div class="row"><div><b>${esc(x.title)}</b><small> · ${esc(x.style)} · ${esc(x.date)}</small></div><div class="actions">${x.archived?`<button onclick="restoreStudioItem('comparison','${x.id}')">恢复</button>`:`<button onclick="selectComparison('${x.id}')">查看</button><button onclick="archiveStudioItem('comparison','${x.id}')">归档</button>`}</div></div>`).join('')||'<p class="empty">暂无习作</p>'}</details>`}
-function selectComparison(id){releaseStudioImages();comparisonId=id;comparisonZoom=100;comparisonOpacity=50;render()}
+const scriptModels={
+ sheng:{title:'怀仁集王羲之《圣教序》',meta:'唐刻集字 · 国立故宫博物院藏拓本',focus:'单字结构',task:'选同一页里 4–6 个字，先看主笔、重心和疏密。临一遍，合帖背写一遍，再打开原帖比较。',source:'https://digitalarchive.npm.gov.tw/Collection/Detail/36283?dep=P',credit:'唐懷仁集王聖教序',pages:['sheng-1','sheng-2','sheng-3']},
+ lanting:{title:'王羲之《兰亭序》定武本',meta:'定武拓本 · 国立故宫博物院藏',focus:'字组与行气',task:'挑一组相邻的字，先标出每字的倾斜方向，再连着写。选几个字换顺序，在新字组里练呼应。',source:'https://digitalarchive.npm.gov.tw/Collection/Detail/31280?dep=P',credit:'晉王羲之定武蘭亭序墨拓本　冊　晉王羲之蘭亭序',pages:['lanting-1','lanting-2']},
+ shusu:{title:'米芾《蜀素帖》',meta:'北宋墨迹 · 国立故宫博物院藏',focus:'节奏与取势',task:'看一行里哪些字收紧、哪些字放开。临一组后，挑同类结构的字换进去，写一句自己的话。',source:'https://digitalarchive.npm.gov.tw/Collection/Detail/912?dep=P',credit:'宋米芾蜀素帖　卷',pages:['shusu-1','shusu-2','shusu-3']}
+};
+const scriptPractice=['对临','背临','集字','自写'];
+const scriptEditable=()=>window.LouieAccessRole!=='read'&&!window.LouiePrivatePage;
+const scriptAsset=id=>'/calligraphy-assets/'+id+'.jpg';
+const scriptImageOK=(model,sample)=>Object.hasOwn(scriptModels,model)&&scriptModels[model].pages.includes(sample);
+let scriptTab='models',scriptModel='sheng',scriptSample=0;
+function setScriptTab(tab){if(['models','works'].includes(tab)){scriptTab=tab;render()}}
+function selectScriptModel(model){if(Object.hasOwn(scriptModels,model)){scriptModel=model;scriptSample=0;render()}}
+function selectScriptSample(index){if(scriptModels[scriptModel].pages[index]){scriptSample=index;render()}}
+function scriptModelView(){
+ const model=scriptModels[scriptModel],sample=model.pages[scriptSample];
+ return `<section class="card script-shelf"><div class="script-catalog" role="group" aria-label="行书字帖">
+  ${Object.entries(scriptModels).map(([id,entry])=>`<button type="button" aria-pressed="${id===scriptModel}" class="${id===scriptModel?'primary':''}" onclick="selectScriptModel('${id}')"><strong>${esc(entry.title)}</strong><small>${esc(entry.focus)}</small></button>`).join('')}
+ </div><div class="script-reader">
+  <figure><a href="${scriptAsset(sample)}" target="_blank" rel="noopener" title="打开大图"><img src="${scriptAsset(sample)}" alt="${esc(model.title)}节选" decoding="async"></a>
+   <figcaption>${esc(model.credit)} · 國立故宮博物院，臺北 · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> · 节选</figcaption></figure>
+  <div class="script-reader-tools"><h2>${esc(model.title)}</h2><p class="muted">${esc(model.meta)}</p><p>${esc(model.task)}</p>
+   <div class="actions script-pages" role="group" aria-label="字帖图页">${model.pages.map((_,i)=>`<button type="button" aria-pressed="${i===scriptSample}" class="${i===scriptSample?'primary':''}" onclick="selectScriptSample(${i})">${i+1}</button>`).join('')}</div>
+   <div class="actions">${scriptEditable()?`<button type="button" class="primary" onclick="comparisonForm('', '${scriptModel}', '${sample}')">用这一页上传习作</button>`:''}
+    <a href="${model.source}" target="_blank" rel="noopener noreferrer">馆藏全帖 ↗</a></div></div>
+ </div></section><details class="card script-method"><summary>从临帖到自己写</summary><ol>
+  <li><b>对临</b>　一次盯一个问题，如重心或左右比例，临 4–6 字。</li>
+  <li><b>背临</b>　合上帖再写，把记错的结构圈出来，对着原帖改一遍。</li>
+  <li><b>集字</b>　从帖里找几个会写的字，换顺序组成新的一句话。</li>
+  <li><b>自写</b>　自己选一句话，把帖里的笔意用进去。上传成稿，记下下次想改的一个地方。</li>
+ </ol></details>`;
+}
+function calligraphyStudioView(){
+ return `<div class="pagehead"><h1>书法练习室</h1>${scriptEditable()?'<button class="primary" onclick="comparisonForm()">＋ 上传作品</button>':''}</div>
+ <div class="actions script-tabs" role="group" aria-label="书法练习室">
+  <button type="button" class="${scriptTab==='models'?'primary':''}" aria-pressed="${scriptTab==='models'}" onclick="setScriptTab('models')">行书字帖</button>
+  <button type="button" class="${scriptTab==='works'?'primary':''}" aria-pressed="${scriptTab==='works'}" onclick="setScriptTab('works')">我的作品</button>
+ </div>${scriptTab==='models'?scriptModelView():scriptWorksView()}`;
+}
+const scriptStyle=document.createElement('style');
+scriptStyle.textContent=`
+.script-tabs{margin-bottom:16px}.script-catalog{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.script-catalog button{text-align:left;min-width:0;overflow-wrap:anywhere}.script-catalog small{display:block;margin-top:3px;opacity:.8}
+.script-reader{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px;padding-top:20px;align-items:start}
+.script-reader figure{margin:0;min-width:0}.script-reader img{display:block;width:100%;max-height:64dvh;object-fit:contain;background:#242321;border-radius:10px}
+.script-reader figcaption{font-size:11px;color:var(--muted);margin-top:8px;overflow-wrap:anywhere}
+.script-reader-tools h2{margin-top:0}.script-reader-tools p{margin:0 0 12px}.script-pages{margin:14px 0}
+.script-method li{margin:7px 0}.script-caption{margin:0 0 10px}.comparison-board.script-work-only{grid-template-columns:minmax(0,1fr)}
+@media(max-width:640px){.script-reader{grid-template-columns:minmax(0,1fr);gap:15px}.script-catalog{grid-template-columns:minmax(0,1fr)}.script-reader img{max-height:53dvh}}
+`;
+document.head?.append(scriptStyle);
+function scriptWorksView(){
+ const current=currentComparison(),editable=scriptEditable();
+ const active=db.studio.comparisons.filter(item=>!item.archived);
+ const archived=db.studio.comparisons.filter(item=>item.archived);
+ const archive=editable&&archived.length?`<details class="card"><summary>已归档作品（${archived.length}）</summary>
+  ${archived.slice().reverse().map(item=>`<div class="row"><b>${esc(item.title)}</b><button type="button" onclick="restoreStudioItem('comparison','${item.id}')">恢复</button></div>`).join('')}
+ </details>`:'';
+ if(!current||current.archived)return '<section class="card empty"><h2>还没有作品</h2><p>可以单独上传作品照片，也可以选一页字帖一起对照。</p></section>'+archive;
+ const model=Object.hasOwn(scriptModels,current.modelId)?scriptModels[current.modelId]:null;
+ const hasReference=Boolean(model||current.referenceId);
+ const overlay=hasReference&&comparisonMode==='overlay';
+ const scale=`style="transform:scale(${comparisonZoom/100})"`;
+ const localImage=(id,label)=>id&&db.materials.some(material=>material.id===id)
+  ?`<img data-studio-image="${esc(id)}" alt="${label}" ${scale}>`
+  :`<p class="empty">${label}暂无图片</p>`;
+ const reference=model?`<img src="${scriptAsset(current.sampleId)}" alt="${esc(model.title)}节选" ${scale}>`:localImage(current.referenceId,'参考字帖');
+ return `<section class="card">
+  <div class="studio-toolbar"><label>当前作品<select aria-label="当前作品" onchange="selectComparison(this.value)">
+   ${active.slice().reverse().map(item=>`<option value="${item.id}" ${item.id===current.id?'selected':''}>${esc(item.title)} · ${item.date}</option>`).join('')}
+  </select></label><span class="tag">${esc(current.style)}</span>${current.practice?`<span class="tag">${esc(current.practice)}</span>`:''}
+  ${editable?`<button type="button" onclick="comparisonForm('${current.id}')">编辑</button><button type="button" onclick="archiveStudioItem('comparison','${current.id}')">归档</button>`:''}</div>
+  <div class="studio-toolbar comparison-tools">
+   ${hasReference?`<button class="${overlay?'':'primary'}" onclick="comparisonMode='side';render()">并排对照</button><button class="${overlay?'primary':''}" onclick="comparisonMode='overlay';render()">叠图对照</button>`:''}
+   <label>缩放 <input aria-label="对照缩放" type="range" min="100" max="250" step="10" value="${comparisonZoom}" oninput="setComparisonZoom(this.value)"></label>
+   ${overlay?`<label>作品透明度 <input aria-label="作品透明度" type="range" min="0" max="100" value="${comparisonOpacity}" oninput="setComparisonOpacity(this.value)"></label>`:''}</div>
+  <div class="comparison-board ${hasReference?(overlay?'overlay':''):'script-work-only'}">
+   ${hasReference?`<figure><figcaption>${model?esc(model.title)+' · 图 '+(model.pages.indexOf(current.sampleId)+1):'参考字帖'}</figcaption>
+   <div class="comparison-image">${reference}</div>${model?`<small>${esc(model.credit)} · <a href="${model.source}" target="_blank" rel="noopener noreferrer">國立故宮博物院，臺北</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></small>`:''}</figure>`:''}
+   <figure class="work-image"><figcaption>我的作品</figcaption><div class="comparison-image" style="${overlay?'opacity:'+comparisonOpacity/100:''}">${localImage(current.workId,'我的作品')}</div></figure>
+  </div>
+  ${current.note?`<p class="practice-note">${esc(current.note)}</p>`:''}
+  ${overlay?'<small class="muted">叠图按图片外框对齐，适合拍摄角度接近的图片。</small>':''}
+ </section>${archive}`;
+}
+function selectComparison(id){scriptTab='works';releaseStudioImages();comparisonId=id;comparisonZoom=100;comparisonOpacity=50;render()}
 function setComparisonZoom(value){comparisonZoom=Math.max(100,Math.min(250,Number(value)));document.querySelectorAll('.comparison-image img').forEach(img=>img.style.transform=`scale(${comparisonZoom/100})`)}
 function setComparisonOpacity(value){comparisonOpacity=Math.max(0,Math.min(100,Number(value)));const node=$('.work-image .comparison-image');if(node)node.style.opacity=comparisonOpacity/100}
 function imageChoices(selected){return '<option value="">选择已有图片，或下方上传</option>'+db.materials.filter(m=>recordTrack(m)==='calligraphy'&&m.fileId&&/^image\/(jpeg|png|webp|gif)$/.test(m.mime||'')).map(m=>`<option value="${m.id}" ${m.id===selected?'selected':''}>${esc(m.title)}</option>`).join('')}
-async function stageStudioImage(file,existing,title){if(!file?.size){if(existing&&db.materials.some(m=>m.id===existing))return existing;throw Error('请选择或上传参考图和习作图。')}if(studioStagedImages.has(file))return studioStagedImages.get(file);if(file.size>50*1024*1024)throw Error('单张图片不能超过50MB。');let mime=file.type;if(!/^image\/(jpeg|png|webp|gif)$/.test(mime)){mime=({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif'})[(file.name||'').split('.').pop().toLowerCase()];if(!mime)throw Error('请使用 JPG、PNG、WebP 或 GIF 图片。')}const fileId=uid(),id=uid();await fileOp('put',fileId,file);db.materials.push({id,trackId:'calligraphy',title,subject:'习作与字帖',tags:'临帖对照',fileId,fileName:file.name||'calligraphy-image',mime,size:file.size,current:0,total:0,unit:'张',status:'已完成',created:today(),note:''});studioStagedImages.set(file,id);return id}
-function comparisonForm(id){const c=db.studio.comparisons.find(c=>c.id===id)||{id:uid(),title:'',style:'楷书',date:today(),referenceId:'',workId:'',note:'',sessionId:uid()};const session=db.sessions.find(s=>s.id===c.sessionId);show(`<h2>${id?'编辑':'添加'}习作对照</h2><form id="comparisonForm"><label>习作名称<input name="title" required maxlength="120" value="${esc(c.title)}" placeholder="例如：颜勤礼碑 · 永字练习"></label><div class="formgrid"><label>书体<select name="style">${opts(calligraphyStyles,c.style)}</select></label><label>日期<input name="date" type="date" required max="${today()}" value="${c.date}"></label></div><label>参考字帖<select name="referenceId">${imageChoices(c.referenceId)}</select><input name="referenceUpload" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label><label>我的习作<select name="workId">${imageChoices(c.workId)}</select><input name="workUpload" type="file" accept="image/jpeg,image/png,image/webp,image/gif"></label><label>实际练习分钟<input name="minutes" type="number" min="0" max="720" step="1" value="${session?.minutes||0}" required></label><small class="muted">只收纳照片可填0；填写实际分钟才计入学习时间。</small><label>观察与下次改进<textarea name="note" maxlength="2000" placeholder="具体记一两点：重心、笔画间距、横竖比例…">${esc(c.note)}</textarea></label><p id="studioSaveError" class="practice-error" role="status"></p><button id="studioSaveButton" class="primary">保存习作</button></form>`);$('#comparisonForm').onsubmit=async e=>{e.preventDefault();if(studioSaving)return;const f=new FormData(e.target),title=String(f.get('title')).trim(),minutes=+f.get('minutes');if(!title||!Number.isInteger(minutes)||minutes<0||minutes>720)return;if(!id&&db.studio.comparisons.length>=1000)return toast('习作最多1000份。');studioSaving=true;$('#studioSaveButton').disabled=true;try{const referenceId=await stageStudioImage(f.get('referenceUpload'),f.get('referenceId'),title+' · 参考'),workId=await stageStudioImage(f.get('workUpload'),f.get('workId'),title+' · 习作');Object.assign(c,{title,style:f.get('style'),date:f.get('date'),referenceId,workId,note:String(f.get('note')).trim(),archived:false});if(!db.studio.comparisons.some(x=>x.id===c.id))db.studio.comparisons.push(c);if(minutes>0)upsertPracticeSession({id:c.sessionId,date:c.date,trackId:'calligraphy',subject:c.style,minutes,note:c.note,studio:{kind:'calligraphy',comparisonId:c.id}});else db.sessions=db.sessions.filter(s=>s.id!==c.sessionId);if(!await save())throw Error('尚未写入本地，请保留页面并重试。');comparisonId=c.id;closeModal();render()}catch(error){$('#studioSaveError').textContent=error.message}finally{studioSaving=false;const b=$('#studioSaveButton');if(b)b.disabled=false}}}
+async function stageStudioImage(file,existing,title,ownerOnly){
+ if(!file?.size){
+  if(existing&&db.materials.some(material=>material.id===existing&&recordTrack(material)==='calligraphy'))return {id:existing};
+  throw Error('请上传或选择一张习作图。');
+ }
+ const staged=studioStagedImages.get(file);
+ if(staged?.ownerOnly===ownerOnly)return staged;
+ if(file.size>50*1024*1024)throw Error('单张图片不能超过50MB。');
+ let mime=file.type;
+ if(!/^image\/(jpeg|png|webp|gif)$/.test(mime)){
+  mime=({jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif'})[(file.name||'').split('.').pop().toLowerCase()];
+  if(!mime)throw Error('请使用 JPG、PNG、WebP 或 GIF 图片。');
+ }
+ const fileId=uid(),id=uid();
+ await fileOp('put',fileId,file);
+ const material={id,ownerOnly,trackId:'calligraphy',title,subject:'习作与字帖',tags:'临帖对照',fileId,fileName:file.name||'calligraphy-image',mime,size:file.size,current:0,total:0,unit:'张',status:'已完成',created:today(),note:''};
+ studioStagedImages.set(file,material);
+ return material;
+}
+function comparisonForm(id='',model='',sample=''){
+ if(!scriptEditable()||model&&!scriptImageOK(model,sample))return;
+ const old=db.studio.comparisons.find(item=>item.id===id);
+ if(id&&!old)return;
+ const c=old||{id:uid(),title:model?scriptModels[model].title+' · 对临':'',style:'行书',date:today(),referenceId:'',workId:'',note:'',sessionId:uid(),modelId:model,sampleId:sample,practice:model?'对临':'自写',ownerOnly:true};
+ const session=db.sessions.find(item=>item.id===c.sessionId);
+ const selectedSample=c.sampleId||'';
+ const sampleOptions=Object.entries(scriptModels).map(([key,item])=>`<optgroup label="${esc(item.title)}">${item.pages.map((image,i)=>`<option value="${key}:${image}" ${image===selectedSample?'selected':''}>${esc(item.title)} · 图 ${i+1}</option>`).join('')}</optgroup>`).join('');
+ const accept='image/jpeg,image/png,image/webp,image/gif';
+ show(`<h2>${id?'编辑作品':'上传书法作品'}</h2><form id="comparisonForm">
+  <label>作品名称<input name="title" required maxlength="120" value="${esc(c.title)}" placeholder="比如：兰亭序节选 / 今日自写"></label>
+  <div class="formgrid"><label>练习方式<select name="practice">${opts(scriptPractice,c.practice||(c.referenceId?'对临':'自写'))}</select></label>
+   <label>书体<select name="style">${opts(calligraphyStyles,c.style)}</select></label>
+   <label>日期<input name="date" type="date" required max="${today()}" value="${esc(c.date)}"></label></div>
+  <label>作品照片<input name="workUpload" type="file" accept="${accept}"></label>
+  <details ${c.workId?'open':''}><summary>从已有资料选照片</summary><label>已有习作<select name="workId">${imageChoices(c.workId)}</select></label></details>
+  <label>馆藏字帖（可选）<select name="modelSample"><option value="">不选馆藏字帖</option>${sampleOptions}</select></label>
+  <details ${c.referenceId?'open':''}><summary>使用自己的字帖照片</summary><label>已有参考图<select name="referenceId">${imageChoices(c.referenceId)}</select></label><label>上传参考图<input name="referenceUpload" type="file" accept="${accept}"></label></details>
+  <label>练习分钟<input name="minutes" type="number" min="0" max="720" value="${session?.minutes||0}" required></label>
+  <small class="muted">只存照片时填 0。填写实际分钟才计入练习记录。</small>
+  <label>这次观察与下次改进<textarea rows="4" name="note" maxlength="2000" placeholder="哪一笔写顺了？下次只改一个什么地方？">${esc(c.note)}</textarea></label>
+  <p id="studioSaveError" class="practice-error" role="status"></p><button id="studioSaveButton" class="primary">保存作品</button></form>`);
+ $('#comparisonForm').onsubmit=async event=>{
+  event.preventDefault();
+  if(studioSaving||!scriptEditable())return;
+  const f=new FormData(event.target);
+  const title=String(f.get('title')||'').trim(),minutes=Number(f.get('minutes')),date=f.get('date'),style=f.get('style'),practice=f.get('practice')||'对临';
+  const [modelId='',sampleId='']=String(f.get('modelSample')||'').split(':');
+  if(!title||date>today()||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isInteger(minutes)||minutes<0||minutes>720||!calligraphyStyles.includes(style)||!scriptPractice.includes(practice)||modelId&&!scriptImageOK(modelId,sampleId))return toast('请检查作品名称、日期及练习信息。');
+  if(!id&&db.studio.comparisons.length>=1000)return toast('作品最多保存 1000 份。');
+  const button=$('#studioSaveButton'),status=$('#studioSaveError');
+  studioSaving=true;button.disabled=true;
+  let rollback;
+  try{
+   const ownerOnly=c.ownerOnly===true;
+   const work=await stageStudioImage(f.get('workUpload'),f.get('workId'),title+' · 习作',ownerOnly);
+   const referenceUpload=f.get('referenceUpload'),referenceId=f.get('referenceId');
+   const reference=!modelId&&(referenceUpload?.size||referenceId)?await stageStudioImage(referenceUpload,referenceId,title+' · 参考',ownerOnly):null;
+   const previous={materials:db.materials,sessions:db.sessions,comparisons:db.studio.comparisons};
+   rollback=()=>{db.materials=previous.materials;db.sessions=previous.sessions;db.studio.comparisons=previous.comparisons};
+   db.materials=previous.materials.slice();db.sessions=previous.sessions.slice();
+   for(const material of [work,reference])if(material?.fileId&&!db.materials.some(item=>item.id===material.id))db.materials.push(material);
+   const next={...c,title,date,style,practice,modelId,sampleId,referenceId:reference?.id||'',workId:work.id,note:String(f.get('note')||'').trim(),archived:false};
+   db.studio.comparisons=old?previous.comparisons.map(item=>item.id===c.id?next:item):[...previous.comparisons,next];
+   if(minutes)upsertPracticeSession({id:c.sessionId,date,trackId:'calligraphy',subject:style,minutes,note:next.note,studio:{kind:'calligraphy',comparisonId:c.id}});
+   else db.sessions=db.sessions.filter(item=>item.id!==c.sessionId);
+   if(!await save())throw Error('作品尚未保存，请保留页面并重试。');
+   rollback=null;scriptTab='works';comparisonId=c.id;closeModal();render();
+  }catch(error){rollback?.();status.textContent=error.message}
+  finally{studioSaving=false;button.disabled=false}
+ };
+}
 function fitnessExerciseRow(e={id:uid(),name:'',sets:3,reps:'8～12',weight:null,rest:90}){return `<div class="fitness-exercise-row"><input name="exerciseId" type="hidden" value="${e.id}"><label>动作<input name="exerciseName" required maxlength="80" value="${esc(e.name)}"></label><label>组数<input name="exerciseSets" type="number" min="1" max="20" required value="${e.sets}"></label><label>次数 / 时长<input name="exerciseReps" maxlength="40" required value="${esc(e.reps)}"></label><label>重量 kg<input name="exerciseWeight" type="number" min="0" max="1000" step="0.25" value="${e.weight??''}" placeholder="自重可留空"></label><label>休息秒<input name="exerciseRest" type="number" min="0" max="600" required value="${e.rest}"></label><button type="button" class="exercise-remove" aria-label="移除动作" onclick="this.closest('.fitness-exercise-row').remove()">×</button><label class="exercise-cue">动作要点<textarea name="exerciseCue" maxlength="600">${esc(e.cue||'')}</textarea></label></div>`}
 function addFitnessExercise(){if(document.querySelectorAll('#fitnessExerciseRows .fitness-exercise-row').length>=30)return toast('每个计划最多30个动作。');$('#fitnessExerciseRows').insertAdjacentHTML('beforeend',fitnessExerciseRow())}
 function parseFitnessExercises(f){const names=f.getAll('exerciseName'),ids=f.getAll('exerciseId'),sets=f.getAll('exerciseSets'),reps=f.getAll('exerciseReps'),weights=f.getAll('exerciseWeight'),rests=f.getAll('exerciseRest'),cues=f.getAll('exerciseCue');return names.map((name,i)=>({id:ids[i]||uid(),name:String(name).trim(),sets:Number(sets[i]),reps:String(reps[i]).trim(),weight:weights[i]===''?null:Number(weights[i]),rest:Number(rests[i]),cue:String(cues[i]||'').trim()}))}
@@ -78,7 +230,7 @@ function stopRestTimer(){clearInterval(restTimer);restTimer=null;restRemaining=0
 async function archiveStudioItem(kind,id){if(!confirm('归档后可恢复，历史记录和附件会保留。继续？'))return;const item=(kind==='comparison'?db.studio.comparisons:db.studio.plans).find(x=>x.id===id);if(!item)return;item.archived=true;if(kind==='comparison')comparisonId=null;else{fitnessPlanId=null;stopRestTimer();resetPracticeTimer()}if(await save())render()}
 async function restoreStudioItem(kind,id){const item=(kind==='comparison'?db.studio.comparisons:db.studio.plans).find(x=>x.id===id);if(item){item.archived=false;if(await save())render()}}
 const studioValidationBefore=validData;
-validData=function(d){if(!studioValidationBefore(d))return false;const id=x=>typeof x==='string'&&/^[A-Za-z0-9-]{1,100}$/.test(x),text=(s,n)=>typeof s==='string'&&s.length<=n,array=(a,n)=>Array.isArray(a)&&a.length<=n,unique=a=>new Set(a.map(x=>x.id)).size===a.length;try{if(d.studio!==undefined){const s=d.studio;if(!s||s.version!==1||!array(s.comparisons,1000)||!array(s.plans,100)||!s.workoutDrafts||typeof s.workoutDrafts!=='object'||Array.isArray(s.workoutDrafts)||Object.keys(s.workoutDrafts).length>100)return false;if(!unique(s.comparisons)||!unique(s.plans))return false;if(!s.comparisons.every(c=>c&&id(c.id)&&text(c.title,120)&&calligraphyStyles.includes(c.style)&&/^\d{4}-\d{2}-\d{2}$/.test(c.date)&&id(c.referenceId)&&id(c.workId)&&id(c.sessionId)&&text(c.note,2000)&&typeof c.archived==='boolean'))return false;if(!s.plans.every(p=>p&&id(p.id)&&text(p.title,120)&&text(p.note,2000)&&typeof p.archived==='boolean'&&array(p.exercises,30)&&p.exercises.length>0&&unique(p.exercises)&&p.exercises.every(e=>id(e.id)&&validFitnessExercise(e))))return false;if(!Object.entries(s.workoutDrafts).every(([key,v])=>id(key)&&v&&text(v.note,2000)&&array(v.exercises,30)&&v.exercises.every(e=>id(e.id)&&text(e.name,80)&&Number.isInteger(e.rest)&&e.rest>=0&&e.rest<=600&&array(e.sets,20)&&e.sets.length>0&&e.sets.every(s=>s&&typeof s.done==='boolean'&&text(s.reps,40)&&(s.weight===null||Number.isFinite(s.weight))))))return false}return d.sessions.every(s=>{const p=s.studio;if(p===undefined)return true;if(!p||!id(s.id))return false;if(p.kind==='calligraphy')return id(p.comparisonId);return p.kind==='fitness'&&id(p.planId)&&text(p.title,120)&&array(p.exercises,30)&&p.exercises.length>0&&p.exercises.every(e=>id(e.id)&&text(e.name,80)&&Number.isInteger(e.rest)&&e.rest>=0&&e.rest<=600&&array(e.sets,20)&&e.sets.length>0&&e.sets.every(x=>validWorkoutSet(x)&&x.done))})}catch(_){return false}};
+validData=function(d){if(!studioValidationBefore(d))return false;const id=x=>typeof x==='string'&&/^[A-Za-z0-9-]{1,100}$/.test(x),text=(s,n)=>typeof s==='string'&&s.length<=n,array=(a,n)=>Array.isArray(a)&&a.length<=n,unique=a=>new Set(a.map(x=>x.id)).size===a.length;try{if(d.studio!==undefined){const s=d.studio;if(!s||s.version!==1||!array(s.comparisons,1000)||!array(s.plans,100)||!s.workoutDrafts||typeof s.workoutDrafts!=='object'||Array.isArray(s.workoutDrafts)||Object.keys(s.workoutDrafts).length>100)return false;if(!unique(s.comparisons)||!unique(s.plans))return false;if(!s.comparisons.every(c=>c&&id(c.id)&&text(c.title,120)&&calligraphyStyles.includes(c.style)&&/^\d{4}-\d{2}-\d{2}$/.test(c.date)&&(c.referenceId===''||id(c.referenceId))&&(!c.modelId||scriptImageOK(c.modelId,c.sampleId))&&(c.practice===undefined||scriptPractice.includes(c.practice))&&(c.ownerOnly===undefined||typeof c.ownerOnly==='boolean')&&id(c.workId)&&id(c.sessionId)&&text(c.note,2000)&&typeof c.archived==='boolean'))return false;if(!s.plans.every(p=>p&&id(p.id)&&text(p.title,120)&&text(p.note,2000)&&typeof p.archived==='boolean'&&array(p.exercises,30)&&p.exercises.length>0&&unique(p.exercises)&&p.exercises.every(e=>id(e.id)&&validFitnessExercise(e))))return false;if(!Object.entries(s.workoutDrafts).every(([key,v])=>id(key)&&v&&text(v.note,2000)&&array(v.exercises,30)&&v.exercises.every(e=>id(e.id)&&text(e.name,80)&&Number.isInteger(e.rest)&&e.rest>=0&&e.rest<=600&&array(e.sets,20)&&e.sets.length>0&&e.sets.every(s=>s&&typeof s.done==='boolean'&&text(s.reps,40)&&(s.weight===null||Number.isFinite(s.weight))))))return false}return d.sessions.every(s=>{const p=s.studio;if(p===undefined)return true;if(!p||!id(s.id))return false;if(p.kind==='calligraphy')return id(p.comparisonId);return p.kind==='fitness'&&id(p.planId)&&text(p.title,120)&&array(p.exercises,30)&&p.exercises.length>0&&p.exercises.every(e=>id(e.id)&&text(e.name,80)&&Number.isInteger(e.rest)&&e.rest>=0&&e.rest<=600&&array(e.sets,20)&&e.sets.length>0&&e.sets.every(x=>validWorkoutSet(x)&&x.done))})}catch(_){return false}};
 const importBeforeStudio=importData;
 importData=async function(file){flushStudioDraft();stopRestTimer();releaseStudioImages();await importBeforeStudio(file);normalizeStudio();comparisonId=null;fitnessPlanId=null;render()};
 window.addEventListener('beforeunload',flushStudioDraft);window.addEventListener('pagehide',()=>{stopRestTimer();releaseStudioImages()});
