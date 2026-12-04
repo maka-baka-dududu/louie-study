@@ -141,7 +141,90 @@ const durationLabel=n=>{if(!Number.isFinite(n)||n<=0)return '';const total=Math.
 function categoryIntroduction(){if(mediaFolder)return '';const c=categories().find(c=>c.id===fileCategory);if(!c)return '';return `<section class="card private-category-introduction" style="min-width:0;margin-bottom:24px;padding:22px 24px"><div class="pagehead" style="margin-bottom:${c.description?'12':'0'}px"><h3 style="margin:0">${esc(c.name)}</h3><button onclick="privateCategoryForm('${c.id}')">${c.description?'编辑介绍':'＋ 添加介绍'}</button></div>${c.description?`<p style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;margin:0;color:var(--muted,#9da5b6)">${esc(c.description)}</p>`:''}</section>`}
 function filesView(){const all=state().attachments.filter(a=>!a.archived),items=all.filter(a=>fileCategory==='all'||(fileCategory==='unfiled'?!a.categoryId:a.categoryId===fileCategory)).filter(a=>mediaFolder!=='video'||!favoriteVideosOnly||a.favorite===true);const card=a=>{const m=db.materials.find(m=>m.id===a.materialId&&m.trackId===id);if(!m)return '';const type=privateMediaType(m,a),chosen=selectedPrivateFiles.has(a.id),video=type==='video';return `<article data-private-file-key="${a.id}" class="card private-file-card ${selectingFiles&&chosen?'private-file-selected':''}">${video&&!selectingFiles?`<button class="private-favorite ${a.favorite?'is-favorite':''}" data-private-favorite="${a.id}" onclick="privateToggleFavorite('${a.id}')" aria-pressed="${a.favorite===true}" aria-label="${a.favorite?'取消星标':'标为最喜欢'}" title="${a.favorite?'取消星标':'标为最喜欢'}" ${favoriteWrites.has(a.id)?'disabled':''}>${a.favorite?'★':'☆'}</button>`:''}${selectingFiles?`<label class="private-file-select"><input type="checkbox" aria-label="选择 ${esc(m.title)}" ${chosen?'checked':''} onchange="privateToggleFile('${a.id}',this.checked)" ${batchFileBusy?'disabled':''}></label>`:''}${type==='image'?`<button class="private-file-cover" onclick="${selectingFiles?`privateToggleFile('${a.id}')`:`privateOpenEncrypted('${esc(m.fileId)}')`}"><img data-private-photo="${esc(m.fileId)}" ${photoThumbOK(a.photoThumb)&&a.photoThumb.fileId===m.fileId?'src="'+esc(a.photoThumb.src)+'"':''} loading="lazy" decoding="async" alt="${esc(m.title)}" style="width:100%;height:190px;object-fit:cover;border-radius:10px"></button>`:video?`<button class="private-file-cover private-video-cover" data-private-video="${esc(m.fileId)}" onclick="${selectingFiles?`privateToggleFile('${a.id}')`:`privateOpenEncrypted('${esc(m.fileId)}')`}" aria-label="播放 ${esc(m.title)}"><img data-private-saved-cover ${a.videoPoster?.fileId===m.fileId?'src="'+esc(a.videoPoster.src)+'"':'hidden'} alt="${esc(m.title)}的视频首帧"><span>▷</span><small ${a.videoPoster?.fileId===m.fileId?'hidden':''}>未设置封面</small><em class="private-video-duration" title="${a.videoDuration?'视频时长':'时长稍后读取'}">${durationLabel(a.videoDuration)||'--:--'}</em></button>`:''}<h3 style="overflow-wrap:anywhere">${esc(m.title)}</h3><small>${esc(a.date)} · ${esc(categories().find(c=>c.id===a.categoryId)?.name||'未分类')}</small>${selectingFiles?'':`<div class="actions${video?' private-video-actions':''}" style="margin-top:14px"><button onclick="${selectingFiles?`privateToggleFile('${a.id}')`:`privateOpenEncrypted('${esc(m.fileId)}')`}">${video?'播放':'查看'}</button><button onclick="privateFileDetails('${a.id}')">编辑</button><button onclick="archivePrivateFile('${a.id}',true)">删除</button></div>`}</article>`};return `<section data-private-files><div class="pagehead"><h2>照片与文件</h2><div class="actions">${mediaFolder?`<button onclick="privateSelectFiles()">${selectingFiles?'取消选择':'批量选择'}</button>`:''}<button onclick="privateRecoverUploads()">找回未登记文件</button><button onclick="privateCategoryManage()">管理分类</button><button class="primary" onclick="privateFileForm()">＋ 上传</button></div></div>${categories().length?`<div class="private-file-categories" aria-label="自定义分类">${[['all','全部分类'],['unfiled','未分类'],...categories().map(c=>[c.id,c.name])].map(([key,name])=>`<button class="${fileCategory===key?'primary':''}" aria-pressed="${fileCategory===key}" onclick="privateFileCategory('${key}')">${esc(name)}</button>`).join('')}</div>`:''}${categoryIntroduction()}${mediaFolder?`<div class="private-media-folder-head"><button onclick="privateMediaFolder('')">← 返回${esc(fileCategory==='all'?'全部分类':fileCategory==='unfiled'?'未分类':categories().find(c=>c.id===fileCategory)?.name||'当前分类')}</button><h3>${{image:'图片',video:'视频',other:'其他文件'}[mediaFolder]}</h3>${mediaFolder==='video'?`<div class="private-favorite-filter" role="group" aria-label="视频星标筛选"><button aria-pressed="${!favoriteVideosOnly}" class="${favoriteVideosOnly?'':'primary'}" onclick="privateVideoFavorites(false)">全部视频</button><button aria-pressed="${favoriteVideosOnly}" class="${favoriteVideosOnly?'primary':''}" onclick="privateVideoFavorites(true)">★ 星标</button></div>`:''}</div>${privateSelectionToolbar()}${items.some(a=>privateMediaType(db.materials.find(m=>m.id===a.materialId&&m.trackId===id),a)===mediaFolder)?'<div class="direction-grid private-file-grid">'+items.filter(a=>privateMediaType(db.materials.find(m=>m.id===a.materialId&&m.trackId===id),a)===mediaFolder).slice().reverse().map(card).join('')+'</div>':'<section class="card empty">'+(mediaFolder==='video'&&favoriteVideosOnly?'还没有星标视频，点击视频上的 ☆ 即可收藏。':'这里还没有'+({image:'图片',video:'视频',other:'其他文件'}[mediaFolder])+'。')+'</section>'}`:`<div class="private-media-folders">${[['image','图片','▧'],['video','视频','▷'],['other','其他文件','▤']].map(([type,title,icon])=>{const count=items.filter(a=>privateMediaType(db.materials.find(m=>m.id===a.materialId&&m.trackId===id),a)===type).length;return type==='other'&&!count?'':`<button class="private-media-folder" onclick="privateMediaFolder('${type}')"><span class="private-media-folder-icon" aria-hidden="true">${icon}</span><span><strong>${title}</strong><small>${count} ${type==='image'?'张':'个'}</small></span><span class="private-media-folder-arrow" aria-hidden="true">↗</span></button>`}).join('')}</div>`}<details class="card" data-private-file-trash><summary>文件回收站</summary>${(()=>{const archived=state().attachments.filter(a=>a.archived);for(const k of [...selectedTrashFiles])if(!archived.some(a=>a.id===k))selectedTrashFiles.delete(k);const count=selectedTrashFiles.size,allSelected=archived.length>0&&count===archived.length;return (archived.length?`<div class="private-batch-bar" role="region" aria-label="回收站批量操作"><strong>已选 ${count} / ${archived.length} 项</strong><button type="button" onclick="privateSelectAllTrashFiles()" ${trashBatchBusy?'disabled':''}>${allSelected?'取消全选':'全选'}</button><button type="button" class="primary" onclick="privateBatchRestoreFiles()" ${!count||trashBatchBusy?'disabled':''}>批量恢复</button><button type="button" onclick="privateBatchPurgeTrashFiles()" ${!count||trashBatchBusy?'disabled':''}>批量永久删除</button></div>`:'')+(archived.map(a=>{const title=db.materials.find(m=>m.id===a.materialId)?.title||'文件';return `<div class="row"><label class="private-trash-check"><input type="checkbox" aria-label="选择 ${esc(title)}" ${selectedTrashFiles.has(a.id)?'checked':''} onchange="privateToggleTrashFile('${a.id}',this.checked)" ${trashBatchBusy?'disabled':''}><span>${esc(title)}</span></label><div class="actions"><button onclick="archivePrivateFile('${a.id}',false)" ${trashBatchBusy?'disabled':''}>恢复</button><button onclick="privateDeleteFile('${a.id}')" ${trashBatchBusy?'disabled':''}>永久删除</button></div></div>`}).join('')||'<p class="muted">暂无</p>')})()}${state().pendingDeletes.map(a=>`<div class="row"><span>${esc(a.title)} · 等待完成云端删除</span><button onclick="privateRetryDelete('${a.id}')">重试删除</button></div>`).join('')}</details></section>`}
 const categoryStyle=document.createElement('style');categoryStyle.textContent='.private-file-categories{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 24px}.private-file-categories button{font-size:12px;padding:8px 14px}.private-file-cover{padding:0!important;width:100%;display:block;overflow:hidden;border:0!important;margin-bottom:16px}.private-file-cover img{display:block}.private-video-cover{position:relative;height:auto!important;aspect-ratio:3/4;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:radial-gradient(ellipse at top,#303a51,#11141d)!important}.private-video-cover>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.private-video-cover>img[hidden]{display:none}.private-video-cover>span{position:relative;z-index:1;font-size:36px;line-height:1;width:56px;height:56px;display:grid;place-items:center;border-radius:50%;background:#080b1280;color:#fff;text-shadow:0 1px 4px #000}.private-video-cover>small{position:relative;z-index:1}.private-video-cover small{font-size:11px}dialog:has(.private-video-preview){max-width:960px!important;width:calc(100vw - 28px)!important}.private-video-preview h2{font-size:19px}.private-video-preview p{font-size:12px;color:#8a8f9e}';document.head.append(categoryStyle);
-function diaryView(){const entries=state().diary.filter(d=>!d.archived).slice().sort((a,b)=>b.date.localeCompare(a.date));return `<div class="pagehead"><h2>日记</h2><button class="primary" onclick="privateDiaryForm()">＋ 写日记</button></div>${entries.map(d=>`<details class="card"><summary><b>${esc(d.date)}${d.title?' · '+esc(d.title):''}</b></summary><p style="white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.9">${esc(d.content)}</p><div class="actions"><button onclick="privateDiaryForm('${d.id}')">编辑</button><button onclick="archivePrivateDiary('${d.id}',true)">移至回收站</button></div></details>`).join('')||'<section class="card empty">记下今天发生的事，或者此刻的心情。</section>'}<details class="card"><summary>日记回收站</summary>${state().diary.filter(d=>d.archived).map(d=>`<div class="row"><span>${esc(d.date)} · ${esc(d.title||'日记')}</span><div class="actions"><button onclick="archivePrivateDiary('${d.id}',false)">恢复</button><button onclick="privateDeleteRecord('diary','${d.id}')">永久删除</button></div></div>`).join('')||'<p class="muted">暂无</p>'}</details>`}
+let diarySelectedId='',diaryQuery='';
+function diaryFormatDate(iso){
+ if(!iso||!/^\d{4}-\d{2}-\d{2}$/.test(iso))return {full:iso||'',ym:'',day:'',week:''};
+ const [y,m,d]=iso.split('-').map(Number);
+ const weeks=['星期日','星期一','星期二','星期三','星期四','星期五','星期六'];
+ const wk=weeks[new Date(Date.UTC(y,m-1,d,12)).getUTCDay()]||'';
+ return {full:`${y} 年 ${m} 月 ${d} 日 · ${wk}`,ym:`${y} 年 ${m} 月`,day:String(d).padStart(2,'0'),week:wk.replace('星期','周')};
+}
+window.privateDiarySelect=function(key){if(!owner())return;diarySelectedId=key;render()};
+window.privateDiarySearch=function(val){
+ if(!owner())return;
+ diaryQuery=String(val||'').slice(0,120);
+ render();
+ const el=document.querySelector('#privateDiarySearchInput');
+ if(el){el.focus();el.setSelectionRange(el.value.length,el.value.length)}
+};
+function diaryView(){
+ const all=state().diary.filter(d=>!d.archived).slice().sort((a,b)=>b.date.localeCompare(a.date));
+ const q=diaryQuery.trim().toLowerCase();
+ const entries=q?all.filter(d=>(d.date+' '+d.title+' '+d.content).toLowerCase().includes(q)):all;
+ const totalChars=all.reduce((s,d)=>s+(d.content||'').replace(/\s+/g,'').length,0);
+ if(!entries.some(d=>d.id===diarySelectedId))diarySelectedId=entries[0]?.id||'';
+ const activeIdx=entries.findIndex(d=>d.id===diarySelectedId);
+ const active=activeIdx>=0?entries[activeIdx]:null;
+ const prevEntry=activeIdx>=0&&activeIdx<entries.length-1?entries[activeIdx+1]:null;
+ const nextEntry=activeIdx>0?entries[activeIdx-1]:null;
+ const byMonth=new Map();
+ for(const d of entries){
+  const ym=diaryFormatDate(d.date).ym||'其他';
+  if(!byMonth.has(ym))byMonth.set(ym,[]);
+  byMonth.get(ym).push(d);
+ }
+ const tocHtml=[...byMonth.entries()].map(([ym,list])=>`<div class="diary-month-group"><div class="diary-month-label">${esc(ym)}</div>${list.map(d=>{
+  const info=diaryFormatDate(d.date);
+  const snippet=(d.title||d.content.split(/\r?\n/).find(x=>x.trim())||'无题').trim().slice(0,36);
+  return `<button type="button" class="diary-toc-item ${d.id===diarySelectedId?'is-active':''}" onclick="privateDiarySelect('${d.id}')"><span class="diary-toc-day"><b>${info.day}</b><small>${info.week}</small></span><span class="diary-toc-text"><strong>${esc(snippet)}</strong><small>${(d.content||'').replace(/\s+/g,'').length} 字</small></span></button>`;
+ }).join('')}</div>`).join('')||`<p class="diary-toc-empty">${q?'没有翻到匹配的字句。':'还没有写下第一页。'}</p>`;
+ const archived=state().diary.filter(d=>d.archived).slice().sort((a,b)=>b.date.localeCompare(a.date));
+ const trashHtml=`<details class="diary-trash"><summary>纸篓（${archived.length}）</summary>${archived.map(d=>`<div class="diary-trash-row"><span>${esc(d.date)} · ${esc(d.title||'无题')}</span><div class="actions"><button type="button" onclick="archivePrivateDiary('${d.id}',false)">拾回</button><button type="button" onclick="privateDeleteRecord('diary','${d.id}')">撕毁</button></div></div>`).join('')||'<p class="diary-toc-empty">纸篓是空的。</p>'}</details>`;
+ const rightPage=active?(()=>{
+  const info=diaryFormatDate(active.date);
+  const paras=String(active.content||'').replace(/\r\n?/g,'\n').trim().split(/\n{2,}/).map(p=>`<p>${esc(p).replace(/\n/g,'<br>')}</p>`).join('');
+  const chars=(active.content||'').replace(/\s+/g,'').length;
+  return `<article class="diary-page-reading">
+   <div class="diary-ribbon" aria-hidden="true"></div>
+   <header class="diary-page-head">
+    <div class="diary-page-date">${esc(info.full)}</div>
+    <h2 class="diary-page-title">${esc(active.title||'无题')}</h2>
+    <div class="diary-ornament" aria-hidden="true">✦</div>
+   </header>
+   <div class="diary-page-body">${paras}</div>
+   <footer class="diary-page-foot">
+    <div class="diary-page-folio">第 ${entries.length-activeIdx} / ${entries.length} 页 · ${chars} 字</div>
+    <div class="diary-page-nav">
+     <button type="button" ${prevEntry?`onclick="privateDiarySelect('${prevEntry.id}')"`:'disabled'}>← 前一页</button>
+     <button type="button" onclick="privateDiaryForm('${active.id}')">批注编辑</button>
+     <button type="button" onclick="archivePrivateDiary('${active.id}',true)">收入纸篓</button>
+     <button type="button" ${nextEntry?`onclick="privateDiarySelect('${nextEntry.id}')"`:'disabled'}>后一页 →</button>
+    </div>
+   </footer>
+  </article>`;
+ })():`<div class="diary-blank-page">
+  <div class="diary-ribbon" aria-hidden="true"></div>
+  <span class="diary-blank-eyebrow">PERSONAL JOURNAL</span>
+  <h2>空白的一页，留给此刻。</h2>
+  <p>不必讲究章法，记下今天发生的小事、一个念头，或者此刻的心情。</p>
+  <button type="button" class="diary-ink-btn" onclick="privateDiaryForm()">提笔写下第一页</button>
+ </div>`;
+ return `<section class="diary-book-wrap">
+  <div class="diary-book">
+   <aside class="diary-page diary-left">
+    <div class="diary-book-head">
+     <div><span class="diary-book-eyebrow">JOURNAL · 私密手记</span><h2>岁月目录</h2><small>共 ${all.length} 篇 · ${totalChars.toLocaleString('zh-CN')} 字</small></div>
+     <button type="button" class="diary-ink-btn" onclick="privateDiaryForm()">＋ 提笔写日记</button>
+    </div>
+    <div class="diary-search-wrap"><input id="privateDiarySearchInput" type="search" value="${esc(diaryQuery)}" placeholder="在字里行间检索…" oninput="privateDiarySearch(this.value)"></div>
+    <div class="diary-toc-scroll">${tocHtml}</div>
+    ${trashHtml}
+   </aside>
+   <div class="diary-spine" aria-hidden="true"></div>
+   <div class="diary-page diary-right">${rightPage}</div>
+  </div>
+ </section>`;
+}
 function refreshPrivateFileList(){
  if(!owner()||tab!=='files'||!document.querySelectorAll)return render();
  const current=document.querySelector('#view [data-private-files]');if(!current)return render();
@@ -152,7 +235,7 @@ function refreshPrivateFileList(){
  current.replaceWith(next);window.LouieVault?.hydratePhotoCovers?.(next)
 }
 function commit(change,retryUpload=false){if(!owner())return Promise.resolve(false);const run=async()=>{for(let attempt=0;attempt<(retryUpload?3:1);attempt++){if(typeof diskQueue!=='undefined')await diskQueue.catch(()=>{});if(attempt){if(!window.LouieVault?.refreshUploadBase)throw Error('其他窗口已更新，上传文件保留；请同步最新记录后重试');await window.LouieVault.refreshUploadBase()}const before=db.personal.privateSpace,next=structuredClone(state()),materials=db.materials.slice();change(next,materials);const appliedThumbs=[];for(const a of next.attachments){if(a.archived)continue;const m=materials.find(m=>m.id===a.materialId&&m.trackId===id),src=pendingPhotoThumbs.get(m?.fileId);if(src&&!photoThumbOK(a.photoThumb)){a.photoThumb={fileId:m.fileId,src,version:1};appliedThumbs.push([m.fileId,src])}}db.personal.privateSpace=next;const oldMaterials=db.materials;db.materials=materials;try{const ok=await save();if(ok){for(const [key,src] of appliedThumbs)if(pendingPhotoThumbs.get(key)===src)pendingPhotoThumbs.delete(key);return true}if(before===undefined)delete db.personal.privateSpace;else db.personal.privateSpace=before;db.materials=oldMaterials;const conflict=typeof diskError!=='undefined'&&/其他设备已更新|未覆盖记录/.test(diskError);const temporary=typeof diskError!=='undefined'&&/HTTP 5\d{2}|网络连接中断/.test(diskError);if(!retryUpload||!conflict&&!temporary)return false;if(temporary)await new Promise(r=>setTimeout(r,1000*(attempt+1)));}catch(e){if(before===undefined)delete db.personal.privateSpace;else db.personal.privateSpace=before;db.materials=oldMaterials;throw e}}throw Error('云端尚未确认记录，已上传文件保留；'+(typeof diskError!=='undefined'?diskError:''))};const job=queue.then(run,run);queue=job.catch(()=>{});return job}
-window.privateDiaryForm=function(key){if(!owner())return;const old=state().diary.find(d=>d.id===key);if(key&&!old)return;const d=old||{id:uid(),date:today(),title:'',content:'',archived:false};show(`<h2>${old?'编辑日记':'写日记'}</h2><form id="privateDiaryForm"><label>日期<input type="date" name="date" required max="${today()}" value="${esc(d.date)}"></label><label>标题（选填）<input name="title" maxlength="120" value="${esc(d.title)}"></label><label>正文<textarea name="content" required maxlength="20000" rows="10">${esc(d.content)}</textarea></label><p id="privateDiaryStatus" role="status"></p><button class="primary">保存日记</button></form>`);let saving=false;document.querySelector('#privateDiaryForm').onsubmit=async event=>{event.preventDefault();if(saving)return;const f=new FormData(event.target),value={...d,date:String(f.get('date')),title:String(f.get('title')).trim(),content:String(f.get('content')).trim()};if(!diaryOK(value)||value.date>today()||!old&&state().diary.length>=3000)return;const button=event.target.querySelector('button'),status=document.querySelector('#privateDiaryStatus');saving=true;button.disabled=true;try{if(await commit(s=>{const i=s.diary.findIndex(e=>e.id===d.id);if(i<0)s.diary.push(value);else s.diary[i]=value})){closeModal();render()}else status.textContent='尚未保存，请重试。'}catch{status.textContent='尚未保存，请重试。'}finally{saving=false;button.disabled=false}}};
+window.privateDiaryForm=function(key){if(!owner())return;const old=state().diary.find(d=>d.id===key);if(key&&!old)return;const d=old||{id:uid(),date:today(),title:'',content:'',archived:false};const initChars=(d.content||'').replace(/\s+/g,'').length;show(`<form id="privateDiaryForm" class="diary-desk"><div class="diary-desk-top"><span class="diary-book-eyebrow">${old?'EDITING PAGE · 修订旧页':'NEW PAGE · 新的一页'}</span><label class="diary-desk-date">日期 <input type="date" name="date" required max="${today()}" value="${esc(d.date)}"></label></div><input class="diary-desk-title" name="title" maxlength="120" value="${esc(d.title)}" placeholder="写一个标题，或留空作「无题」…" aria-label="日记标题"><textarea class="diary-desk-paper" name="content" required maxlength="20000" placeholder="此刻在想什么？慢慢写下来…" aria-label="日记正文">${esc(d.content)}</textarea><div class="diary-desk-foot"><span id="privateDiaryCount">${initChars} 字</span><p id="privateDiaryStatus" role="status"></p><button class="diary-ink-btn" type="submit">合上并保存</button></div></form>`);const form=document.querySelector('#privateDiaryForm'),ta=form.querySelector('textarea'),cnt=document.querySelector('#privateDiaryCount');ta.addEventListener('input',()=>{cnt.textContent=ta.value.replace(/\s+/g,'').length+' 字'});let saving=false;form.onsubmit=async event=>{event.preventDefault();if(saving)return;const f=new FormData(event.target),value={...d,date:String(f.get('date')),title:String(f.get('title')).trim(),content:String(f.get('content')).trim()};if(!diaryOK(value)||value.date>today()||!old&&state().diary.length>=3000)return;const button=event.target.querySelector('button[type=submit]'),status=document.querySelector('#privateDiaryStatus');saving=true;button.disabled=true;try{if(await commit(s=>{const i=s.diary.findIndex(e=>e.id===d.id);if(i<0)s.diary.push(value);else s.diary[i]=value})){diarySelectedId=value.id;closeModal();render()}else status.textContent='尚未保存，请重试。'}catch{status.textContent='尚未保存，请重试。'}finally{saving=false;button.disabled=false}}};
 let uploadBatch=null;
 const uploadLabels={pending:'等待上传',checking:'正在加密校验',uploading:'正在上传',retrying:'正在重试',cover:'正在保存本地封面',saving:'正在保存记录',done:'已完成',error:'未完成',stopped:'已终止'};
 const selectedCategory=()=>categoryOK(fileCategory)?fileCategory:'';
@@ -470,5 +553,95 @@ window.privateGoalStep=async function(key,stepId,done){if(!owner())return;try{if
 window.privateGoalComplete=async function(key){if(!owner())return;try{if(await commit(s=>{const g=s.goals.find(g=>g.id===key);if(g&&!g.steps.length)g.completed=!g.completed}))refreshPrivateFileList();else toast('尚未保存，请重试。')}catch{toast('尚未保存，请重试。')}};
 window.archivePrivateGoal=async function(key,value){if(!owner()||value&&!confirm('移至目标回收站？之后可以恢复。'))return;try{if(await commit(s=>{const g=s.goals.find(g=>g.id===key);if(g)g.archived=!!value}))refreshPrivateFileList();else toast('尚未保存，请重试。')}catch{toast('尚未保存，请重试。')}};
 
+const diaryCss=document.createElement('style');diaryCss.textContent=`
+.diary-book-wrap {margin:4px auto 28px;max-width:1120px}
+.diary-book {
+ display:grid;
+ grid-template-columns:340px 18px minmax(0,1fr);
+ min-height:min(720px,calc(100dvh - 180px));
+ background:#fbf7ef;
+ color:#2b231c;
+ border-radius:14px;
+ border:1px solid #e6dccb;
+ box-shadow:
+  0 1px 0 #fff inset,
+  -6px 0 0 -2px #f2eadc,
+  -7px 0 0 -2px #dfd3be,
+  6px 0 0 -2px #f2eadc,
+  7px 0 0 -2px #dfd3be,
+  0 24px 54px rgba(24,18,12,.16);
+ overflow:hidden;
+ font-family:'Songti SC','STSong','Noto Serif SC','Source Han Serif SC','Georgia',serif;
+}
+.diary-page {padding:30px 28px 24px;display:flex;flex-direction:column;min-width:0;position:relative;background:radial-gradient(circle at top left,rgba(255,255,255,.65),transparent 55%),#fbf7ef}
+.diary-left {background:linear-gradient(90deg,#f9f4e9 0%,#fbf7ef 88%,#efe7d6 100%);border-right:1px solid #e4d8c3}
+.diary-right {background:linear-gradient(90deg,#efe7d6 0%,#fbf7ef 7%,#fcf9f2 100%);padding:38px 46px 28px}
+.diary-spine {background:linear-gradient(90deg,#e4d8c3 0%,#cbbba0 45%,#b9a687 50%,#d7c9b1 60%,#efe7d6 100%);box-shadow:inset 0 0 8px rgba(45,32,18,.18)}
+.diary-ribbon {position:absolute;top:0;right:42px;width:22px;height:44px;background:linear-gradient(180deg,#9b3430 0%,#7d2420 100%);clip-path:polygon(0 0,100% 0,100% 100%,50% 78%,0 100%);box-shadow:0 4px 10px rgba(125,36,32,.25)}
+.diary-book-head {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:16px;border-bottom:1px solid #e5dac7}
+.diary-book-eyebrow {display:block;font:600 10px/1.2 system-ui,-apple-system,sans-serif;letter-spacing:.18em;color:#94826d;margin-bottom:5px}
+.diary-book-head h2 {margin:0;font-size:21px;font-weight:700;color:#2b231c;letter-spacing:.04em}
+.diary-book-head small {display:block;margin-top:4px;font:12px/1.4 system-ui,-apple-system,sans-serif;color:#8a7a68}
+.diary-ink-btn {background:#2f251d!important;color:#faf5ec!important;border:1px solid #2f251d!important;border-radius:999px!important;padding:8px 16px!important;font:500 12.5px/1.2 system-ui,-apple-system,sans-serif!important;letter-spacing:.04em;cursor:pointer;white-space:nowrap;transition:background .15s,transform .15s}
+.diary-ink-btn:hover {background:#45372b!important;transform:translateY(-1px)}
+.diary-search-wrap {padding:12px 0 10px;border-bottom:1px dashed #e2d6c2}
+.diary-search-wrap input {width:100%;border:0!important;background:transparent!important;box-shadow:none!important;padding:4px 2px!important;font:13px/1.5 system-ui,-apple-system,sans-serif!important;color:#2b231c!important;outline:none}
+.diary-search-wrap input::placeholder {color:#a59582}
+.diary-toc-scroll {flex:1;overflow:auto;margin:10px -8px 0;padding:0 8px}
+.diary-month-group {margin-bottom:16px}
+.diary-month-label {font:600 11px/1.4 system-ui,-apple-system,sans-serif;letter-spacing:.08em;color:#94826d;padding:4px 8px 6px}
+.diary-toc-item {width:100%;display:flex;align-items:center;gap:12px;padding:9px 10px!important;margin-bottom:4px;border:1px solid transparent!important;border-radius:10px!important;background:transparent!important;text-align:left;cursor:pointer;box-shadow:none!important;transition:background .15s,border-color .15s}
+.diary-toc-item:hover {background:rgba(148,130,109,.1)!important}
+.diary-toc-item.is-active {background:#f2eadb!important;border-color:#dfd1b8!important}
+.diary-toc-day {flex:none;width:36px;text-align:center;padding-right:10px;border-right:1px solid #e4d8c3;line-height:1.1}
+.diary-toc-day b {display:block;font-size:17px;color:#2b231c}
+.diary-toc-day small {display:block;font:10.5px/1.3 system-ui,-apple-system,sans-serif;color:#94826d;margin-top:2px}
+.diary-toc-text {min-width:0;flex:1}
+.diary-toc-text strong {display:block;font-size:14px;font-weight:600;color:#2b231c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.diary-toc-text small {display:block;font:11px/1.3 system-ui,-apple-system,sans-serif;color:#9a8976;margin-top:3px}
+.diary-toc-empty {font-size:13px;color:#9a8976;padding:12px 8px;margin:0}
+.diary-trash {margin-top:12px;padding-top:10px;border-top:1px solid #e5dac7;font:12px/1.6 system-ui,-apple-system,sans-serif;color:#8a7a68}
+.diary-trash > summary {cursor:pointer;user-select:none}
+.diary-trash-row {display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed #e5dac7}
+.diary-trash-row button {font-size:11.5px;padding:3px 8px;border-radius:6px;background:transparent;border:1px solid #d9cbb3;color:#5c4d3e}
+.diary-page-reading {flex:1;display:flex;flex-direction:column;min-height:0}
+.diary-page-head {text-align:center;padding:8px 16px 20px;border-bottom:1px solid #e8decb}
+.diary-page-date {font:12.5px/1.4 system-ui,-apple-system,sans-serif;letter-spacing:.12em;color:#8c7a66}
+.diary-page-title {margin:10px 0 8px;font-size:27px;font-weight:700;line-height:1.4;color:#221b15;letter-spacing:.03em;overflow-wrap:anywhere}
+.diary-ornament {font-size:12px;color:#b8a48b;letter-spacing:.3em}
+.diary-page-body {flex:1;padding:26px 8px 24px;overflow:auto;font-size:16.5px;line-height:2.05;color:#2e251e;letter-spacing:.02em}
+.diary-page-body p {margin:0 0 1.2em;text-indent:2em;overflow-wrap:anywhere}
+.diary-page-body p:last-child {margin-bottom:0}
+.diary-page-foot {margin-top:auto;padding-top:16px;border-top:1px solid #e8decb;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.diary-page-folio {font:12px/1.4 system-ui,-apple-system,sans-serif;color:#94826d;letter-spacing:.06em}
+.diary-page-nav {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.diary-page-nav button {font:12.5px/1.2 system-ui,-apple-system,sans-serif;padding:6px 12px;border-radius:999px;border:1px solid #dfd2bc;background:#f7f1e4;color:#4a3d31;cursor:pointer;box-shadow:none}
+.diary-page-nav button:hover:not(:disabled) {background:#efe6d4;color:#221b15}
+.diary-page-nav button:disabled {opacity:.4;cursor:not-allowed}
+.diary-blank-page {flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:48px 24px}
+.diary-blank-eyebrow {font:600 11px/1.2 system-ui,-apple-system,sans-serif;letter-spacing:.22em;color:#a08e78;margin-bottom:14px}
+.diary-blank-page h2 {margin:0 0 12px;font-size:24px;color:#2b231c;font-weight:600}
+.diary-blank-page p {margin:0 0 26px;max-width:340px;font-size:15px;line-height:1.9;color:#7a6b5b}
+dialog:has(#privateDiaryForm) {width:min(820px,calc(100vw - 24px))!important;max-width:820px!important;padding:0!important;border-radius:16px!important;background:#fbf7ef!important;color:#2b231c!important;border:1px solid #dfd3be!important;box-shadow:0 28px 64px rgba(18,12,6,.28)!important;overflow:hidden!important}
+.diary-desk {display:flex;flex-direction:column;height:min(700px,calc(100dvh - 48px));padding:28px 38px 22px;font-family:'Songti SC','STSong','Noto Serif SC','Georgia',serif;background:radial-gradient(circle at top,rgba(255,255,255,.7),transparent 55%),#fbf7ef}
+.diary-desk-top {display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:14px;border-bottom:1px solid #e6dac6;padding-right:38px}
+.diary-desk-date {display:inline-flex!important;align-items:center;gap:8px;margin:0!important;font:12.5px/1.2 system-ui,-apple-system,sans-serif!important;color:#8a7a68!important}
+.diary-desk-date input {width:auto!important;margin:0!important;padding:4px 8px!important;border:1px solid #dfd2bc!important;border-radius:8px!important;background:#f7f1e4!important;color:#2b231c!important;font-size:12.5px!important}
+.diary-desk-title {border:0!important;background:transparent!important;box-shadow:none!important;outline:none;padding:18px 0 12px!important;margin:0!important;font:700 26px/1.4 'Songti SC','STSong','Noto Serif SC','Georgia',serif!important;color:#221b15!important;border-bottom:1px dashed #e5dac7!important;border-radius:0!important}
+.diary-desk-title::placeholder {color:#b5a591;font-weight:400}
+.diary-desk-paper {flex:1;min-height:220px;border:0!important;background:transparent!important;box-shadow:none!important;outline:none;resize:none;padding:20px 0!important;margin:0!important;font:16.5px/2.05 'Songti SC','STSong','Noto Serif SC','Georgia',serif!important;color:#2e251e!important;letter-spacing:.02em}
+.diary-desk-paper::placeholder {color:#b5a591}
+.diary-desk-foot {display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:14px;border-top:1px solid #e6dac6;font:12.5px/1.4 system-ui,-apple-system,sans-serif;color:#8a7a68}
+.diary-desk-foot p {margin:0;color:#9b3430}
+@media(max-width:860px){
+ .diary-book {grid-template-columns:minmax(0,1fr);min-height:auto}
+ .diary-spine {display:none}
+ .diary-left {border-right:0;border-bottom:1px solid #e4d8c3;max-height:300px}
+ .diary-right {padding:26px 22px 22px}
+ .diary-ribbon {right:22px;height:34px}
+ .diary-desk {padding:20px 20px 18px;height:calc(100dvh - 28px)}
+ .diary-desk-title {font-size:21px!important}
+}
+`;document.head.append(diaryCss);
 if(personalTrackId==='selfdiscipline')tab='discipline';window.LouiePrivateSpaceReady=true;
 })();
