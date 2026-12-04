@@ -21,25 +21,60 @@ const scriptModels={
  lanting:{title:'王羲之《兰亭序》定武本',meta:'定武拓本 · 国立故宫博物院藏',focus:'字组与行气',task:'挑一组相邻的字，先标出每字的倾斜方向，再连着写。选几个字换顺序，在新字组里练呼应。',source:'https://digitalarchive.npm.gov.tw/Collection/Detail/31280?dep=P',credit:'晉王羲之定武蘭亭序墨拓本　冊　晉王羲之蘭亭序',pages:['lanting-1','lanting-2']},
  shusu:{title:'米芾《蜀素帖》',meta:'北宋墨迹 · 国立故宫博物院藏',focus:'节奏与取势',task:'看一行里哪些字收紧、哪些字放开。临一组后，挑同类结构的字换进去，写一句自己的话。',source:'https://digitalarchive.npm.gov.tw/Collection/Detail/912?dep=P',credit:'宋米芾蜀素帖　卷',pages:['shusu-1','shusu-2','shusu-3']}
 };
+const scriptScans={
+ sheng:{title:'怀仁集王羲之《圣教序》',credit:'上海博物馆藏拓本',size:'4742 × 4209',source:'https://commons.wikimedia.org/wiki/File:怀仁集王圣教序_6.jpg',pages:2,chars:'綜括宏遠具有文義道源其化'},
+ lanting:{title:'王羲之《兰亭序》神龙本',credit:'冯承素摹本 · 故宫博物院藏',size:'3629 × 1190',source:'https://commons.wikimedia.org/wiki/File:LantingXu_Shenglongben.jpg',pages:3,chars:'永和九年歲在暮春天朗氣清'},
+ shusu:{title:'米芾《蜀素帖》',credit:'国立故宫博物院藏墨迹',size:'14898 × 792',source:'https://commons.wikimedia.org/wiki/File:蜀素帖.jpg',pages:4,chars:'擬古青松勁挺姿凌霄恥屈出'}
+};
+const glyphFile=(model,index)=>`zi-${model}-${String(index+1).padStart(2,'0')}`;
+const scanFile=(model,index)=>`hd-${model}-${index+1}`;
+function scriptSamples(model){
+ const scan=scriptScans[model];
+ const scans=Array.from({length:scan.pages},(_,index)=>[scanFile(model,index),`${scan.title} · 高清第 ${index+1} 幅`]);
+ const glyphs=[...scan.chars].map((char,index)=>[glyphFile(model,index),`${scan.title} · ${char}`]);
+ const older=scriptModels[model].pages.map((id,index)=>[id,`${scriptModels[model].title} · 馆藏图 ${index+1}`]);
+ return [...scans,...glyphs,...older];
+}
+function scriptSampleTitle(model,sample){
+ return scriptSamples(model).find(([id])=>id===sample)?.[1]||scriptModels[model].title;
+}
+function scriptCredit(model,sample){
+ const scan=scriptScans[model],isNew=sample.startsWith('hd-')||sample.startsWith('zi-'),legacy=scriptModels[model];
+ const source=isNew?scan.source:legacy.source;
+ const credit=isNew?scan.credit:'國立故宮博物院，臺北';
+ const license=isNew?'https://creativecommons.org/publicdomain/mark/1.0/':'https://creativecommons.org/licenses/by/4.0/';
+ return `<a href="${source}" target="_blank" rel="noopener noreferrer">${esc(credit)}</a> · <a href="${license}" target="_blank" rel="noopener noreferrer">${isNew?'公版图像，裁切':'CC BY 4.0'}</a>`;
+}
 const scriptPractice=['对临','背临','集字','自写'];
 const scriptEditable=()=>window.LouieAccessRole!=='read'&&!window.LouiePrivatePage;
 const scriptAsset=id=>'/calligraphy-assets/'+id+'.jpg';
-const scriptImageOK=(model,sample)=>Object.hasOwn(scriptModels,model)&&scriptModels[model].pages.includes(sample);
-let scriptTab='models',scriptModel='sheng',scriptSample=0;
+const scriptImageOK=(model,sample)=>Object.hasOwn(scriptModels,model)&&scriptSamples(model).some(([id])=>id===sample);
+let scriptTab='models',scriptModel='sheng',scriptSample=0,scriptDisplay='glyphs';
 function setScriptTab(tab){if(['models','works'].includes(tab)){scriptTab=tab;render()}}
 function selectScriptModel(model){if(Object.hasOwn(scriptModels,model)){scriptModel=model;scriptSample=0;render()}}
-function selectScriptSample(index){if(scriptModels[scriptModel].pages[index]){scriptSample=index;render()}}
+function setScriptDisplay(display){if(['glyphs','scans'].includes(display)){scriptDisplay=display;scriptSample=0;render()}}
+function selectScriptSample(index){
+ const scan=scriptScans[scriptModel],count=scriptDisplay==='glyphs'?scan.chars.length:scan.pages;
+ if(Number.isInteger(index)&&index>=0&&index<count){scriptSample=index;render();document.getElementById('script-sample-'+index)?.focus({preventScroll:true})}
+}
 function scriptModelView(){
- const model=scriptModels[scriptModel],sample=model.pages[scriptSample];
+ const model=scriptModels[scriptModel],scan=scriptScans[scriptModel],glyphMode=scriptDisplay==='glyphs';
+ const sample=glyphMode?glyphFile(scriptModel,scriptSample):scanFile(scriptModel,scriptSample);
+ const title=scriptSampleTitle(scriptModel,sample);
+ const samples=glyphMode?[...scan.chars]:Array.from({length:scan.pages},(_,i)=>String(i+1));
  return `<section class="card script-shelf"><div class="script-catalog" role="group" aria-label="行书字帖">
-  ${Object.entries(scriptModels).map(([id,entry])=>`<button type="button" aria-pressed="${id===scriptModel}" class="${id===scriptModel?'primary':''}" onclick="selectScriptModel('${id}')"><strong>${esc(entry.title)}</strong><small>${esc(entry.focus)}</small></button>`).join('')}
- </div><div class="script-reader">
-  <figure><a href="${scriptAsset(sample)}" target="_blank" rel="noopener" title="打开大图"><img src="${scriptAsset(sample)}" alt="${esc(model.title)}节选" decoding="async"></a>
-   <figcaption>${esc(model.credit)} · 國立故宮博物院，臺北 · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> · 节选</figcaption></figure>
-  <div class="script-reader-tools"><h2>${esc(model.title)}</h2><p class="muted">${esc(model.meta)}</p><p>${esc(model.task)}</p>
-   <div class="actions script-pages" role="group" aria-label="字帖图页">${model.pages.map((_,i)=>`<button type="button" aria-pressed="${i===scriptSample}" class="${i===scriptSample?'primary':''}" onclick="selectScriptSample(${i})">${i+1}</button>`).join('')}</div>
-   <div class="actions">${scriptEditable()?`<button type="button" class="primary" onclick="comparisonForm('', '${scriptModel}', '${sample}')">用这一页上传习作</button>`:''}
-    <a href="${model.source}" target="_blank" rel="noopener noreferrer">馆藏全帖 ↗</a></div></div>
+  ${Object.entries(scriptModels).map(([id,entry])=>`<button type="button" aria-pressed="${id===scriptModel}" class="${id===scriptModel?'primary':''}" onclick="selectScriptModel('${id}')"><strong>${esc(scriptScans[id].title)}</strong><small>${esc(entry.focus)}</small></button>`).join('')}
+ </div><div class="script-reader-controls">
+   <div class="actions script-pages" role="group" aria-label="字帖查看方式">
+    <button type="button" class="${glyphMode?'primary':''}" aria-pressed="${glyphMode}" onclick="setScriptDisplay('glyphs')">单字临摹</button>
+    <button type="button" class="${glyphMode?'':'primary'}" aria-pressed="${!glyphMode}" onclick="setScriptDisplay('scans')">高清原帖</button>
+   </div>
+   <div class="actions script-pages script-sample-selector" role="group" aria-label="${glyphMode?'选择单字':'选择图页'}">${samples.map((label,i)=>`<button type="button" id="script-sample-${i}" aria-pressed="${i===scriptSample}" class="${i===scriptSample?'primary':''}" onclick="selectScriptSample(${i})">${label}</button>`).join('')}</div>
+ </div><div class="script-reader">${glyphMode?`<figure class="script-glyph"><a href="${scriptAsset(sample)}" target="_blank" rel="noopener" title="打开单字原图"><img src="${scriptAsset(sample)}" alt="${esc(title)}" decoding="async"></a><figcaption>${scriptCredit(scriptModel,sample)}</figcaption></figure>`:`<figure><a href="${scriptAsset(sample)}" target="_blank" rel="noopener" title="打开高清原图"><img src="${scriptAsset(sample)}" alt="${esc(title)}" decoding="async"></a><figcaption>${scriptCredit(scriptModel,sample)} · 原扫描 ${scan.size}</figcaption></figure>`}
+  <div class="script-reader-tools"><h2>${esc(scan.title)}</h2>
+   <p>${esc(model.task)}</p>
+   <div class="actions">${scriptEditable()?`<button type="button" class="primary" onclick="comparisonForm('', '${scriptModel}', '${sample}')">${glyphMode?'用这个字上传习作':'用这幅图上传习作'}</button>`:''}
+    <a href="${scan.source}" target="_blank" rel="noopener noreferrer">扫描来源 ↗</a>${scan.source!==model.source?`<a href="${model.source}" target="_blank" rel="noopener noreferrer">${scriptModel==='lanting'?'定武本馆藏':'馆藏全帖'} ↗</a>`:''}</div></div>
  </div></section><details class="card script-method"><summary>从临帖到自己写</summary><ol>
   <li><b>对临</b>　一次盯一个问题，如重心或左右比例，临 4–6 字。</li>
   <li><b>背临</b>　合上帖再写，把记错的结构圈出来，对着原帖改一遍。</li>
@@ -60,8 +95,9 @@ scriptStyle.textContent=`
 .script-catalog button{text-align:left;min-width:0;overflow-wrap:anywhere}.script-catalog small{display:block;margin-top:3px;opacity:.8}
 .script-reader{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:24px;padding-top:20px;align-items:start}
 .script-reader figure{margin:0;min-width:0}.script-reader img{display:block;width:100%;max-height:64dvh;object-fit:contain;background:#242321;border-radius:10px}
+.script-reader .script-glyph img{height:clamp(220px,40vh,390px);background:var(--bg)}.script-sample-selector button{min-width:38px;min-height:40px;font-size:16px;padding:6px 10px}
 .script-reader figcaption{font-size:11px;color:var(--muted);margin-top:8px;overflow-wrap:anywhere}
-.script-reader-tools h2{margin-top:0}.script-reader-tools p{margin:0 0 12px}.script-pages{margin:14px 0}
+.script-reader-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;margin-top:12px}.script-reader-controls .script-pages{margin:0}.script-reader-tools h2{margin-top:0}.script-reader-tools p{margin:0 0 12px}.script-pages{margin:14px 0}
 .script-method li{margin:7px 0}.script-caption{margin:0 0 10px}.comparison-board.script-work-only{grid-template-columns:minmax(0,1fr)}
 @media(max-width:640px){.script-reader{grid-template-columns:minmax(0,1fr);gap:15px}.script-catalog{grid-template-columns:minmax(0,1fr)}.script-reader img{max-height:53dvh}}
 `;
@@ -92,8 +128,8 @@ function scriptWorksView(){
    <label>缩放 <input aria-label="对照缩放" type="range" min="100" max="250" step="10" value="${comparisonZoom}" oninput="setComparisonZoom(this.value)"></label>
    ${overlay?`<label>作品透明度 <input aria-label="作品透明度" type="range" min="0" max="100" value="${comparisonOpacity}" oninput="setComparisonOpacity(this.value)"></label>`:''}</div>
   <div class="comparison-board ${hasReference?(overlay?'overlay':''):'script-work-only'}">
-   ${hasReference?`<figure><figcaption>${model?esc(model.title)+' · 图 '+(model.pages.indexOf(current.sampleId)+1):'参考字帖'}</figcaption>
-   <div class="comparison-image">${reference}</div>${model?`<small>${esc(model.credit)} · <a href="${model.source}" target="_blank" rel="noopener noreferrer">國立故宮博物院，臺北</a> · <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a></small>`:''}</figure>`:''}
+   ${hasReference?`<figure><figcaption>${model?esc(scriptSampleTitle(current.modelId,current.sampleId)):'参考字帖'}</figcaption>
+   <div class="comparison-image">${reference}</div>${model?`<small>${scriptCredit(current.modelId,current.sampleId)}</small>`:''}</figure>`:''}
    <figure class="work-image"><figcaption>我的作品</figcaption><div class="comparison-image" style="${overlay?'opacity:'+comparisonOpacity/100:''}">${localImage(current.workId,'我的作品')}</div></figure>
   </div>
   ${current.note?`<p class="practice-note">${esc(current.note)}</p>`:''}
@@ -127,10 +163,10 @@ function comparisonForm(id='',model='',sample=''){
  if(!scriptEditable()||model&&!scriptImageOK(model,sample))return;
  const old=db.studio.comparisons.find(item=>item.id===id);
  if(id&&!old)return;
- const c=old||{id:uid(),title:model?scriptModels[model].title+' · 对临':'',style:'行书',date:today(),referenceId:'',workId:'',note:'',sessionId:uid(),modelId:model,sampleId:sample,practice:model?'对临':'自写',ownerOnly:true};
+ const c=old||{id:uid(),title:model?scriptSampleTitle(model,sample)+' · 对临':'',style:'行书',date:today(),referenceId:'',workId:'',note:'',sessionId:uid(),modelId:model,sampleId:sample,practice:model?'对临':'自写',ownerOnly:true};
  const session=db.sessions.find(item=>item.id===c.sessionId);
  const selectedSample=c.sampleId||'';
- const sampleOptions=Object.entries(scriptModels).map(([key,item])=>`<optgroup label="${esc(item.title)}">${item.pages.map((image,i)=>`<option value="${key}:${image}" ${image===selectedSample?'selected':''}>${esc(item.title)} · 图 ${i+1}</option>`).join('')}</optgroup>`).join('');
+ const sampleOptions=Object.entries(scriptScans).map(([key,scan])=>`<optgroup label="${esc(scan.title)}">${scriptSamples(key).map(([image,label])=>`<option value="${key}:${image}" ${image===selectedSample?'selected':''}>${esc(label)}</option>`).join('')}</optgroup>`).join('');
  const accept='image/jpeg,image/png,image/webp,image/gif';
  show(`<h2>${id?'编辑作品':'上传书法作品'}</h2><form id="comparisonForm">
   <label>作品名称<input name="title" required maxlength="120" value="${esc(c.title)}" placeholder="比如：兰亭序节选 / 今日自写"></label>

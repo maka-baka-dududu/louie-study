@@ -7,3 +7,13 @@
 - `shusu-1.jpg` 至 `shusu-3.jpg` · [宋米芾蜀素帖　卷](https://digitalarchive.npm.gov.tw/Collection/Detail/912?dep=P)，國立故宮博物院，臺北，CC BY 4.0 @ www.npm.gov.tw。馆藏图号末尾 PAF、PAG、PAH。
 
 [CC BY 4.0 许可](https://creativecommons.org/licenses/by/4.0/)
+
+## 高清原帖与单字图
+
+`hd-*` 和 `zi-*` 来自以下公版复刻图像。高清分幅及单字在素材的原像素尺寸上裁切，转存为 JPEG，未使用 AI 修图、描摹或插值放大。作品对照若已保存旧版参考图，继续使用原来的图片编号。
+
+- `hd-sheng-*`、`zi-sheng-*` · [怀仁集王圣教序第 6 图](https://commons.wikimedia.org/wiki/File:怀仁集王圣教序_6.jpg)，上海博物馆藏拓本。底图 4742 × 4209。
+- `hd-lanting-*`、`zi-lanting-*` · [兰亭序神龙本正文](https://commons.wikimedia.org/wiki/File:LantingXu_Shenglongben.jpg)，冯承素摹本。底图 3629 × 1190。
+- `hd-shusu-*`、`zi-shusu-*` · [蜀素帖](https://commons.wikimedia.org/wiki/File:蜀素帖.jpg)，国立故宫博物院藏。底图 14898 × 792。
+
+[公版标记](https://creativecommons.org/publicdomain/mark/1.0/)
