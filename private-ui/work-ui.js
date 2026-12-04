@@ -12,7 +12,8 @@ window.workCompany=function(value){if(!owner()||!['all','_unassigned',...compani
 const dateOK=d=>typeof d==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(d)&&!isNaN(Date.parse(d+'T12:00:00Z'))&&new Date(d+'T12:00:00Z').toISOString().slice(0,10)===d;
 const notebooks=(data=db)=>data.personal?.workSpace?.notebooks||[],notebookOK=(id,data=db)=>id===undefined||id===''||notebooks(data).some(b=>b.id===id);
 function noteOK(n,data=db){return n&&typeof n.id==='string'&&/^[\w-]{1,100}$/.test(n.id)&&Object.hasOwn(kinds,n.kind)&&dateOK(n.date)&&typeof n.title==='string'&&n.title.trim().length>0&&n.title.length<=160&&typeof n.content==='string'&&n.content.length<=30000&&typeof n.actions==='string'&&n.actions.length<=5000&&typeof n.archived==='boolean'&&typeof n.updatedAt==='string'&&companyOK(n.companyId,data)&&notebookOK(n.notebookId,data)}
-const customerStages=['新询盘','跟进中','样品验证','商务洽谈','已合作','暂缓'];
+const customerStages=['新询盘','已回复','跟进中','样品阶段','报价跟进','已成交','暂停'];
+const validCustomerStages=new Set([...customerStages,'样品验证','商务洽谈','已合作','暂缓']);
 const contactKinds=['客户来信','我方回复','电话／会议','跟进备注'];
 const odmStatuses=['已合作','跟进中','待开发'];
 const odmRows=()=>state().odmCustomers||[];
@@ -45,7 +46,7 @@ function customerOK(row){
   &&(row.revenue===undefined||workTextOK(row.revenue,160))
   &&(row.scale===undefined||workTextOK(row.scale,160))
   &&(row.customs===undefined||workTextOK(row.customs,400))
-  &&workTextOK(row.background,4000)&&sourceLinkOK(row.website)&&customerStages.includes(row.stage)
+  &&workTextOK(row.background,4000)&&sourceLinkOK(row.website)&&validCustomerStages.has(row.stage)
   &&workTextOK(row.nextStep,1000)&&(row.followUp===''||dateOK(row.followUp))
   &&Array.isArray(row.history)&&row.history.length<=200&&row.history.every(contactOK)
   &&new Set(row.history.map(entry=>entry.id)).size===row.history.length;
@@ -274,8 +275,8 @@ window.workCustomerInlineEdit=function(id,field,td,multiline=false){
   if(!save||nextVal===orig){render();return}
   const nextList=list.map(x=>x.id===id?{...x,[field]:nextVal}:x);
   if(!customersOK(nextList)){toast('内容过长或格式无效');render();return}
-  try{await mutate(w=>{w.customers=nextList});toast('已保存')}
-  catch{render()}
+  try{if(await commit(w=>{w.customers=nextList})){toast('已保存');render()}else{toast('尚未保存，请重试。');render()}}
+  catch{toast('尚未保存，请重试。');render()}
  };
  el.addEventListener('blur',()=>commit(true));
  el.addEventListener('keydown',e=>{
@@ -298,8 +299,8 @@ window.workCustomerInlineStage=function(id,td){
   const nextVal=sel.value;
   if(!save||nextVal===orig){render();return}
   const nextList=list.map(x=>x.id===id?{...x,stage:nextVal}:x);
-  try{await mutate(w=>{w.customers=nextList});toast('已更新阶段')}
-  catch{render()}
+  try{if(await commit(w=>{w.customers=nextList})){toast('已更新阶段');render()}else{toast('尚未保存，请重试。');render()}}
+  catch{toast('尚未保存，请重试。');render()}
  };
  sel.addEventListener('change',()=>commit(true));
  sel.addEventListener('blur',()=>commit(false));
@@ -652,8 +653,8 @@ window.workOdmInlineEdit=function(id,field,td,multiline=false){
   if(!save||nextVal===orig){render();return}
   const nextList=list.map(x=>x.id===id?{...x,[field]:nextVal}:x);
   if(!odmRowsOK(nextList)){toast('内容过长或格式无效');render();return}
-  try{await mutate(w=>{w.odmCustomers=nextList});toast('已保存')}
-  catch{render()}
+  try{if(await commit(w=>{w.odmCustomers=nextList})){toast('已保存');render()}else{toast('尚未保存，请重试。');render()}}
+  catch{toast('尚未保存，请重试。');render()}
  };
  el.addEventListener('blur',()=>commit(true));
  el.addEventListener('keydown',e=>{
@@ -676,8 +677,8 @@ window.workOdmInlineSelect=function(id,td){
   const nextVal=sel.value;
   if(!save||nextVal===orig){render();return}
   const nextList=list.map(x=>x.id===id?{...x,status:nextVal}:x);
-  try{await mutate(w=>{w.odmCustomers=nextList});toast('已更新状态')}
-  catch{render()}
+  try{if(await commit(w=>{w.odmCustomers=nextList})){toast('已更新状态');render()}else{toast('尚未保存，请重试。');render()}}
+  catch{toast('尚未保存，请重试。');render()}
  };
  sel.addEventListener('change',()=>commit(true));
  sel.addEventListener('blur',()=>commit(false));
@@ -799,7 +800,7 @@ function recordList(){const rows=sorted(notes().filter(n=>n.kind===tab&&matchesQ
 function trashList(){const rows=sorted(state().notes.filter(n=>n.archived&&matchesCompany(n)&&matchesQuery(n)));return `<section class="card work-trash">${rows.map(n=>`<div class="row"><div><b>${esc(n.title)}</b><small>${esc(n.date)} · ${kinds[n.kind]} · ${esc(companyName(n.companyId))}</small></div><button onclick="archiveWorkNote('${n.id}',false)">恢复</button></div>`).join('')||'<p class="empty">'+(query?'没有找到匹配记录。':'回收站为空。')+'</p>'}</section>`}
 function fileList(){return `<section class="card">${files().filter(matchesQuery).slice().reverse().map(m=>`<div class="row"><div><b>${esc(m.title)}</b><small>${esc(m.fileName||m.subject||'')} · ${esc(m.created||'')} · ${esc(companyName(m.companyId))}</small>${m.note?`<p class="session-note">${esc(m.note)}</p>`:''}</div><div class="actions"><button onclick="openMaterial(${esc(JSON.stringify(m.id))})">查看</button><button onclick="workDownloadFile(${esc(JSON.stringify(m.id))})">下载</button><button onclick="workFileForm(${esc(JSON.stringify(m.id))})">编辑资料</button></div></div>`).join('')||'<p class="empty">上传重要文件，保留原格式并同步到私人云盘。</p>'}</section>`}
 window.workDownloadFile=async function(id){if(!owner())return;try{const m=files().find(m=>m.id===id);if(!m)return;if(m.fileId&&m.size>128*1024*1024){const a=document.createElement('a');a.href='/api/files/'+encodeURIComponent(m.fileId);a.download=m.fileName||m.title;a.click();return}if(!m.fileId){openMaterial(id);return}const blob=await fileOp('get',m.fileId);if(!blob)throw Error('文件未找到');const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=m.fileName||m.title;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}catch(e){toast(e.message||'下载未完成，请重试。')}};
-async function commit(change){if(!owner())return false;const run=async()=>{if(typeof diskQueue!=='undefined')await diskQueue.catch(()=>{});const previous=db.personal.workSpace,previousMaterials=db.materials,next=structuredClone(state()),materials=db.materials.slice();change(next,materials);db.personal.workSpace=next;db.materials=materials;try{const ok=await save();if(!ok){db.materials=previousMaterials;if(previous===undefined)delete db.personal.workSpace;else db.personal.workSpace=previous}return ok}catch(e){db.materials=previousMaterials;if(previous===undefined)delete db.personal.workSpace;else db.personal.workSpace=previous;throw e}};const job=queue.then(run,run);queue=job.catch(()=>{});return job}
+async function commit(change){if(!owner())return false;const applyOnce=async()=>{if(typeof diskQueue!=='undefined')await diskQueue.catch(()=>{});const previous=db.personal.workSpace,previousMaterials=db.materials,next=structuredClone(state()),materials=db.materials.slice();change(next,materials);db.personal.workSpace=next;db.materials=materials;try{const ok=await save();if(!ok){db.materials=previousMaterials;if(previous===undefined)delete db.personal.workSpace;else db.personal.workSpace=previous}return ok}catch(e){db.materials=previousMaterials;if(previous===undefined)delete db.personal.workSpace;else db.personal.workSpace=previous;throw e}};const run=async()=>{let ok=await applyOnce();if(!ok&&typeof diskError==='string'&&/409|其他设备已更新/.test(diskError)){if(await refreshWorkFromCloud())ok=await applyOnce()}return ok};const job=queue.then(run,run);queue=job.catch(()=>{});return job}
 window.workNoteForm=function(id,kind='study'){if(!owner())return;const old=state().notes.find(n=>n.id===id);if(id&&!old)return;const n=old||{id:uid(),kind:Object.hasOwn(kinds,kind)?kind:'study',date:today(),title:'',content:'',actions:'',archived:false,updatedAt:'',companyId:defaultCompany(),notebookId:notebook==='_unfiled'?'':notebook};show(`<div class="work-editor-heading"><span class="eyebrow">${n.kind==='study'?'NOTEBOOK':'WORK NOTES'}</span><h2>${old?'编辑':n.kind==='study'?'写':'新增'}${n.kind==='study'?'笔记':'会议记录'}</h2></div><form id="workNoteForm" class="work-editor"><details class="work-editor-settings"><summary><span>笔记设置</span><small>${esc(notebooks().find(b=>b.id===n.notebookId)?.title||companyName(n.companyId))} · ${esc(n.date)}</small></summary><div class="work-editor-meta"><label>所属公司<select name="companyId">${companyOptions(n.companyId||'',false,true)}</select></label><label>笔记本<select name="notebookId"><option value="">未归入笔记本</option>${notebooks().map(b=>`<option value="${b.id}" ${n.notebookId===b.id?'selected':''}>${esc(b.title)}</option>`).join('')}</select></label><label>分类<select name="kind">${Object.entries(kinds).filter(([key])=>key!=='reflection'||old?.kind==='reflection').map(([key,label])=>`<option value="${key}" ${n.kind===key?'selected':''}>${label}</option>`).join('')}</select></label><label>日期<input name="date" type="date" value="${esc(n.date)}" required></label></div></details><div class="work-editor-paper"><label class="work-editor-title"><span class="work-editor-sr">标题</span><input name="title" maxlength="160" value="${esc(n.title)}" required placeholder="给这篇笔记起个标题" aria-label="笔记标题"></label><label class="work-editor-content"><span class="work-editor-sr">正文</span><textarea name="content" maxlength="30000" placeholder="从这里开始记录知识、想法与心得…" aria-label="笔记正文">${esc(n.content)}</textarea></label><details class="work-editor-followup" ${n.actions?'open':''}><summary>后续行动 <small>选填</small></summary><label><span class="work-editor-sr">后续行动</span><textarea name="actions" rows="2" maxlength="5000" placeholder="需要继续了解或实践的事…">${esc(n.actions)}</textarea></label></details></div><div class="work-editor-footer"><p id="workNoteStatus" role="status"></p><button class="primary" type="submit">保存笔记</button></div></form>`);let busy=false;document.querySelector('#workNoteForm').onsubmit=async e=>{e.preventDefault();if(busy)return;const f=new FormData(e.target),value={...n,companyId:String(f.get('companyId')||''),notebookId:String(f.get('notebookId')||''),kind:String(f.get('kind')),date:String(f.get('date')),title:String(f.get('title')||'').trim(),content:String(f.get('content')||'').trim(),actions:String(f.get('actions')||'').trim(),updatedAt:new Date().toISOString()},status=document.querySelector('#workNoteStatus'),button=e.target.querySelector('button');if(!noteOK(value)){status.textContent='请检查分类、标题和日期。';return}if(!old&&state().notes.length>=5000){status.textContent='记录已达上限，请先备份整理。';return}busy=true;button.disabled=true;try{if(await commit(w=>{const i=w.notes.findIndex(x=>x.id===n.id);if(i<0)w.notes.push(value);else w.notes[i]=value})){closeModal();render()}else status.textContent='未保存，请重试。'}catch{status.textContent='未保存，请重试。'}finally{busy=false;button.disabled=false}}};
 window.workFileForm=function(id){if(!owner())return;const old=db.materials.find(m=>m.id===id&&m.trackId===project);if(id&&!old)return;const m=old||{id:uid(),title:'',companyId:defaultCompany(),note:''};show(`<h2>${old?'编辑工作文件':'上传工作文件'}</h2><form id="workFileForm"><label>所属公司<select name="companyId">${companyOptions(m.companyId||'')}</select></label><label>名称<input name="title" maxlength="160" value="${esc(m.title)}" placeholder="留空则使用原文件名"></label>${old?'':'<label>文件<input name="file" type="file" required></label><small class="muted">单份最多20 GiB，保留原格式。</small>'}<label>备注<textarea name="note" maxlength="3000">${esc(m.note||'')}</textarea></label><p id="workFileStatus" role="status"></p><button class="primary">${old?'保存修改':'上传并保存'}</button></form>`);let busy=false,staged=null;const fileId=uid();document.querySelector('#workFileForm').onsubmit=async event=>{event.preventDefault();if(busy)return;const f=new FormData(event.target),file=staged?.file||f.get('file'),companyId=String(f.get('companyId')||''),title=String(f.get('title')||'').trim()||old?.title||file?.name?.slice(0,160),note=String(f.get('note')||'').trim(),status=document.querySelector('#workFileStatus'),button=event.target.querySelector('button');if(!companyOK(companyId)||!title||title.length>160||note.length>3000)return;if(!old&&(!file?.size||file.size>20*1024*1024*1024)){status.textContent='请选择非空文件，单份最多20 GiB。';return}busy=true;button.disabled=true;try{if(!old&&!staged){status.textContent='正在上传…';await fileOp('put',fileId,file);staged={file};event.target.elements.file.disabled=true}const value=old?{...old,title,note,companyId}:{id:m.id,trackId:project,title,note,companyId,subject:'重要文件',tags:'工作文件',fileId,fileName:file.name,mime:file.type||'application/octet-stream',size:file.size,current:0,total:0,unit:'份',status:'已完成',created:today()};if(await commit((w,materials)=>{const i=materials.findIndex(x=>x.id===m.id);if(i<0)materials.push(value);else materials[i]=value})){closeModal();render()}else status.textContent=staged?'文件已上传，归档信息尚未保存，请保留窗口重试。':'尚未保存，请重试。'}catch(e){status.textContent=e.message||'尚未保存，请重试。'}finally{busy=false;button.disabled=false}}};
 window.workCompanyForm=function(id){
