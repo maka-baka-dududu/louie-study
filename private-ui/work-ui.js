@@ -786,6 +786,21 @@ function overview(){
  return experienceView();
 }
 
+window.workOpenSearchRecord=function(kind,id){
+ if(!owner()||window.LouiePrivatePage)return;
+ const note=kind==='note'?state().notes.find(item=>item.id===id&&!item.archived):null;
+ if(kind==='note'&&!note)return;
+ openTrack(project);
+ if(navigationProject!==project||page!=='track')return;
+ window.workOpenCompany('');
+ if(kind==='customer'){window.workTab('customers');window.workOpenCustomer(id);return}
+ if(kind==='odm'){window.workTab('odm');window.workOdmForm(id);return}
+ if(kind==='notebook'){window.workTab('study');window.workOpenNotebook(id);return}
+ window.workTab(note.kind);
+ if(note.kind==='study')window.workOpenNotebook(note.notebookId||'_unfiled');
+ const record=document.getElementById('work-note-'+id);
+ if(record){record.open=true;record.scrollIntoView({block:'center'})}
+};
 window.workOpenNotebook=function(id){if(!owner()||id&&!['_unfiled',...notebooks().map(b=>b.id)].includes(id))return;notebook=id;query='';render()};
 function studyView(){
  const study=notes().filter(n=>n.kind==='study'),visible=study.filter(matchesQuery);
@@ -794,7 +809,7 @@ function studyView(){
  return `<div class="work-notebooks">${books.map(b=>{const rows=study.filter(n=>n.notebookId===b.id),last=sorted(rows)[0];return `<button class="work-notebook" onclick="workOpenNotebook('${b.id}')"><span class="work-book-spine"></span><span class="work-book-icon">▤</span><b>${esc(b.title)}</b><small>${rows.length} 篇笔记${last?' · '+esc(last.date):''}</small><span class="work-book-arrow">↗</span></button>`}).join('')}${study.some(n=>!n.notebookId)&&(!query||visible.some(n=>!n.notebookId))?`<button class="work-notebook work-unfiled" onclick="workOpenNotebook('_unfiled')"><span class="work-book-spine"></span><span class="work-book-icon">▤</span><b>未归入笔记本</b><small>${study.filter(n=>!n.notebookId).length} 篇笔记</small><span class="work-book-arrow">↗</span></button>`:''}</div>${books.length||study.some(n=>!n.notebookId)&&(!query||visible.some(n=>!n.notebookId))?'':'<section class="card empty">'+(query?'没有找到匹配笔记本。':'新建一个笔记本，按 MTK、网络知识等主题整理。')+'</section>'}`;
 }
 window.workNotebookForm=function(id){if(!owner())return;const old=notebooks().find(b=>b.id===id);if(id&&!old)return;const book=old||{id:uid(),title:''};show(`<h2>${old?'重命名':'新建'}笔记本</h2><form id="workNotebookForm"><label>笔记本名称<input name="title" maxlength="80" required value="${esc(book.title)}" placeholder="例如：MTK、网络基础、产品知识"></label><p id="workNotebookStatus" role="status"></p><button class="primary">保存笔记本</button></form>`);let busy=false;document.querySelector('#workNotebookForm').onsubmit=async e=>{e.preventDefault();if(busy)return;const title=String(new FormData(e.target).get('title')||'').trim(),status=document.querySelector('#workNotebookStatus'),button=e.target.querySelector('button');if(!title||title.length>80){status.textContent='请输入80字以内的名称。';return}if(!old&&notebooks().length>=200){status.textContent='最多保存200个笔记本。';return}busy=true;button.disabled=true;try{if(await commit(w=>{w.notebooks??=[];const i=w.notebooks.findIndex(b=>b.id===book.id);if(i<0)w.notebooks.push({...book,title});else w.notebooks[i]={...book,title}})){notebook=book.id;closeModal();render()}else status.textContent='尚未保存，请重试。'}catch{status.textContent='尚未保存，请重试。'}finally{busy=false;button.disabled=false}}};
-function recordCard(n){return `<details class="card work-note"><summary><span><b>${esc(n.title)}</b><small>${esc(n.date)} · ${kinds[n.kind]} · ${esc(companyName(n.companyId))}</small></span></summary>${n.content?`<p class="session-note">${esc(n.content)}</p>`:''}${n.actions?`<div class="work-actions"><b>后续行动</b><p class="session-note">${esc(n.actions)}</p></div>`:''}<div class="actions"><button onclick="workNoteForm('${n.id}')">编辑</button><button onclick="archiveWorkNote('${n.id}',true)">移至回收站</button></div></details>`}
+function recordCard(n){return `<details class="card work-note" id="work-note-${esc(n.id)}"><summary><span><b>${esc(n.title)}</b><small>${esc(n.date)} · ${kinds[n.kind]} · ${esc(companyName(n.companyId))}</small></span></summary>${n.content?`<p class="session-note">${esc(n.content)}</p>`:''}${n.actions?`<div class="work-actions"><b>后续行动</b><p class="session-note">${esc(n.actions)}</p></div>`:''}<div class="actions"><button onclick="workNoteForm('${n.id}')">编辑</button><button onclick="archiveWorkNote('${n.id}',true)">移至回收站</button></div></details>`}
 const matchesQuery=n=>!query||[n.title,n.content,n.actions,n.fileName,n.note].filter(Boolean).join('\n').toLowerCase().includes(query.toLowerCase());
 function recordList(){const rows=sorted(notes().filter(n=>n.kind===tab&&matchesQuery(n)));return rows.map(recordCard).join('')+(rows.length?'':'<section class="card empty">'+(query?'没有找到匹配记录。':'还没有'+kinds[tab]+'。')+'</section>')}
 function trashList(){const rows=sorted(state().notes.filter(n=>n.archived&&matchesCompany(n)&&matchesQuery(n)));return `<section class="card work-trash">${rows.map(n=>`<div class="row"><div><b>${esc(n.title)}</b><small>${esc(n.date)} · ${kinds[n.kind]} · ${esc(companyName(n.companyId))}</small></div><button onclick="archiveWorkNote('${n.id}',false)">恢复</button></div>`).join('')||'<p class="empty">'+(query?'没有找到匹配记录。':'回收站为空。')+'</p>'}</section>`}

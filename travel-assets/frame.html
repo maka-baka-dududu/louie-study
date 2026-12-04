@@ -160,7 +160,7 @@ body.page-journal #travelActions {display:none!important}
 const louieNonce=location.hash.slice(1),louieOrigin=new URL(location.href).origin,louieRequests=new Map();let louieRequestId=0;
 function louieSend(payload){parent.postMessage({channel:'louie-travel',nonce:louieNonce,...payload},louieOrigin)}
 function louieRPC(op,data={}){return new Promise((resolve,reject)=>{const id=String(++louieRequestId),timer=setTimeout(()=>{louieRequests.delete(id);reject(Error('本地旅行服务连接超时，请保留页面后重试'))},120000);louieRequests.set(id,{resolve,reject,timer});louieSend({kind:'request',id,op,data})})}
-window.addEventListener('message',event=>{if(event.source!==parent||event.origin!==louieOrigin||event.data?.channel!=='louie-travel'||event.data.nonce!==louieNonce)return;const m=event.data;if(m.kind==='response'){const p=louieRequests.get(m.id);if(!p)return;clearTimeout(p.timer);louieRequests.delete(m.id);m.error?p.reject(Error(m.error)):p.resolve(m.result)}else if(m.kind==='dismiss-overlays'){closeGlobeDrawers();closeCreateMenu();document.querySelectorAll('details[open]').forEach(panel=>panel.open=false);$$('.modal-backdrop.open').forEach(panel=>{if(!panel.querySelector('form[data-louie-dirty="true"]'))closeModal(panel.id)})}else if(m.kind==='plan-route'&&louiePlanMode){receivePlannedRoutes(m)}else if(m.kind==='plan-zoom'&&louiePlanMode){changePlanZoom(m.direction)}else if(m.kind==='navigate'){louieRequestedView=m.view;louieNavigate(m.view)}else if(m.kind==='discard-editors'){for(const id of ['editor','routeEditor','noteEditor','profileEditor'])closeModal(id);}else if(m.kind==='new-entry')document.querySelector('#createFootprint').click();else if(m.kind==='reload')location.reload()});
+window.addEventListener('message',event=>{if(event.source!==parent||event.origin!==louieOrigin||event.data?.channel!=='louie-travel'||event.data.nonce!==louieNonce)return;const m=event.data;if(m.kind==='response'){const p=louieRequests.get(m.id);if(!p)return;clearTimeout(p.timer);louieRequests.delete(m.id);m.error?p.reject(Error(m.error)):p.resolve(m.result)}else if(m.kind==='dismiss-overlays'){closeGlobeDrawers();closeCreateMenu();document.querySelectorAll('details[open]').forEach(panel=>panel.open=false);$$('.modal-backdrop.open').forEach(panel=>{if(!panel.querySelector('form[data-louie-dirty="true"]'))closeModal(panel.id)})}else if(m.kind==='plan-route'&&louiePlanMode){receivePlannedRoutes(m)}else if(m.kind==='plan-zoom'&&louiePlanMode){changePlanZoom(m.direction)}else if(m.kind==='navigate'){louieRequestedView=m.view;louieNavigate(m.view)}else if(m.kind==='discard-editors'){for(const id of ['editor','routeEditor','noteEditor','profileEditor'])closeModal(id);}else if(m.kind==='search-entry'&&typeof m.id==='string'){pendingSearchEntry=m.id;showSearchEntry()}else if(m.kind==='new-entry')document.querySelector('#createFootprint').click();else if(m.kind==='reload')location.reload()});
 let louieNavigate=()=>{},louieRequestedView=new URL(location.href).searchParams.get('view');
 const louieReadOnly = new URL(location.href).searchParams.get('readonly') === '1';
 document.body.classList.toggle('travel-readonly', louieReadOnly);
@@ -308,6 +308,13 @@ if (saved.status==='visited' && saved.visitCount) {
   for (const item of entries) if (tripKey(item)===tripKey(saved)) item.visitCount=saved.visitCount;
 }
 entries.push(saved);stopPlayback();timelineCutoff=null;render();closeModal('editor');focusPlace(saved);toast('这段回忆，已经留在星球上了')}catch(err){$('#formError').textContent=err.message}finally{btn.disabled=false;btn.textContent='收藏这段回忆 ↗'}};
+let pendingSearchEntry=null;
+function showSearchEntry(){
+ if(!ready||!pendingSearchEntry)return;
+ const entry=entries.find(item=>item.id===pendingSearchEntry);
+ pendingSearchEntry=null;
+ if(entry){focusPlace(entry);showDetail(entry)}
+}
 function showDetail(e){selected=e.id;$('#detailBody').innerHTML='<span class="badge">'+(e.status==='wish'?'下一站心愿':'已经去过')+'</span><h2 class="detail-title" id="detailHeading">'+esc(e.place)+'</h2><div class="detail-meta">'+esc(e.date.replaceAll('-','.'))+' · '+Number(e.lat).toFixed(3)+'°, '+Number(e.lng).toFixed(3)+'°</div>'+(e.title?'<h3 style="font-size:17px;font-weight:500;margin-top:22px">'+esc(e.title)+'</h3>':'')+(e.story?'<div class="detail-text">'+esc(e.story)+'</div>':'')+(e.photos.length?'<div class="gallery">'+e.photos.map(p=>'<img src="'+esc(p)+'" alt="'+esc(e.place)+'的旅行照片" loading="lazy">').join('')+'</div>':'');$$('.gallery img').forEach(img=>img.onclick=()=>{$('#largePhoto').src=img.src;openModal('lightbox')});openModal('detail')}
 $('#editBtn').onclick=()=>{const e=entries.find(e=>e.id===selected);closeModal('detail');showEditor(e)};$('#deleteBtn').onclick=async()=>{if(!confirm('确定删除这枚足迹和日记吗？可在本站“已删除记录”中恢复。'))return;try{await api('/api/entries/'+selected,{method:'DELETE'});entries=entries.filter(e=>e.id!==selected);closeModal('detail');render();toast('足迹已删除')}catch(e){toast(e.message)}};
 $$('[data-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.filter;$$('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));render()});$('#search').oninput=render;
@@ -327,7 +334,7 @@ canvas.ondblclick=e=>{if(louieReadOnly||mapMultiTouch||$('.modal-backdrop.open')
 if(localMode)$('#storageStatus').textContent='本机保存 · 建议定期导出备份';
 
 $('#mapStatus').textContent='世界地图 · 国内省市区县离线数据';
-api('/api/entries').then(data=>{entries=data;ready=true;render()}).catch(e=>{$('#entries').innerHTML='<div class="empty"><b>旅行档案暂时没打开</b>'+esc(e.message)+'<br><button class="primary" onclick="location.reload()">重新打开</button></div>';$('#storageStatus').textContent='连接失败，请刷新重试';$('#addBtn').disabled=true});
+api('/api/entries').then(data=>{entries=data;ready=true;render();showSearchEntry()}).catch(e=>{$('#entries').innerHTML='<div class="empty"><b>旅行档案暂时没打开</b>'+esc(e.message)+'<br><button class="primary" onclick="location.reload()">重新打开</button></div>';$('#storageStatus').textContent='连接失败，请刷新重试';$('#addBtn').disabled=true});
 // Personal space: all data is stored locally, independent from a cloud account.
 const DEFAULT_PROFILE={name:'Louie',headline:'一个正在记录生活的人',bio:'记录走过的地方、生活里的小事，还有慢慢成为自己的过程。',location:'',tags:['保持好奇','记录生活','在路上'],email:'',link:'',avatar:''};
 let profile={...DEFAULT_PROFILE},personalNotes=[],noteFilter='全部',noteEditing=null,noteSelected=null,notePhotos=[],profileAvatar='',personalReady=false,currentPage='home',personalDbPromise;
