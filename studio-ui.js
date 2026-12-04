@@ -43,12 +43,16 @@ async function loadStudioImages(){const generation=++studioImageGeneration;for(c
 const scriptModels={
  sheng:{title:'怀仁集王羲之《圣教序》',meta:'唐刻集字 · 国立故宫博物院藏拓本',focus:'单字结构',task:'选同一页里 4–6 个字，先看主笔、重心和疏密。临一遍，合帖背写一遍，再打开原帖比较。',source:'https://digitalarchive.npm.gov.tw/Collection/Detail/36283?dep=P',credit:'唐懷仁集王聖教序',pages:['sheng-1','sheng-2','sheng-3']},
  lanting:{title:'王羲之《兰亭序》定武本',meta:'定武拓本 · 国立故宫博物院藏',focus:'字组与行气',task:'挑一组相邻的字，先标出每字的倾斜方向，再连着写。选几个字换顺序，在新字组里练呼应。',source:'https://digitalarchive.npm.gov.tw/Collection/Detail/31280?dep=P',credit:'晉王羲之定武蘭亭序墨拓本　冊　晉王羲之蘭亭序',pages:['lanting-1','lanting-2']},
- shusu:{title:'米芾《蜀素帖》',meta:'北宋墨迹 · 国立故宫博物院藏',focus:'节奏与取势',task:'看一行里哪些字收紧、哪些字放开。临一组后，挑同类结构的字换进去，写一句自己的话。',source:'https://digitalarchive.npm.gov.tw/Collection/Detail/912?dep=P',credit:'宋米芾蜀素帖　卷',pages:['shusu-1','shusu-2','shusu-3']}
+ shusu:{title:'米芾《蜀素帖》',meta:'北宋墨迹 · 国立故宫博物院藏',focus:'节奏与取势',task:'看一行里哪些字收紧、哪些字放开。临一组后，挑同类结构的字换进去，写一句自己的话。',source:'https://digitalarchive.npm.gov.tw/Collection/Detail/912?dep=P',credit:'宋米芾蜀素帖　卷',pages:['shusu-1','shusu-2','shusu-3']},
+ hanshi:{title:'苏轼《黄州寒食诗帖》',focus:'行书 · 大小与疏密',task:'先临开头较平稳的几行，再临后半段字形变大的几行。对照两段，看字的大小和行内留白怎样随笔势变化。',source:'https://digitalarchive.npm.gov.tw/opendata/Pub/DetailEng/14714?dep=P&mode=full',pages:[]},
+ jizhi:{title:'颜真卿《祭侄文稿》',focus:'行草 · 提按与连贯',task:'先临卷首字形较清晰的两行，留意转折处是提笔还是按笔。再看后半段，沿相邻几字找出笔势的衔接。',source:'https://digitalarchive.npm.gov.tw/Collection/Detail?dep=P&id=3',pages:[]}
 };
 const scriptScans={
  sheng:{title:'怀仁集王羲之《圣教序》',credit:'上海博物馆藏拓本',size:'4742 × 4209',source:'https://commons.wikimedia.org/wiki/File:怀仁集王圣教序_6.jpg',pages:2,chars:'綜括宏遠具有文義道源其化旨極空精微體生滅機要顯幽履者莫測聖慈所被業開法維紀'},
  lanting:{title:'王羲之《兰亭序》神龙本',credit:'冯承素摹本 · 故宫博物院藏',size:'3629 × 1190',source:'https://commons.wikimedia.org/wiki/File:LantingXu_Shenglongben.jpg',pages:3,chars:'永和九年歲在暮春天朗氣清之初會于山陰之亭稧事賢畢至少長咸有崇山峻茂林脩又有清流激日也惠風和暢觀宇宙之俯察盛遊目騁懷足以極聽之娛信也夫人俯仰或取諸懷抱悟一室之內老之及之為陳跡猶若合一契未嘗不文嗟悼斯'},
- shusu:{title:'米芾《蜀素帖》',credit:'宋米芾蜀素帖 卷 · 國立故宮博物院，臺北',size:'3058 × 2289',source:'https://commons.wikimedia.org/wiki/File:NPM-故書000071_宋米芾蜀素帖_卷.pdf',pages:6,chars:'擬古青松勁挺姿凌霄恥屈出盤種枝連上松秋花起絳烟雲錦不自立光見青松葉牽端旖旎殷羞舒射丸保歲寒吐子效鶴疑縮還龜鶴年壽齊所託種是靈得形軀鶴有霄龜將雲衢報汝慎語苧東南入境寄集賢揚帆載月遠過佳時和天分秋'}
+ shusu:{title:'米芾《蜀素帖》',credit:'宋米芾蜀素帖 卷 · 國立故宮博物院，臺北',size:'3058 × 2289',source:'https://commons.wikimedia.org/wiki/File:NPM-故書000071_宋米芾蜀素帖_卷.pdf',pages:6,ccBy:true,chars:'擬古青松勁挺姿凌霄恥屈出盤種枝連上松秋花起絳烟雲錦不自立光見青松葉牽端旖旎殷羞舒射丸保歲寒吐子效鶴疑縮還龜鶴年壽齊所託種是靈得形軀鶴有霄龜將雲衢報汝慎語苧東南入境寄集賢揚帆載月遠過佳時和天分秋'},
+ hanshi:{title:scriptModels.hanshi.title,credit:'北宋蘇東坡書黃州寒食詩 卷 · 國立故宮博物院，臺北',size:'3058 × 2289',source:'https://commons.wikimedia.org/wiki/File:NPM-購書001001_北宋蘇東坡書黃州寒食詩_卷.pdf',pages:3,chars:'',ccBy:true},
+ jizhi:{title:scriptModels.jizhi.title,credit:'唐顏真卿祭姪文稿 卷 · 國立故宮博物院，臺北',size:'3058 × 2289',source:'https://commons.wikimedia.org/wiki/File:NPM-故書000060_唐顏真卿祭姪文稿_卷.pdf',pages:3,chars:'',ccBy:true}
 };
 const glyphFile=(model,index)=>`zi-${model}-${String(index+1).padStart(2,'0')}`;
 const scanFile=(model,index)=>`hd-${model}-${index+1}`;
@@ -66,7 +70,7 @@ function scriptCredit(model,sample){
  const scan=scriptScans[model],isNew=sample.startsWith('hd-')||sample.startsWith('zi-'),legacy=scriptModels[model];
  const source=isNew?scan.source:legacy.source;
  const credit=isNew?scan.credit:'國立故宮博物院，臺北';
- const publicDomain=isNew&&model!=='shusu';
+ const publicDomain=isNew&&!scan.ccBy;
  const license=publicDomain?'https://creativecommons.org/publicdomain/mark/1.0/':'https://creativecommons.org/licenses/by/4.0/';
  return `<a href="${source}" target="_blank" rel="noopener noreferrer">${esc(credit)}</a> · <a href="${license}" target="_blank" rel="noopener noreferrer">${publicDomain?'公版图像，裁切':isNew?'CC BY 4.0，裁切':'CC BY 4.0'}</a>`;
 }
@@ -88,8 +92,13 @@ const scriptAsset=id=>'/calligraphy-assets/'+id+'.jpg'+(/^(?:hd|zi)-shusu-/.test
 const scriptImageOK=(model,sample)=>Object.hasOwn(scriptModels,model)&&scriptSamples(model).some(([id])=>id===sample);
 let scriptTab='home',scriptModel='sheng',scriptSample=0,scriptDisplay='glyphs';
 function setScriptTab(tab){if(['home','models','dictionary','works'].includes(tab)){scriptTab=tab;render()}}
-function selectScriptModel(model){if(Object.hasOwn(scriptModels,model)){scriptModel=model;scriptSample=0;render()}}
-function setScriptDisplay(display){if(['glyphs','scans'].includes(display)){scriptDisplay=display;scriptSample=0;render()}}
+function selectScriptModel(model){
+ if(!Object.hasOwn(scriptModels,model))return;
+ if(!scriptScans[model].chars)scriptDisplay='scans';
+ else if(!scriptScans[scriptModel].chars)scriptDisplay='glyphs';
+ scriptModel=model;scriptSample=0;render();
+}
+function setScriptDisplay(display){if(display==='scans'||(display==='glyphs'&&scriptScans[scriptModel].chars)){scriptDisplay=display;scriptSample=0;render()}}
 function selectScriptSample(index){
  const scan=scriptScans[scriptModel],count=scriptDisplay==='glyphs'?scan.chars.length:scan.pages;
  if(!Number.isInteger(index)||index<0||index>=count)return;
@@ -107,13 +116,13 @@ function scriptModelView(){
  const samples=glyphMode?[...scan.chars]:Array.from({length:count},(_,i)=>String(i+1));
 
  return `<section class="card script-shelf"><div class="script-catalog" role="group" aria-label="行书字帖">
-  ${Object.entries(scriptModels).map(([id,entry])=>`<button type="button" aria-pressed="${id===scriptModel}" class="${id===scriptModel?'primary':''}" onclick="selectScriptModel('${id}')"><strong>${esc(scriptScans[id].title)}</strong><small>${esc(entry.focus)} · ${scriptScans[id].chars.length} 张单字图</small></button>`).join('')}
- </div><div class="script-reader-controls">
+  ${Object.entries(scriptModels).map(([id,entry])=>`<button type="button" aria-pressed="${id===scriptModel}" class="${id===scriptModel?'primary':''}" onclick="selectScriptModel('${id}')"><strong>${esc(scriptScans[id].title)}</strong><small>${esc(entry.focus)} · ${scriptScans[id].chars?scriptScans[id].chars.length+' 张单字图':scriptScans[id].pages+' 幅高清图'}</small></button>`).join('')}
+ </div>${scan.chars?`<div class="script-reader-controls">
    <div class="actions script-pages" role="group" aria-label="字帖查看方式">
     <button type="button" class="${glyphMode?'primary':''}" aria-pressed="${glyphMode}" onclick="setScriptDisplay('glyphs')">单字临摹</button>
     <button type="button" class="${glyphMode?'':'primary'}" aria-pressed="${!glyphMode}" onclick="setScriptDisplay('scans')">高清原帖</button>
    </div>
- </div><div class="script-choices">
+ </div>`:''}<div class="script-choices">
   <div class="actions script-pages script-sample-selector" role="group" aria-label="${glyphMode?'全部单字':'选择图页'}">
    ${samples.map((label,index)=>`<button type="button" id="script-sample-${index}" aria-pressed="${index===scriptSample}" class="${index===scriptSample?'primary':''}" onclick="selectScriptSample(${index})">${label}</button>`).join('')}
   </div>
@@ -151,7 +160,7 @@ function scriptHomeView(){
 }
 function continueScriptModel(model,sample=''){
  if(!Object.hasOwn(scriptScans,model))return;
- scriptDisplay='glyphs';scriptSample=0;
+ scriptDisplay=scriptScans[model].chars?'glyphs':'scans';scriptSample=0;
  if(scriptImageOK(model,sample)){
   const scan=scriptScans[model];
   const glyph=[...scan.chars].findIndex((_,i)=>glyphFile(model,i)===sample);
@@ -209,7 +218,7 @@ function scriptDictionaryView(){
   <div class="script-dict-filter">
    <input id="scriptDictionaryQuery" type="search" aria-label="输入要查的汉字" placeholder="查单字，支持简繁体" maxlength="16" value="${esc(scriptLookup)}" oninput="scriptLookupUpdate(this)">
    <select aria-label="按字帖筛选" onchange="scriptLookupFilter(this.value)">
-    <option value="all">全部字帖</option>${Object.entries(scriptScans).map(([model,scan])=>`<option value="${model}" ${model===scriptLookupSource?'selected':''}>${esc(scan.title)}</option>`).join('')}
+    <option value="all">全部字帖</option>${Object.entries(scriptScans).filter(([,scan])=>scan.chars).map(([model,scan])=>`<option value="${model}" ${model===scriptLookupSource?'selected':''}>${esc(scan.title)}</option>`).join('')}
    </select>
   </div>
   <div class="actions script-dict-shortcuts" aria-label="常练字">${['之','永','春','秋','和'].map(char=>`<button type="button" onclick="openScriptLookup('${char}')">${char}</button>`).join('')}</div>
@@ -244,7 +253,7 @@ scriptStyle.textContent=`
 .script-three-up,.script-stage-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.script-three-up figure{min-width:0;margin:0}.script-three-up figcaption{font-weight:600;margin-bottom:6px}.script-three-up .comparison-image{min-height:130px}.script-three-up img{display:block;max-width:100%;max-height:400px;object-fit:contain;margin:auto}.script-stage-fields fieldset{min-width:0;padding:10px;border:1px solid var(--line);border-radius:10px}.script-stage-fields input{min-width:0;width:100%}.script-series-reference{margin-top:14px}
 @media(max-width:680px){.script-three-up,.script-stage-fields{grid-template-columns:minmax(0,1fr)}}
 .script-method li{margin:7px 0}.script-caption{margin:0 0 10px}.comparison-board.script-work-only{grid-template-columns:minmax(0,1fr)}
-@media(max-width:640px){.script-reader{grid-template-columns:minmax(0,1fr);gap:15px}.script-catalog{grid-template-columns:minmax(0,1fr)}.script-reader img{max-height:53dvh}}
+@media(max-width:640px){.script-reader{grid-template-columns:minmax(0,1fr);gap:15px}.script-catalog{grid-template-columns:repeat(2,minmax(0,1fr))}.script-reader img{max-height:53dvh}}
 `;
 document.head?.append(scriptStyle);
 function scriptWorksView(){

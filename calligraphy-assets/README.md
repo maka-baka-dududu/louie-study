@@ -27,3 +27,10 @@
 國立故宮博物院，臺北，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) @ www.npm.gov.tw。[馆藏](https://digitalarchive.npm.gov.tw/Collection/Detail/912?dep=P) · [开放图像汇编 PDF](https://commons.wikimedia.org/wiki/File:NPM-故書000071_宋米芾蜀素帖_卷.pdf)
 
 神龙本单字增补 `zi-lanting-47.jpg` 至 `zi-lanting-98.jpg`，仍取自上列同一神龙本正文扫描。重字保留不同书写实例，原有编号不变。
+
+## 《黄州寒食诗帖》与《祭侄文稿》
+
+兩帖均源自國立故宮博物院，臺北，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) @ www.npm.gov.tw。從原尺寸 3058 × 2289 的開放圖像裁掉底部標板，保留原像素並轉存 JPEG。
+
+- `hd-hanshi-1.jpg` 至 `hd-hanshi-3.jpg` · 北宋蘇東坡書黃州寒食詩 卷，標板 3–5。[館藏開放資料](https://digitalarchive.npm.gov.tw/opendata/Pub/DetailEng/14714?dep=P&mode=full) · [開放圖像匯編 PDF](https://commons.wikimedia.org/wiki/File:NPM-購書001001_北宋蘇東坡書黃州寒食詩_卷.pdf)
+- `hd-jizhi-1.jpg` 至 `hd-jizhi-3.jpg` · 唐顏真卿祭姪文稿 卷，標板 4–6。[館藏](https://digitalarchive.npm.gov.tw/Collection/Detail?dep=P&id=3) · [開放圖像匯編 PDF](https://commons.wikimedia.org/wiki/File:NPM-故書000060_唐顏真卿祭姪文稿_卷.pdf)
