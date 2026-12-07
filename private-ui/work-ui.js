@@ -260,16 +260,12 @@ function customerView(){
     </div>
     <span class="work-stage-badge ${stageTone(selected.stage)}">${esc(selected.stage)}</span>
    </div>
-   <div class="work-kv-group">
-    ${facts.map(([k,v])=>`<div class="work-kv-row"><div class="work-kv-k">${k}</div><div class="work-kv-v">${esc(v)}</div></div>`).join('')}
-   </div>
-   <div class="work-kv-group">
-    <div class="work-kv-row"><div class="work-kv-k">匹配样机</div><div class="work-kv-v">${renderMatchedModels(selected.matchedModels)}</div></div>
-    <div class="work-kv-row"><div class="work-kv-k">下一步跟进</div><div class="work-kv-v"><p class="work-prose">${esc(selected.nextStep||'待安排')}</p>${selected.followUp?`<div class="work-followup-line">计划跟进：<time datetime="${selected.followUp}">${selected.followUp}</time></div>`:''}</div></div>
-   </div>
-   <div class="work-kv-group">
-    <div class="work-kv-row"><div class="work-kv-k">客户背景</div><div class="work-kv-v">${formatBackgroundBlocks(selected.background)}</div></div>
-   </div>
+   <table class="work-kv-table"><tbody>
+    ${facts.map(([k,v])=>`<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join('')}
+    <tr><th>匹配样机</th><td>${renderMatchedModels(selected.matchedModels)}</td></tr>
+    <tr><th>下一步跟进</th><td><p class="work-prose">${esc(selected.nextStep||'待安排')}</p>${selected.followUp?`<div class="work-followup-line">计划跟进：<time datetime="${selected.followUp}">${selected.followUp}</time></div>`:''}</td></tr>
+    <tr><th>客户背景</th><td>${formatBackgroundBlocks(selected.background)}</td></tr>
+   </tbody></table>
   </section>
   <section class="work-customer-history"><div class="work-customer-head"><h2>沟通记录 <small>${history.length} 条</small></h2></div>
    ${history.map((entry,idx)=>`<details class="card work-comm-clean" ${idx===0?'open':''}><summary><div class="work-comm-summary"><span class="work-kind-pill ${entry.kind==='我方回复'?'is-out':'is-in'}">${esc(entry.kind)}</span><b>${esc(entry.subject)}</b></div><time class="work-comm-date">${entry.date}</time></summary>
@@ -1334,10 +1330,10 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-meta-line a {color:var(--ink);text-decoration:none;border-bottom:1px solid var(--line)}
 .work-meta-line a:hover {color:var(--accent,#2563eb);border-color:var(--accent,#2563eb)}
 .work-dot-sep {margin:0 8px;opacity:.45}
-.work-kv-group {margin-top:18px;padding-top:16px;border-top:1px solid var(--line);display:grid;gap:12px}
-.work-kv-row {display:grid;grid-template-columns:88px minmax(0,1fr);gap:18px;align-items:baseline}
-.work-kv-k {font-size:12.5px;font-weight:600;color:var(--muted);letter-spacing:.02em;white-space:nowrap}
-.work-kv-v {min-width:0;font-size:13.5px;line-height:1.75;color:var(--ink);overflow-wrap:anywhere}
+.work-kv-table {width:100%;border-collapse:separate;border-spacing:0;margin-top:18px;border:1px solid var(--line);border-radius:12px;overflow:hidden;table-layout:fixed}
+.work-kv-table tr:not(:last-child) th,.work-kv-table tr:not(:last-child) td {border-bottom:1px solid var(--line)}
+.work-kv-table th {width:112px;padding:12px 16px;text-align:left;vertical-align:top;font-size:12.5px;font-weight:600;color:var(--muted);background:var(--bg,#f8f9fb);border-right:1px solid var(--line);white-space:nowrap}
+.work-kv-table td {padding:12px 16px;vertical-align:top;font-size:13.5px;line-height:1.75;color:var(--ink);overflow-wrap:anywhere}
 .work-model-list {list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .work-model-list li {display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:baseline;font-size:13.5px;line-height:1.65}
 .work-model-chip {display:inline-flex;align-items:center;padding:2px 9px;border-radius:6px;background:var(--accent-soft,#eff6ff);color:var(--accent,#1d4ed8);font-weight:600;font-size:12px;white-space:nowrap}
@@ -1393,7 +1389,7 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-status-strip > span {flex:1 1 200px;min-width:0}
 .work-link-btn {border:0!important;background:transparent!important;padding:2px 4px!important;font-size:12.5px;color:var(--muted);box-shadow:none!important;cursor:pointer}
 .work-link-btn:hover {color:var(--ink);text-decoration:underline}
-@media(max-width:860px){.work-profile-clean{padding:20px 18px!important}.work-kv-row{grid-template-columns:minmax(0,1fr);gap:4px}.work-mail-box[data-mail-mode="both"] .work-mail-panes{grid-template-columns:minmax(0,1fr)}.work-mail-box[data-mail-mode="both"] .work-mail-pane-body.is-orig{padding-left:0;border-left:0;padding-top:14px;border-top:1px solid var(--line)}}
+@media(max-width:860px){.work-profile-clean{padding:20px 18px!important}.work-kv-table th{width:88px;padding:10px 10px}.work-kv-table td{padding:10px 12px}.work-mail-box[data-mail-mode="both"] .work-mail-panes{grid-template-columns:minmax(0,1fr)}.work-mail-box[data-mail-mode="both"] .work-mail-pane-body.is-orig{padding-left:0;border-left:0;padding-top:14px;border-top:1px solid var(--line)}}
 .work-filter-bar {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;margin:0 0 14px;border-radius:12px}
 .work-filter-select {width:auto;min-width:138px;padding:6px 10px;font-size:13px;font-weight:500;border-radius:9px;border:1px solid var(--line);background:var(--bg,#f5f6f8);cursor:pointer}
 .work-seg-group {display:inline-flex;align-items:center;gap:2px;padding:3px;background:var(--bg,#f5f6f8);border-radius:9px;border:1px solid var(--line)}
