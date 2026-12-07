@@ -169,9 +169,41 @@ function renderMatchedModels(text){
   return `<li><span class="work-model-chip">${esc(line)}</span></li>`;
  }).join('')}</ul>`;
 }
-function bgPreviewText(text){
- const clean=String(text||'').replace(/【[^】]{2,16}】/g,'').replace(/\s+/g,' ').trim();
- return clean?clean.slice(0,88)+(clean.length>88?'…':''):'待补充';
+function shortRevenue(text){
+ const s=String(text||'').trim();
+ if(!s)return '—';
+ if(/^(未公开|无法核查|待核查|未知)/.test(s))return s.match(/^(未公开|无法核查|待核查|未知)/)[1];
+ const m=s.match(/(?:约\s*)?(?:\$|US\$|USD|€|£|¥)?\s*\d[\d.,]*(?:\s*[-–~]\s*\d[\d.,]*)?\s*(?:亿|万|百万|千万|B|M|K|亿美元|万美元|亿卢布|万卢布|欧元|美元|人民币|RMB)?(?:\s*(?:卢布|美元|欧元|英镑|人民币|USD|EUR|GBP|RMB))?/i);
+ if(m&&m[0].trim().length>=2){const raw=m[0].trim();if(!/^20\d{2}$/.test(raw))return raw}
+ return s.replace(/[（(][^）)]*[）)]/g,'').split(/[；;。，,]/)[0].trim().slice(0,18)||'—';
+}
+function shortScale(text){
+ const s=String(text||'').trim();
+ if(!s)return '—';
+ if(/^(无法核查|待核查|未公开)/.test(s))return s.match(/^(无法核查|待核查|未公开)/)[1];
+ if(/未查到确切.*人数|无公开确切人数/.test(s))return '未公开';
+ const hm=s.match(/(?:约\s*|估算\s*)?\d[\d,.\-–~+]*\s*(?:名正式全职雇员|名全职|名员工|名股东|人以内|人以上|余人|人)/);
+ if(hm)return hm[0].replace(/名正式全职雇员|名全职|名员工/,'人').replace(/^估算\s*/,'约 ').replace(/\s+/g,' ').trim();
+ const head=s.replace(/[（(][^）)]*[）)]/g,'').split(/[；;。，,]/)[0].trim();
+ return head.slice(0,14)||'—';
+}
+function shortCustoms(text){
+ const s=String(text||'').trim();
+ if(!s)return {label:'待核查',tone:'is-muted'};
+ const cnt=s.match(/(\d[\d,]*)\s*(票|笔)/);
+ if(cnt)return {label:`有记录 · ${cnt[1]}${cnt[2]}`,tone:'is-ok'};
+ if(/(未查到|无公开|暂无公开|记录较少|未见直接)/.test(s))return {label:'无公开',tone:'is-muted'};
+ if(/(出口记录|进口记录|提单|出货记录)/.test(s))return {label:'有记录',tone:'is-ok'};
+ return {label:'待核查',tone:'is-muted'};
+}
+function shortModelChips(text){
+ const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n').map(s=>s.replace(/^\s*(?:\d+[.)、]\s*|[-*•]\s*)/,'').trim()).filter(Boolean);
+ if(!lines.length)return '<span class="muted">—</span>';
+ return `<div class="work-chip-row">${lines.slice(0,2).map(l=>{
+  const code=l.split(/\s*(?:—|–| - |：|:)\s*/)[0].trim();
+  const muted=/^(待确认|无需匹配)/.test(code);
+  return `<span class="work-model-chip ${muted?'is-muted':''}">${esc(code)}</span>`;
+ }).join('')}</div>`;
 }
 function formatBackgroundBlocks(text){
  const clean=String(text||'').replace(/\r\n?/g,'\n').trim();
@@ -290,21 +322,22 @@ function customerView(){
  const hasFilter=custCountry!=='all'||custStage!=='all'||custDateRange!=='all'||custSort!=='date_desc'||Boolean(query);
  const resetBtn=hasFilter?`<button type="button" class="work-link-btn" onclick="workCustomerFilter('reset')">重置筛选</button>`:'';
  const filterBar=allCust.length?`<div class="card work-filter-bar">${countrySel}${dateSel}${sortSel}${stageSeg}${resetBtn}<span class="muted" style="margin-left:auto;font-size:12px">点公司名看详情与邮件 · 点其他格子直接编辑 · ${rows.length}/${allCust.length} 家</span></div>`:'';
- const cCell=(row,f,v,ml=false,cls='')=>`<td class="work-editable-cell ${cls}" title="${esc(v?v+'\n（点击直接编辑）':'点击直接编辑')}" onclick="event.stopPropagation();workCustomerInlineEdit('${row.id}','${f}',this,${ml})"><div class="work-row-clamp">${esc(v||'—')}</div></td>`;
- const custCols='<colgroup><col style="width:12%"><col style="width:5.5%"><col style="width:7%"><col style="width:8.5%"><col style="width:11%"><col style="width:8.5%"><col style="width:8%"><col style="width:9%"><col style="width:17%"><col style="width:9.5%"><col style="width:4%"></colgroup>';
- const tableHtml=rows.length?`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table work-inquiry-table">${custCols}<thead><tr><th>客户公司</th><th>地区</th><th>联系人</th><th>邮箱</th><th>匹配样机</th><th>年营收</th><th>体量 / 人数</th><th>海关数据</th><th>背景</th><th>阶段 / 日期</th><th aria-label="操作"></th></tr></thead><tbody>${rows.map(({row,recent})=>`<tr>
-  <td class="work-col-company" style="cursor:pointer" title="点击查看完整档案与邮件" onclick="workOpenCustomer('${row.id}')" tabindex="0" onkeydown="if(event.key==='Enter')workOpenCustomer('${row.id}')"><b>${esc(row.name)}</b>${row.website?`<small>${esc(row.website.replace(/^https?:\/\//,'').replace(/\/$/,'').slice(0,40))}</small>`:''}</td>
-  ${cCell(row,'country',row.country,false,'work-col-nowrap')}
-  ${cCell(row,'contact',row.contact,false,'work-col-contact')}
-  ${cCell(row,'email',row.email,false,'work-cell-email')}
-  ${cCell(row,'matchedModels',row.matchedModels,true,'work-cell-models')}
-  ${cCell(row,'revenue',row.revenue,true)}
-  ${cCell(row,'scale',row.scale,true)}
-  ${cCell(row,'customs',row.customs,true)}
-  ${cCell(row,'background',row.background,true,'work-cell-bg')}
+function bgPreviewText(text){
+ const clean=String(text||'').replace(/【[^】]{2,16}】/g,'').replace(/\s+/g,' ').trim();
+ return clean?clean.slice(0,88)+(clean.length>88?'…':''):'待补充';
+}
+ const cCell=(row,f,raw,disp,ml=false,cls='')=>`<td class="work-editable-cell ${cls}" title="${esc(raw?raw+'\n（点击直接编辑）':'点击直接编辑')}" onclick="event.stopPropagation();workCustomerInlineEdit('${row.id}','${f}',this,${ml})">${disp}</td>`;
+ const custCols='<colgroup><col style="width:27%"><col style="width:8%"><col style="width:21%"><col style="width:12%"><col style="width:11%"><col style="width:9%"><col style="width:9%"><col style="width:3%"></colgroup>';
+ const tableHtml=rows.length?`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table work-inquiry-table">${custCols}<thead><tr><th>客户公司</th><th>地区</th><th>匹配样机</th><th>年营收</th><th>人数 / 体量</th><th>海关</th><th>阶段 / 日期</th><th aria-label="操作"></th></tr></thead><tbody>${rows.map(({row,recent})=>{const cm=shortCustoms(row.customs);return `<tr>
+  <td class="work-col-company" style="cursor:pointer" title="点击查看完整档案、联系人与邮件" onclick="workOpenCustomer('${row.id}')" tabindex="0" onkeydown="if(event.key==='Enter')workOpenCustomer('${row.id}')"><b>${esc(row.name)}</b>${row.website?`<small>${esc(row.website.replace(/^https?:\/\//,'').replace(/\/$/,'').slice(0,40))}</small>`:''}</td>
+  ${cCell(row,'country',row.country,`<span class="work-col-nowrap">${esc(row.country||'—')}</span>`,false,'work-col-nowrap')}
+  ${cCell(row,'matchedModels',row.matchedModels,shortModelChips(row.matchedModels),true)}
+  ${cCell(row,'revenue',row.revenue,`<span class="work-compact-val">${esc(shortRevenue(row.revenue))}</span>`,true)}
+  ${cCell(row,'scale',row.scale,`<span class="work-compact-val">${esc(shortScale(row.scale))}</span>`,true)}
+  ${cCell(row,'customs',row.customs,`<span class="work-customs-tag ${cm.tone}">${esc(cm.label)}</span>`,true,'work-col-nowrap')}
   <td class="work-col-stage work-editable-cell" title="点击切换阶段" onclick="event.stopPropagation();workCustomerInlineStage('${row.id}',this)"><span class="work-stage-badge ${stageTone(row.stage)}">${esc(row.stage)}</span>${recent?`<small class="work-date-line">${recent}</small>`:''}${row.followUp?`<small class="work-date-line">跟进 ${row.followUp}</small>`:''}</td>
   <td class="work-col-act"><button type="button" class="work-ghost-btn work-row-more-btn" title="弹窗编辑或删除" onclick="event.stopPropagation();workCustomerForm('${row.id}')">⋯</button></td>
- </tr>`).join('')}</tbody></table></div>`:`<section class="card empty">${hasFilter?'当前筛选条件下没有匹配的客户。':'添加第一个 Cudy 询盘客户，集中查看背景与跟进。'}</section>`;
+ </tr>`}).join('')}</tbody></table></div>`:`<section class="card empty">${hasFilter?'当前筛选条件下没有匹配的客户。':'添加第一个 Cudy 询盘客户，集中查看背景与跟进。'}</section>`;
  return `${triggerBanner}${inboxHtml}${filterBar}${tableHtml}`;
 }
 window.workCustomerFilter=function(kind,value){
@@ -1206,8 +1239,14 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-customer-table tbody tr:last-child td {border-bottom:0}
 .work-customer-table td b {display:block;font-size:13.5px;line-height:1.4}
 .work-customer-table td small {display:block;font-size:11.5px;color:var(--muted);margin-top:4px;white-space:nowrap}
-.work-inquiry-table {table-layout:fixed;width:100%;min-width:1020px}
-.work-inquiry-table th,.work-inquiry-table td {padding:11px 8px;overflow-wrap:anywhere}
+.work-inquiry-table {table-layout:fixed;width:100%;min-width:860px}
+.work-inquiry-table th,.work-inquiry-table td {padding:12px 10px;overflow-wrap:anywhere;vertical-align:middle}
+.work-chip-row {display:flex;flex-wrap:wrap;gap:5px}
+.work-model-chip.is-muted {background:var(--bg,#f3f4f6);color:var(--muted);font-weight:500}
+.work-compact-val {font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.work-customs-tag {display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap}
+.work-customs-tag.is-ok {background:#ecfdf5;color:#15803d}
+.work-customs-tag.is-muted {background:var(--bg,#f3f4f6);color:var(--muted)}
 .work-inquiry-table .work-col-company,.work-inquiry-table .work-col-contact,.work-inquiry-table .work-cell-email {min-width:0;max-width:none}
 .work-col-company {min-width:190px;max-width:240px}
 .work-col-nowrap {white-space:nowrap}
