@@ -309,7 +309,7 @@ function customerView(){
  const resetBtn=hasFilter?`<button type="button" class="work-link-btn" onclick="workCustomerFilter('reset')">重置</button>`:'';
  const filterBar=allCust.length?`<div class="card work-filter-bar">${countrySel}${sortSel}${stageSeg}${resetBtn}</div>`:'';
  const cCell=(row,f,raw,disp,ml=false,cls='')=>`<td class="work-editable-cell ${cls}" title="${esc(raw?raw+'\n（点击直接编辑）':'点击直接编辑')}" onclick="event.stopPropagation();workCustomerInlineEdit('${row.id}','${f}',this,${ml})">${disp}</td>`;
- const custCols='<colgroup><col style="width:27%"><col style="width:8%"><col style="width:21%"><col style="width:12%"><col style="width:11%"><col style="width:9%"><col style="width:9%"><col style="width:3%"></colgroup>';
+ const custCols='<colgroup><col style="width:25%"><col style="width:8%"><col style="width:21%"><col style="width:12%"><col style="width:11%"><col style="width:9%"><col style="width:9%"><col style="width:5%"></colgroup>';
  const useRecentDate=custSort==='recent_desc'||custSort==='recent_asc';
  const tableHtml=rows.length?`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table work-inquiry-table">${custCols}<thead><tr><th>客户公司</th><th>地区</th><th>匹配样机</th><th>年营收</th><th>人数 / 体量</th><th>海关</th><th>阶段 / 日期</th><th aria-label="操作"></th></tr></thead><tbody>${rows.map(({row,first,recent})=>{const cm=shortCustoms(row.customs);const shownDate=useRecentDate?recent:first;return `<tr>
   <td class="work-col-company" style="cursor:pointer" title="点击查看完整档案、联系人与邮件" onclick="workOpenCustomer('${row.id}')" tabindex="0" onkeydown="if(event.key==='Enter')workOpenCustomer('${row.id}')"><b>${esc(row.name)}</b>${row.website?`<small>${esc(row.website.replace(/^https?:\/\//,'').replace(/\/$/,'').slice(0,40))}</small>`:''}</td>
@@ -1302,7 +1302,7 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-col-contact {min-width:110px;max-width:160px}
 .work-col-stage {white-space:nowrap}
 .work-date-line {font-variant-numeric:tabular-nums;letter-spacing:-.01em}
-.work-col-act {padding:11px 4px!important;text-align:center!important;vertical-align:top}
+.work-col-act {padding:11px 14px 11px 4px!important;text-align:center!important;vertical-align:middle!important}
 .work-row-more-btn {padding:4px 8px!important;min-width:0;line-height:1.2}
 .work-cell-email {word-break:break-all;min-width:155px;max-width:200px;color:var(--muted);font-size:12.5px}
 .work-clamp-3 {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.58;font-size:12.5px}
