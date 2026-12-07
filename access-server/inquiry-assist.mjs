@@ -154,7 +154,7 @@ export async function inquiryApplyRoute(request,env,identity,H){
    const matchedModels=typeof c.matchedModels==='string'?c.matchedModels.trim().slice(0,1000):'';
    const background=typeof c.background==='string'?c.background.trim().slice(0,4000):'';
    const nextStep=typeof c.nextStep==='string'?c.nextStep.trim().slice(0,1000):'';
-   const stage=typeof c.stage==='string'&&['新询盘','已回复','样品阶段','报价跟进','已成交','暂停'].includes(c.stage)?c.stage:'新询盘';
+   const stage=typeof c.stage==='string'&&['新询盘','已回复','跟进中','样品阶段','报价跟进','已成交','暂停'].includes(c.stage)?c.stage:'新询盘';
    if(row){
     if(!row.country&&country)row.country=country;
     if(!row.contact&&contact)row.contact=contact;
@@ -182,7 +182,7 @@ export async function inquiryApplyRoute(request,env,identity,H){
  work.inquiryHandledIds=[...handled].slice(-2000);
  let updated=0;
  if(Array.isArray(body?.customerUpdates)){
-  const validStages=['新询盘','已回复','样品阶段','报价跟进','已成交','暂停'];
+  const validStages=['新询盘','已回复','跟进中','样品阶段','报价跟进','已成交','暂停'];
   for(const u of body.customerUpdates){
    if(!u||typeof u!=='object')continue;
    const email=typeof u.email==='string'?u.email.trim().slice(0,200):'';

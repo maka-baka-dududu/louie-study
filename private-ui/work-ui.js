@@ -224,7 +224,7 @@ window.workCopyText=async function(btn){
  catch{toast('复制失败，请手动选中复制')}
 };
 function stageTone(stage){
- return {'新询盘':'st-new','已回复':'st-replied','样品阶段':'st-sample','报价跟进':'st-quote','已成交':'st-won','暂停':'st-paused'}[stage]||'st-new';
+ return {'新询盘':'st-new','已回复':'st-replied','跟进中':'st-follow','样品阶段':'st-sample','样品验证':'st-sample','报价跟进':'st-quote','商务洽谈':'st-quote','已成交':'st-won','已合作':'st-won','暂停':'st-paused','暂缓':'st-paused'}[stage]||'st-new';
 }
 function customerView(){
  const viewedMail=inboxViewId?inquiryInboxRows().find(x=>x.id===inboxViewId):null;
@@ -318,7 +318,7 @@ function customerView(){
  const countrySel=`<select class="work-filter-select" aria-label="按国家筛选" onchange="workCustomerFilter('country',this.value)"><option value="all" ${custCountry==='all'?'selected':''}>全部地区 (${allCust.length})</option>${countries.map(c=>`<option value="${esc(c)}" ${custCountry===c?'selected':''}>${esc(c)} (${allCust.filter(r=>r.country===c).length})</option>`).join('')}</select>`;
  const dateSel=`<select class="work-filter-select" aria-label="按时间筛选" onchange="workCustomerFilter('dateRange',this.value)"><option value="all" ${custDateRange==='all'?'selected':''}>全部时间 (${allCust.length})</option><option value="7d" ${custDateRange==='7d'?'selected':''}>近 7 天 (${custWithDate.filter(x=>matchDateRange(x.recent,'7d')).length})</option><option value="30d" ${custDateRange==='30d'?'selected':''}>近 30 天 (${custWithDate.filter(x=>matchDateRange(x.recent,'30d')).length})</option><option value="this_month" ${custDateRange==='this_month'?'selected':''}>本月 (${custWithDate.filter(x=>matchDateRange(x.recent,'this_month')).length})</option><option value="last_month" ${custDateRange==='last_month'?'selected':''}>上月 (${custWithDate.filter(x=>matchDateRange(x.recent,'last_month')).length})</option>${months.length?`<optgroup label="按月份">${months.map(m=>`<option value="${m}" ${custDateRange===m?'selected':''}>${m.slice(0,4)}年${Number(m.slice(5,7))}月 (${custWithDate.filter(x=>x.recent.slice(0,7)===m).length})</option>`).join('')}</optgroup>`:''}</select>`;
  const sortSel=`<select class="work-filter-select" aria-label="排序方式" onchange="workCustomerFilter('sort',this.value)"><option value="date_desc" ${custSort==='date_desc'?'selected':''}>最新询盘优先</option><option value="date_asc" ${custSort==='date_asc'?'selected':''}>最早询盘优先</option><option value="country_asc" ${custSort==='country_asc'?'selected':''}>按地区排序</option><option value="name_asc" ${custSort==='name_asc'?'selected':''}>按公司名 A–Z</option><option value="followup_asc" ${custSort==='followup_asc'?'selected':''}>有计划跟进优先</option></select>`;
- const stageSeg=`<div class="work-seg-group"><button type="button" class="work-seg-btn ${custStage==='all'?'is-active':''}" onclick="workCustomerFilter('stage','all')">全部 ${allCust.length}</button>${customerStages.map(st=>{const n=allCust.filter(r=>r.stage===st).length;return n||custStage===st?`<button type="button" class="work-seg-btn ${custStage===st?'is-active':''}" onclick="workCustomerFilter('stage','${st}')">${st} ${n}</button>`:''}).join('')}</div>`;
+ const stageSeg=`<div class="work-seg-group"><button type="button" class="work-seg-btn ${custStage==='all'?'is-active':''}" onclick="workCustomerFilter('stage','all')">全部 ${allCust.length}</button>${customerStages.map(st=>{const n=allCust.filter(r=>r.stage===st).length;return n||custStage===st?`<button type="button" class="work-seg-btn ${custStage===st?'is-active':''}" onclick="workCustomerFilter('stage','${st}')"><span class="work-seg-dot ${stageTone(st)}"></span>${st} ${n}</button>`:''}).join('')}</div>`;
  const hasFilter=custCountry!=='all'||custStage!=='all'||custDateRange!=='all'||custSort!=='date_desc'||Boolean(query);
  const resetBtn=hasFilter?`<button type="button" class="work-link-btn" onclick="workCustomerFilter('reset')">重置筛选</button>`:'';
  const filterBar=allCust.length?`<div class="card work-filter-bar">${countrySel}${dateSel}${sortSel}${stageSeg}${resetBtn}<span class="muted" style="margin-left:auto;font-size:12px">点公司名看详情与邮件 · 点其他格子直接编辑 · ${rows.length}/${allCust.length} 家</span></div>`:'';
@@ -1221,10 +1221,18 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-stage-badge {display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
 .work-stage-badge.st-new {background:#e0f2fe;color:#0369a1}
 .work-stage-badge.st-replied {background:#ede9fe;color:#6d28d9}
+.work-stage-badge.st-follow {background:#ccfbf1;color:#0f766e}
 .work-stage-badge.st-sample {background:#fef3c7;color:#b45309}
 .work-stage-badge.st-quote {background:#ffedd5;color:#c2410c}
 .work-stage-badge.st-won {background:#dcfce7;color:#15803d}
 .work-stage-badge.st-paused {background:#f1f5f9;color:#475569}
+.work-seg-dot.st-new {background:#0284c7}
+.work-seg-dot.st-replied {background:#7c3aed}
+.work-seg-dot.st-follow {background:#0d9488}
+.work-seg-dot.st-sample {background:#d97706}
+.work-seg-dot.st-quote {background:#ea580c}
+.work-seg-dot.st-won {background:#16a34a}
+.work-seg-dot.st-paused {background:#64748b}
 .work-trigger-banner {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:0 0 14px;padding:10px 14px;font-size:12.5px;border-radius:12px}
 .work-trigger-dot {width:8px;height:8px;border-radius:50%;background:#16a34a;flex:none;box-shadow:0 0 0 3px rgba(22,163,74,.16)}
 .work-trigger-dot.is-warn {background:#d97706;box-shadow:0 0 0 3px rgba(217,119,6,.18)}
