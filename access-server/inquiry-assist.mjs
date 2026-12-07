@@ -3,6 +3,53 @@ import {completeTeacher,getAIKey} from './teacher.mjs';
 const limits={name:120,country:80,contact:100,email:200,matchedModels:1000,background:1600,subject:160,answer:2000,questions:2000,nextStep:800};
 const kinds=['客户来信','我方回复'];
 const encoder=new TextEncoder();
+const FREE_DOMAINS=new Set(['gmail.com','googlemail.com','yahoo.com','yahoo.co.uk','yahoo.fr','ymail.com','outlook.com','hotmail.com','live.com','msn.com','icloud.com','me.com','mac.com','qq.com','foxmail.com','163.com','126.com','sina.com','sohu.com','proton.me','protonmail.com','yandex.ru','yandex.com','mail.ru','zoho.com','aol.com','cudy.com']);
+
+function extractEmails(text){
+ const m=String(text||'').toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g);
+ return m?[...new Set(m)]:[];
+}
+function extractCorpDomain(str){
+ const s=String(str||'').trim().toLowerCase();
+ if(!s)return '';
+ let host=s.includes('@')?s.split('@').pop():s.replace(/^https?:\/\//,'').split('/')[0];
+ host=host.replace(/^www\./,'');
+ return host&&host.includes('.')&&!FREE_DOMAINS.has(host)?host:'';
+}
+function normalizeSubj(subj){
+ let s=String(subj||'').trim().replace(/（[^）]{4,}）\s*$/,'').trim(),prev='';
+ while(s!==prev){prev=s;s=s.replace(/^(?:re|fw|fwd|回复|答复|转发|tr|aw|sv)\s*[:：]\s*/i,'').trim()}
+ return s.toLowerCase().replace(/\s+/g,' ');
+}
+function isMailAlreadyArchived(customers,{sender='',subject='',date='',kind='',mail=''}){
+ const list=Array.isArray(customers)?customers:[];
+ if(!list.length)return false;
+ const normSubj=normalizeSubj(subject);
+ const senderEmails=extractEmails(sender);
+ const senderDomains=senderEmails.map(extractCorpDomain).filter(Boolean);
+ const inferredKind=kind||(senderEmails.some(e=>e.endsWith('@cudy.com'))?'我方回复':'客户来信');
+ const firstBodyLine=String(mail||'').replace(/\r\n?/g,'\n').split('\n').map(l=>l.trim()).find(l=>l.length>=36&&!/^(from|to|cc|bcc|date|sent|subject|folder|发件人|收件人|抄送|日期|时间|主题|【)/i.test(l))||'';
+ const bodyProbe=firstBodyLine.slice(0,48).toLowerCase();
+ for(const c of list){
+  const hist=Array.isArray(c?.history)?c.history:[];
+  if(!hist.length)continue;
+  const custEmails=new Set(extractEmails(c.email));
+  const custDomains=new Set([...extractEmails(c.email).map(extractCorpDomain),extractCorpDomain(c.website)].filter(Boolean));
+  const addrMatch=senderEmails.some(e=>custEmails.has(e))||senderDomains.some(d=>custDomains.has(d));
+  for(const h of hist){
+   const hSubj=normalizeSubj(h?.subject);
+   const sameSubj=!!(normSubj&&hSubj&&(normSubj===hSubj||(normSubj.length>=12&&hSubj.length>=12&&(normSubj.includes(hSubj)||hSubj.includes(normSubj)))));
+   const diffDays=(date&&h?.date&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&/^\d{4}-\d{2}-\d{2}$/.test(h.date))
+    ?Math.abs(Date.parse(date+'T12:00:00Z')-Date.parse(h.date+'T12:00:00Z'))/86400000
+    :999;
+   if(sameSubj&&diffDays<=1&&(addrMatch||normSubj.length>=12)){
+    if(h.kind===inferredKind||(inferredKind==='我方回复'&&h.kind==='客户来信'&&/^(?:fw|fwd|转发)\s*[:：]/i.test(String(subject||'').trim())))return true;
+   }
+   if(addrMatch&&bodyProbe&&diffDays<=2&&typeof h?.body==='string'&&h.body.toLowerCase().includes(bodyProbe))return true;
+  }
+ }
+ return false;
+}
 
 async function sha256Hex(value){
  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(value))),
@@ -49,12 +96,12 @@ export async function inquiryInboxRoute(request,env,identity,H){
   const messageId=typeof raw?.messageId==='string'?raw.messageId.trim().slice(0,240):'';
   if(!mail||!messageId){skipped++;continue}
   const fingerprint=await sha256Hex(mail);
-  if(handled.has(messageId)||existingIds.has(messageId)||existingFps.has(fingerprint)){skipped++;continue}
-  if(inbox.length>=100){skipped++;continue}
   const date=typeof raw?.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(raw.date)?raw.date:now.slice(0,10);
   const sender=typeof raw?.sender==='string'?raw.sender.trim().slice(0,200):'';
   const subject=typeof raw?.subject==='string'?raw.subject.trim().slice(0,200):'无主题邮件';
   const folder=typeof raw?.folder==='string'?raw.folder.trim().slice(0,120):'Cudy / 客户 / 开发信';
+  if(handled.has(messageId)||existingIds.has(messageId)||existingFps.has(fingerprint)||isMailAlreadyArchived(work.customers,{sender,subject,date,mail})){handled.add(messageId);skipped++;continue}
+  if(inbox.length>=100){skipped++;continue}
   inbox.push({id:'inq-'+fingerprint.slice(0,16),messageId,fingerprint,folder,date,sender,subject,mail,syncedAt:now});
   existingIds.add(messageId);existingFps.add(fingerprint);added++;
  }
@@ -129,7 +176,7 @@ export async function inquiryApplyRoute(request,env,identity,H){
   const current=await H.head(env);
   const fullDoc=await H.document(env,current);
   const work=fullDoc?.data?.personal?.workSpace||{};
-  return H.json({ok:true,customers:Array.isArray(work.customers)?work.customers:[],odmCustomers:Array.isArray(work.odmCustomers)?work.odmCustomers:[],pending:Array.isArray(work.inquiryInbox)?work.inquiryInbox.length:0});
+  return H.json({ok:true,customers:Array.isArray(work.customers)?work.customers:[],odmCustomers:Array.isArray(work.odmCustomers)?work.odmCustomers:[],handledIds:Array.isArray(work.inquiryHandledIds)?work.inquiryHandledIds:[],pending:Array.isArray(work.inquiryInbox)?work.inquiryInbox.length:0});
  }
  if(request.method!=='POST')return H.fail('不支持的请求',405);
  let body;
@@ -165,13 +212,19 @@ export async function inquiryApplyRoute(request,env,identity,H){
    const bodyText=typeof h.body==='string'?h.body.trim().slice(0,12000):'';
    const source=typeof h.source==='string'&&/^https:\/\//.test(h.source)?h.source.slice(0,1000):'';
    const fp=typeof a.fingerprint==='string'&&/^[a-f0-9]{64}$/.test(a.fingerprint)?a.fingerprint:undefined;
-   if(fp&&work.customers.some(r=>(r.history||[]).some(e=>e.inquiryFingerprint===fp)))continue;
+   const msgId=typeof a.messageId==='string'?a.messageId.trim().slice(0,240):'';
+   const clearPending=()=>{
+    if(a.inboxId)work.inquiryInbox=work.inquiryInbox.filter(x=>x.id!==a.inboxId);
+    if(msgId){handled.add(msgId);work.inquiryInbox=work.inquiryInbox.filter(x=>x.messageId!==msgId)}
+   };
+   if((fp&&work.customers.some(r=>(r.history||[]).some(e=>e.inquiryFingerprint===fp)))||(msgId&&handled.has(msgId))){clearPending();continue}
    const entry={id:'h-'+crypto.randomUUID().slice(0,12),date,kind,subject,summary,...(questions?{questions}:{}),body:bodyText,source,...(fp?{inquiryFingerprint:fp}:{})};
    const email=typeof c.email==='string'?c.email.trim().slice(0,200):'';
    const name=typeof c.name==='string'&&c.name.trim()?c.name.trim().slice(0,120):(email||'待确认客户');
    let row=a.targetId?work.customers.find(r=>r.id===a.targetId):null;
    if(!row&&email)row=work.customers.find(r=>r.email&&r.email.toLowerCase()===email.toLowerCase());
    if(!row)row=work.customers.find(r=>r.name&&r.name.toLowerCase()===name.toLowerCase());
+   if(row&&isMailAlreadyArchived([row],{sender:email,subject,date,kind,mail:bodyText})){clearPending();continue}
    const country=typeof c.country==='string'?c.country.trim().slice(0,80):'';
    const contact=typeof c.contact==='string'?c.contact.trim().slice(0,100):'';
    const revenue=typeof c.revenue==='string'?c.revenue.trim().slice(0,160):'';
