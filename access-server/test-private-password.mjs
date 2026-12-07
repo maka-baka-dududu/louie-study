@@ -28,7 +28,23 @@ try{
  r=await call('/api/bootstrap',{extra:grant});data=await r.json();assert(!data.data.personal.privateSpace,'normal page stays filtered even while private page is unlocked');
  assert.equal((await call('/api/files/secret-file',{extra:grant})).status,404);assert.equal((await call('/api/private/files/secret-file')).status,423);r=await call('/api/private/files/secret-file',{extra:grant});assert.equal(await r.text(),'secret');
  const change=structuredClone(data.data);change.settings.school='new school';r=await call('/api/state',{method:'PUT',body:{revision:data.revision,data:change}});assert.equal(r.status,200);const latest=docs.get(values.get('head').driveId);assert.deepEqual(latest.data.personal.privateSpace,original.data.personal.privateSpace);assert.deepEqual(latest.data.personal.disciplineEntries,original.data.personal.disciplineEntries);
- const savedHead=structuredClone(values.get('head')),savedCount=docs.size;const repeat=await call('/api/state',{method:'PUT',body:{revision:savedHead.revision,data:lockedOwnerDocument(latest).data}});assert.equal(repeat.status,200);assert.equal((await repeat.json()).unchanged,true);assert.equal(docs.size,savedCount);assert.deepEqual(values.get('head'),savedHead);
+ const savedHead=structuredClone(values.get('head')),savedCount=docs.size,callsAfterSave=driveCalls;const repeat=await call('/api/state',{method:'PUT',body:{revision:savedHead.revision,data:lockedOwnerDocument(latest).data}});assert.equal(repeat.status,200);assert.equal((await repeat.json()).unchanged,true);assert.equal(docs.size,savedCount);assert.deepEqual(values.get('head'),savedHead);
+ const latestForVisitor=await (await call('/api/bootstrap',{token:read})).json();
+ assert.equal(latestForVisitor.data.settings.school,'new school');
+ assert(!latestForVisitor.data.personal.privateSpace);
+ assert.equal(driveCalls,callsAfterSave,'warm reads and unchanged saves must skip Drive');
+ const stale=await call('/api/state',{method:'PUT',body:{revision:savedHead.revision-1,data:change}});
+ assert.equal(stale.status,409);
+ assert.equal(driveCalls,callsAfterSave,'a stale revision must not write to Drive');
+ const nextRevision=savedHead.revision+1,external=structuredClone(latest);
+ external.data.settings.school='new revision from Drive';
+ docs.set('external-snapshot',external);
+ values.set('head',{...savedHead,revision:nextRevision,driveId:'external-snapshot'});
+ const refreshed=await (await call('/api/bootstrap')).json();
+ assert.equal(refreshed.revision,nextRevision);
+ assert.equal(refreshed.data.settings.school,'new revision from Drive');
+ assert.equal(driveCalls,callsAfterSave+1,'new revision must read its own Drive file');
+
  const bad={...change,personal:{...change.personal,disciplineEntries:[]}};assert.equal((await call('/api/state',{method:'PUT',body:{revision:values.get('head').revision,data:bad}})).status,423);
  assert.equal((await call('/api/migration/inventory')).status,423);assert.equal((await call('/api/publish',{method:'POST',body:{}})).status,423);
  const refreshId=crypto.randomUUID(),refreshSecret=b64(crypto.getRandomValues(new Uint8Array(32)));
