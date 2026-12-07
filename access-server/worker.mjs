@@ -3,7 +3,7 @@ import {privateFileIndexCache} from './private-file-index.mjs';
 import {passkeyRoute} from './passkeys.mjs';
 import {privatePurge} from './private-purge.mjs';
 import {snapshotCleanupRoute,scheduledSnapshotCleanup} from './snapshot-cleanup.mjs';
-import {inquiryAssistRoute,inquiryInboxRoute,inquiryTriggerRoute,inquiryApplyRoute,verifySyncBearer} from './inquiry-assist.mjs';
+import {inquiryAssistRoute,inquiryInboxRoute,inquiryTriggerRoute,inquiryApplyRoute,followupEnrichRoute,verifySyncBearer} from './inquiry-assist.mjs';
 import {disciplineReviewRoute} from './discipline-review.mjs';
 import {staticCode} from './static-code.mjs';
 import {validVault,plainPrivate,vaultFiles,proofMatches,sameSnapshot} from './vault-storage.mjs';
@@ -150,6 +150,7 @@ async function api(request,env,identity,path){const current=await head(env);if(c
  if(path==='/api/work/inquiry-inbox')return inquiryInboxRoute(request,env,identity,{json,fail,head,document,storeSnapshot,readJSON});
  if(path==='/api/work/inquiry-trigger')return inquiryTriggerRoute(request,env,identity,{json,fail,stateCall,readJSON});
  if(path==='/api/work/inquiry-apply')return inquiryApplyRoute(request,env,identity,{json,fail,head,document,storeSnapshot,readJSON});
+ if(path==='/api/work/followup-enrich')return followupEnrichRoute(request,env,identity,{json,fail,stateCall,readJSON});
  if(path==='/api/discipline-review')return disciplineReviewRoute(request,env,identity,{json,fail,stateCall,readJSON});
  if(path.startsWith('/api/teacher')){
   if(identity.role!=='edit')return fail('仅个人模式可访问智能问答',403);
@@ -230,7 +231,7 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled(
   const token=await issueSession(role,env);return json({role},200, {'Set-Cookie':'__Host-louie='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+(role==='edit'?3600:43200)});
  }
  if(path==='/auth/logout'&&request.method==='POST'){const prior=await session(tokenFrom(request),env);if(prior?.role==='edit')await stateCall(env,'/private-grant-delete',{parent:prior.nonce});const r=json({ok:true},200,{'Set-Cookie':'__Host-louie=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0'});r.headers.append('Set-Cookie',privateLockCookie());return r}
- if(['/api/work/inquiry-inbox','/api/work/inquiry-trigger','/api/work/inquiry-apply'].includes(path)&&request.headers.get('Authorization')?.startsWith('Bearer ')){if(!await verifySyncBearer(request,env))return fail('同步令牌无效',401);return await executeAPI(request,env,{role:'edit',nonce:'inquiry-sync',exp:Math.floor(Date.now()/1000)+60,version:env.AUTH_VERSION||'1'},path)}
+ if(['/api/work/inquiry-inbox','/api/work/inquiry-trigger','/api/work/inquiry-apply','/api/work/followup-enrich'].includes(path)&&request.headers.get('Authorization')?.startsWith('Bearer ')){if(!await verifySyncBearer(request,env))return fail('同步令牌无效',401);return await executeAPI(request,env,{role:'edit',nonce:'inquiry-sync',exp:Math.floor(Date.now()/1000)+60,version:env.AUTH_VERSION||'1'},path)}
 const identity=await session(tokenFrom(request),env);if(!identity)return ['/', '/private'].includes(path)?loginPage():fail('请先输入访客密码',401);
  const privateResult=await privateAuthRoute(request,env,identity,path,{stateCall,json,fail,readJSON});if(privateResult)return privateResult;
  if(path==='/private-recovery'&&identity.role!=='edit')return fail('请先进入个人模式',403);

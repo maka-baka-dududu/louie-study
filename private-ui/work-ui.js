@@ -161,10 +161,10 @@ window.workSwitchMailTab=function(btn,mode){
  box.querySelectorAll('.work-seg-btn').forEach(b=>b.classList.remove('is-active'));
  btn.classList.add('is-active');
 };
-function renderQuestionsBlock(text){
+function renderQuestionsBlock(text,label='客户核心问题'){
  const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n').map(s=>s.replace(/^\s*(?:\d+[.)、]\s*|[-*•]\s*)/,'').trim()).filter(Boolean);
  if(!lines.length)return '';
- return `<div class="work-comm-questions"><span class="work-sec-label">客户核心问题 · ${lines.length} 项</span><ol>${lines.map(l=>`<li>${linkifyMailLine(l)}</li>`).join('')}</ol></div>`;
+ return `<div class="work-comm-questions"><span class="work-sec-label">${esc(label)} · ${lines.length} 项</span><ol>${lines.map(l=>`<li>${linkifyMailLine(l)}</li>`).join('')}</ol></div>`;
 }
 function renderMatchedModels(text){
  const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n').map(s=>s.replace(/^\s*(?:\d+[.)、]\s*|[-*•]\s*)/,'').trim()).filter(Boolean);
@@ -278,7 +278,7 @@ function customerView(){
   <section class="work-customer-history"><div class="work-customer-head"><h2>沟通记录 <small>${history.length} 条</small></h2></div>
    ${history.map((entry,idx)=>`<details class="card work-comm-clean" ${idx===0?'open':''}><summary><div class="work-comm-summary"><span class="work-kind-pill ${entry.kind==='我方回复'?'is-out':'is-in'}">${esc(entry.kind)}</span><b>${esc(entry.subject)}</b></div><time class="work-comm-date">${entry.date}</time></summary>
     <div class="work-comm-content">
-     ${entry.questions?renderQuestionsBlock(entry.questions):''}
+     ${entry.questions?renderQuestionsBlock(entry.questions,idx===0?(history.length>1?'本轮新问题':'客户核心问题'):'历史问题'):''}
      ${entry.summary?`<div class="work-comm-lead">${linkifyMailLine(entry.summary).replace(/\n/g,'<br>')}</div>`:''}
      ${entry.body?`<details class="work-mail-fold"><summary>查看邮件全文（中文翻译 / 原文 / 双语对照）</summary>${formatRichMail(entry.body,entry.id)}</details>`:''}
      <div class="actions work-comm-actions">${externalWorkLink(entry.source,'打开原邮件 ↗')}<button class="work-ghost-btn" onclick="workContactForm('${entry.id}')">编辑记录</button></div>
@@ -592,7 +592,7 @@ window.workShowFollowupReport=function(rep=lastFollowupReport){
   ?`<div class="work-followup-list">${items.map(it=>`<div class="work-followup-row">
     <div class="work-followup-main">
      <button type="button" class="work-followup-name" onclick="closeModal();workOpenCustomer('${esc(it.id)}')">${esc(it.name)}</button>
-     <div class="work-followup-sub"><span class="work-kind-pill ${it.latestKind==='我方回复'?'is-out':'is-in'}">${esc(it.latestKind)}</span><span>${esc(it.latestDate)}</span><span>新增 ${it.newCount} 封</span>${it.matchReason?`<span class="muted">${esc(it.matchReason)}</span>`:''}</div>
+     <div class="work-followup-sub"><span class="work-kind-pill ${it.latestKind==='我方回复'?'is-out':'is-in'}">${esc(it.latestKind)}</span><span>${esc(it.latestDate)}</span><span>新增 ${it.newCount} 封</span>${it.newQuestionsCount?`<span class="work-model-chip">新问题 ${it.newQuestionsCount} 项</span>`:''}${it.matchReason?`<span class="muted">${esc(it.matchReason)}</span>`:''}</div>
      <div class="work-followup-subj">${esc(it.latestSubject||'')}</div>
     </div>
     <div class="work-followup-stage">${it.stageChanged?`<span class="work-stage-badge ${stageTone(it.stageBefore)}">${esc(it.stageBefore)}</span><span class="muted">→</span><span class="work-stage-badge ${stageTone(it.stageAfter)}">${esc(it.stageAfter)}</span>`:`<span class="work-stage-badge ${stageTone(it.stageAfter)}">${esc(it.stageAfter)}</span>`}</div>
