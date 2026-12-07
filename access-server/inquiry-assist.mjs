@@ -52,10 +52,9 @@ function isMailAlreadyArchived(customers,{sender='',subject='',date='',kind='',m
    const diffDays=(date&&h?.date&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&/^\d{4}-\d{2}-\d{2}$/.test(h.date))
     ?Math.abs(Date.parse(date+'T12:00:00Z')-Date.parse(h.date+'T12:00:00Z'))/86400000
     :999;
-   if(sameSubj&&diffDays<=1&&(addrMatch||normSubj.length>=12)){
-    if(h.kind===inferredKind||(inferredKind==='我方回复'&&h.kind==='客户来信'&&/^(?:fw|fwd|转发)\s*[:：]/i.test(String(subject||'').trim())))return true;
-   }
-   if(addrMatch&&bodyProbe&&diffDays<=2&&typeof h?.body==='string'&&h.body.toLowerCase().includes(bodyProbe))return true;
+   // Only dedupe by subject when same exact day AND body matches (or no body available and same exact day + forward)
+   if(addrMatch&&bodyProbe&&diffDays<=1&&typeof h?.body==='string'&&h.body.toLowerCase().includes(bodyProbe)&&(h.kind===inferredKind||(inferredKind==='我方回复'&&h.kind==='客户来信')))return true;
+   if(sameSubj&&diffDays===0&&!bodyProbe&&(addrMatch||normSubj.length>=12)&&h.kind===inferredKind)return true;
   }
  }
  return false;
@@ -215,7 +214,7 @@ export async function inquiryApplyRoute(request,env,identity,H){
   const current=await H.head(env);
   const fullDoc=await H.document(env,current);
   const work=fullDoc?.data?.personal?.workSpace||{};
-  return H.json({ok:true,customers:Array.isArray(work.customers)?work.customers:[],odmCustomers:Array.isArray(work.odmCustomers)?work.odmCustomers:[],myClients:Array.isArray(work.myClients)?work.myClients:[],handledIds:Array.isArray(work.inquiryHandledIds)?work.inquiryHandledIds:[],pending:Array.isArray(work.inquiryInbox)?work.inquiryInbox.length:0});
+  return H.json({ok:true,customers:Array.isArray(work.customers)?work.customers:[],odmCustomers:Array.isArray(work.odmCustomers)?work.odmCustomers:[],myClients:Array.isArray(work.myClients)?work.myClients:[],knowledgeCards:Array.isArray(work.knowledgeCards)?work.knowledgeCards:[],handledIds:Array.isArray(work.inquiryHandledIds)?work.inquiryHandledIds:[],pending:Array.isArray(work.inquiryInbox)?work.inquiryInbox.length:0});
  }
  if(request.method!=='POST')return H.fail('不支持的请求',405);
  let body;
@@ -257,7 +256,7 @@ export async function inquiryApplyRoute(request,env,identity,H){
     if(msgId){handled.add(msgId);work.inquiryInbox=work.inquiryInbox.filter(x=>x.messageId!==msgId)}
    };
    if((fp&&work.customers.some(r=>(r.history||[]).some(e=>e.inquiryFingerprint===fp)))||(msgId&&handled.has(msgId))||isReceiptOrBounce({sender:c.email||'',subject,body:bodyText,summary})){clearPending();continue}
-   const entry={id:'h-'+crypto.randomUUID().slice(0,12),date,kind,subject,summary,...(questions?{questions}:{}),body:bodyText,source,...(fp?{inquiryFingerprint:fp}:{})};
+   const entry={id:'h-'+crypto.randomUUID().slice(0,12),date,kind,subject,summary,...(questions?{questions}:{}),body:bodyText,source,...(fp?{inquiryFingerprint:fp}:{}),...(msgId?{messageId:msgId}:{})};
    const email=typeof c.email==='string'?c.email.trim().slice(0,200):'';
    const name=typeof c.name==='string'&&c.name.trim()?c.name.trim().slice(0,120):(email||'待确认客户');
    let row=a.targetId?work.customers.find(r=>r.id===a.targetId):null;
@@ -298,7 +297,7 @@ export async function inquiryApplyRoute(request,env,identity,H){
    archived++;
   }
  }
- let dismissed=0;
+ let dismissed=0,unhandled=0;
  if(Array.isArray(body?.dismissMessageIds)){
   for(const rawId of body.dismissMessageIds){
    const mid=typeof rawId==='string'?rawId.trim().slice(0,240):'';
@@ -307,6 +306,12 @@ export async function inquiryApplyRoute(request,env,identity,H){
    const beforeLen=work.inquiryInbox.length;
    work.inquiryInbox=work.inquiryInbox.filter(x=>x.messageId!==mid);
    if(work.inquiryInbox.length<beforeLen||!Array.isArray(fullDoc?.data?.personal?.workSpace?.inquiryHandledIds)||!fullDoc.data.personal.workSpace.inquiryHandledIds.includes(mid))dismissed++;
+  }
+ }
+ if(Array.isArray(body?.unhandleMessageIds)){
+  for(const rawId of body.unhandleMessageIds){
+   const mid=typeof rawId==='string'?rawId.trim().slice(0,240):'';
+   if(mid&&handled.delete(mid))unhandled++;
   }
  }
  work.inquiryHandledIds=[...handled].slice(-2000);
@@ -463,11 +468,31 @@ export async function inquiryApplyRoute(request,env,identity,H){
    }
   }
  }
- if(archived||translated||updated||odmAdded||myClientsAdded||dismissed||Array.isArray(body?.odmCustomers)||Array.isArray(body?.myClients)){
+ let kcAdded=0;
+ if(Array.isArray(body?.knowledgeCards)){
+  work.knowledgeCards=Array.isArray(work.knowledgeCards)?work.knowledgeCards:[];
+  const clean=(v,max)=>typeof v==='string'?v.trim().slice(0,max):'';
+  for(const raw of body.knowledgeCards){
+   const term=clean(raw?.term,100),definition=clean(raw?.definition,1500);
+   if(!term||!definition)continue;
+   const entry={
+    id:typeof raw.id==='string'&&/^[\w-]{1,100}$/.test(raw.id)?raw.id:'kc-'+crypto.randomUUID().slice(0,12),
+    term,definition,
+    usage:clean(raw?.usage,2000),
+    example:clean(raw?.example,2000),
+    companyId:clean(raw?.companyId,100),
+    noteId:clean(raw?.noteId,100)
+   };
+   const idx=work.knowledgeCards.findIndex(x=>x.id===entry.id||x.term.toLowerCase()===term.toLowerCase());
+   if(idx<0){if(work.knowledgeCards.length<2000){work.knowledgeCards.push(entry);kcAdded++}}
+   else work.knowledgeCards[idx]={...work.knowledgeCards[idx],...entry,id:work.knowledgeCards[idx].id};
+  }
+ }
+ if(archived||translated||updated||odmAdded||myClientsAdded||kcAdded||dismissed||unhandled||Array.isArray(body?.odmCustomers)||Array.isArray(body?.myClients)||Array.isArray(body?.knowledgeCards)){
   const saved=await H.storeSnapshot(nextDoc,current,env,undefined,fullDoc);
   if(!saved.ok)return saved;
  }
- return H.json({ok:true,archived,translated,updated,odmAdded,myClientsAdded,dismissed,odmTotal:(work.odmCustomers||[]).length,myClientsTotal:(work.myClients||[]).length,pending:work.inquiryInbox.length,customers:work.customers.length});
+ return H.json({ok:true,archived,translated,updated,odmAdded,myClientsAdded,kcAdded,dismissed,unhandled,odmTotal:(work.odmCustomers||[]).length,myClientsTotal:(work.myClients||[]).length,kcTotal:(work.knowledgeCards||[]).length,pending:work.inquiryInbox.length,customers:work.customers.length});
 }
 
 export function inquiryDraft(object,mail){

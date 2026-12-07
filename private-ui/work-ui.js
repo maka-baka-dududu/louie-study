@@ -89,8 +89,8 @@ function customerOK(row){
   &&new Set(row.history.map(entry=>entry.id)).size===row.history.length;
 }
 function customersOK(rows){
- return Array.isArray(rows)&&rows.length<=500&&rows.every(customerOK)
-  &&new Set(rows.map(row=>row.id)).size===rows.length&&JSON.stringify(rows).length<=500000;
+ return Array.isArray(rows)&&rows.length<=2000&&rows.every(customerOK)
+  &&new Set(rows.map(row=>row.id)).size===rows.length&&JSON.stringify(rows).length<=15000000;
 }
 const externalWorkLink=(value,label)=>value&&sourceLinkOK(value)?`<a href="${esc(value)}" target="_blank" rel="noopener noreferrer">${label}</a>`:'';
 function customerMatches(row){
