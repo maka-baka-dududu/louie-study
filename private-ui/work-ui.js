@@ -37,6 +37,7 @@ function sourceLinkOK(value){
 function contactOK(entry){
  return entry&&workIdOK(entry.id)&&dateOK(entry.date)&&contactKinds.includes(entry.kind)
   &&workTextOK(entry.subject,160)&&entry.subject.trim()&&workTextOK(entry.summary,4000)
+  &&(entry.questions===undefined||workTextOK(entry.questions,2000))
   &&workTextOK(entry.body,12000)&&sourceLinkOK(entry.source)
   &&(entry.inquiryFingerprint===undefined||inquiryFingerprintOK(entry.inquiryFingerprint));
 }
@@ -153,6 +154,11 @@ window.workSwitchMailTab=function(btn,mode){
  box.querySelectorAll('.work-seg-btn').forEach(b=>b.classList.remove('is-active'));
  btn.classList.add('is-active');
 };
+function renderQuestionsBlock(text){
+ const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n').map(s=>s.replace(/^\s*(?:\d+[.)、]\s*|[-*•]\s*)/,'').trim()).filter(Boolean);
+ if(!lines.length)return '';
+ return `<div class="work-comm-questions"><span class="work-sec-label">客户核心问题（${lines.length} 项）</span><ol>${lines.map(l=>`<li>${linkifyMailLine(l)}</li>`).join('')}</ol></div>`;
+}
 function formatBackgroundBlocks(text){
  const clean=String(text||'').replace(/\r\n?/g,'\n').trim();
  if(!clean)return '<p class="muted">待补充</p>';
@@ -216,6 +222,7 @@ function customerView(){
    ${history.map((entry,idx)=>`<details class="card work-comm-clean" ${idx===0?'open':''}><summary><div class="work-comm-summary"><span class="work-kind-pill ${entry.kind==='我方回复'?'is-out':'is-in'}">${esc(entry.kind)}</span><b>${esc(entry.subject)}</b></div><time class="work-comm-date">${entry.date}</time></summary>
     <div class="work-comm-content">
      ${entry.summary?`<div class="work-comm-lead">${linkifyMailLine(entry.summary).replace(/\n/g,'<br>')}</div>`:''}
+     ${entry.questions?renderQuestionsBlock(entry.questions):''}
      ${entry.body?formatRichMail(entry.body,entry.id):''}
      <div class="actions work-comm-actions">${externalWorkLink(entry.source,'打开原邮件 ↗')}<button class="work-ghost-btn" onclick="workContactForm('${entry.id}')">编辑记录</button></div>
     </div>
@@ -398,17 +405,18 @@ window.workContactForm=function(id=''){
  if(!selected)return;
  const old=selected.history.find(entry=>entry.id===id);
  if(id&&!old)return;
- const entry=old||{id:uid(),date:today(),kind:contactKinds[0],subject:'',summary:'',source:'',body:''};
+ const entry=old||{id:uid(),date:today(),kind:contactKinds[0],subject:'',summary:'',questions:'',source:'',body:''};
  show(`<h2>${old?'编辑沟通':'记录沟通'}</h2><form id="workCustomerEditor">
   <div class="formgrid"><label>日期<input type="date" name="date" required value="${entry.date}"></label>
   <label>沟通类型<select name="kind">${workOptions(contactKinds,entry.kind)}</select></label></div>
   <label>邮件主题或沟通标题<input name="subject" maxlength="160" required value="${esc(entry.subject)}"></label>
-  <label>要点<textarea name="summary" rows="4" maxlength="4000" placeholder="客户需求、已回复事项或约定">${esc(entry.summary)}</textarea></label>
+  <label>要点<textarea name="summary" rows="3" maxlength="4000" placeholder="客户需求、已回复事项或约定">${esc(entry.summary)}</textarea></label>
+  <label>客户核心问题（每行一条，选填）<textarea name="questions" rows="4" maxlength="2000" placeholder="1. 推荐型号与规格书&#10;2. MOQ 与阶梯报价">${esc(entry.questions||'')}</textarea></label>
   <label>原邮件链接（选填）<input type="url" name="source" maxlength="1000" value="${esc(entry.source)}"></label>
   <details ${entry.body?'open':''}><summary>粘贴邮件正文（选填）</summary><label>邮件正文<textarea name="body" rows="6" maxlength="12000">${esc(entry.body)}</textarea></label></details>
   <p role="status"></p><button type="submit" class="primary">保存沟通</button>
  </form>`);
- const fields=['date','kind','subject','summary','source','body'];
+ const fields=['date','kind','subject','summary','questions','source','body'];
  bindCustomerForm(form=>({...entry,...Object.fromEntries(fields.map(key=>[key,workField(form,key)]))}),contactOK,(rows,value)=>{
   const row=rows.find(row=>row.id===selected.id);
   if(!row)throw Error('客户档案已变化，请重新打开。');
@@ -1213,6 +1221,8 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-comm-clean > summary:hover {background:var(--bg,#f9fafb)}
 .work-comm-content {padding:0 22px 20px;border-top:1px solid var(--line);display:grid;gap:16px}
 .work-comm-lead {margin-top:16px;padding-left:14px;border-left:2.5px solid var(--accent,#2563eb);font-size:14px;line-height:1.8;color:var(--ink)}
+.work-comm-questions {padding:14px 16px;border-radius:12px;background:var(--bg,#f8f9fb);border:1px solid var(--line)}
+.work-comm-questions ol {margin:6px 0 0;padding-left:20px;display:grid;gap:6px;font-size:13.5px;line-height:1.7;color:var(--ink)}
 .work-mail-box {border-top:1px solid var(--line);padding-top:14px}
 .work-mail-bar {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .work-mail-bar-title {font-size:12px;font-weight:600;color:var(--muted)}
