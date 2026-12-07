@@ -268,7 +268,7 @@ function customerView(){
    </tbody></table>
   </section>
   <section class="work-customer-history"><div class="work-customer-head"><h2>沟通记录 <small>${history.length} 条</small></h2></div>
-   ${history.map((entry,idx)=>`<details class="card work-comm-clean" ${idx===0?'open':''}><summary><div class="work-comm-summary"><span class="work-kind-pill ${entry.kind==='我方回复'?'is-out':'is-in'}">${esc(entry.kind)}</span><b>${esc(entry.subject)}</b></div><time class="work-comm-date">${entry.date}</time></summary>
+   ${history.map((entry,idx)=>`<details class="card work-comm-clean"><summary><div class="work-comm-summary"><span class="work-kind-pill ${entry.kind==='我方回复'?'is-out':'is-in'}">${esc(entry.kind)}</span><b>${esc(entry.subject)}</b></div><time class="work-comm-date">${entry.date}</time></summary>
     <div class="work-comm-content">
      ${entry.questions?renderQuestionsBlock(entry.questions,idx===0?(history.length>1?'本轮新问题':'客户核心问题'):'历史问题'):''}
      ${entry.summary?`<div class="work-comm-lead">${linkifyMailLine(entry.summary).replace(/\n/g,'<br>')}</div>`:''}
