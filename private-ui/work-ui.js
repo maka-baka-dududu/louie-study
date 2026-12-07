@@ -1121,7 +1121,7 @@ function odmView(){
  if(!filtered.length)return `${bar}<section class="card empty">${all.length?'没有找到匹配的 ODM 客户。':'点击右上角“＋ 新增 ODM 客户”添加第一条记录。'}</section>`;
  const byRegion=new Map();
  for(const r of filtered){const rg=r.region||'其他';if(!byRegion.has(rg))byRegion.set(rg,[]);byRegion.get(rg).push(r)}
- const cols='<colgroup><col style="width:5.5%"><col style="width:4.5%"><col style="width:8%"><col style="width:6%"><col style="width:6.5%"><col style="width:8.5%"><col style="width:8.5%"><col style="width:8%"><col style="width:4.5%"><col style="width:6%"><col style="width:4%"><col style="width:4.5%"><col style="width:5%"><col style="width:17.5%"><col style="width:3%"></colgroup>';
+ const cols='<colgroup><col style="width:5.5%"><col style="width:4.5%"><col style="width:8%"><col style="width:6%"><col style="width:6.5%"><col style="width:8.5%"><col style="width:8.5%"><col style="width:8%"><col style="width:4.5%"><col style="width:6%"><col style="width:4%"><col style="width:4.5%"><col style="width:5%"><col style="width:15%"><col style="width:5.5%"></colgroup>';
  const cell=(r,f,v,ml=false,cls='',bold=false,full=false)=>`<td class="work-editable-cell ${cls}" title="点击直接编辑" onclick="event.stopPropagation();workOdmInlineEdit('${r.id}','${f}',this,${ml})">${full?`<div class="work-note-full">${esc(v||'—')}</div>`:ml?`<div class="work-clamp-3">${esc(v||'—')}</div>`:(bold?`<b>${esc(v||'—')}</b>`:esc(v||'—'))}</td>`;
  const sections=[...byRegion.entries()].map(([rg,rows])=>`<section class="work-odm-group">
   <h2 class="work-odm-region">${esc(rg)} <small>${rows.length} 家</small></h2>
@@ -1140,7 +1140,7 @@ function odmView(){
    ${cell(r,'contact',r.contact,false)}
    ${cell(r,'contactInfo',r.contactInfo,false,'work-odm-contact')}
    ${cell(r,'note',r.note,true,'',false,true)}
-   <td><button type="button" class="work-ghost-btn" title="弹窗编辑或删除" onclick="event.stopPropagation();workOdmForm('${r.id}')">⋯</button></td>
+   <td class="work-odm-act"><button type="button" class="work-ghost-btn" title="弹窗编辑或删除" onclick="event.stopPropagation();workOdmForm('${r.id}')">⋯</button></td>
   </tr>`).join('')}</tbody></table></div>
  </section>`).join('');
  return `${bar}${sections}`;
@@ -1793,6 +1793,8 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-odm-table .work-clamp-3 {max-width:none;font-size:12px;line-height:1.5}
 .work-note-full {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.6;font-size:12px;color:var(--ink)}
 .work-odm-table .work-odm-badge {padding:2px 8px;font-size:11.5px}
+.work-odm-table .work-odm-act {padding:9px 16px 9px 4px;text-align:center;vertical-align:middle}
+.work-odm-table .work-odm-act .work-ghost-btn {padding:4px 9px;min-width:30px;line-height:1.2}
 .work-odm-contact {word-break:break-all;font-size:11.5px;color:var(--muted)}
 @media(max-width:860px){.work-fact-grid{grid-template-columns:minmax(0,1fr)}.work-mail-columns{grid-template-columns:minmax(0,1fr)}}
 .work-company-cards {display:grid;gap:12px;margin-top:12px}
