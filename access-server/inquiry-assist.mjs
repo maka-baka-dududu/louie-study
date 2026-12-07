@@ -70,26 +70,52 @@ export async function inquiryTriggerRoute(request,env,identity,H){
  if(identity.role!=='edit')return H.fail('仅个人模式可用',403);
  if(request.method==='GET'){
   const state=await(await H.stateCall(env,'/inquiry-trigger-get')).json();
-  return H.json(state||{pending:false,requestedAt:'',completedAt:'',note:''});
+  return H.json(state||{pending:false,mode:'inquiry',customerId:'',requestedAt:'',completedAt:'',note:'',followupReport:null});
  }
  if(request.method!=='POST')return H.fail('不支持的请求',405);
  let body={};
- try{body=await H.readJSON(request,8000)}catch{return H.fail('请求格式无效',400)}
+ try{body=await H.readJSON(request,32000)}catch{return H.fail('请求格式无效',400)}
  const action=body?.action||'request';
- const note=typeof body?.note==='string'?body.note.trim().slice(0,200):'';
+ const mode=body?.mode==='followup'||action==='followup_scan'?'followup':'inquiry';
+ const customerId=typeof body?.customerId==='string'&&/^[\w-]{0,100}$/.test(body.customerId)?body.customerId:'';
+ const note=typeof body?.note==='string'?body.note.trim().slice(0,500):'';
  const now=new Date().toISOString();
- if(action==='request'){
-  const value={pending:true,requestedAt:now,completedAt:'',note:note||'已发出整理指令，等待本机 Antigravity 接单处理…'};
+ if(action==='request'||action==='followup_scan'){
+  const defaultNote=mode==='followup'
+   ?(customerId?'已发出单客户邮箱跟进排查指令，本机桥接将在 1 分钟内自动搜索并回传…':'已发出批量邮箱跟进排查指令（自动跳过暂停客户），本机桥接将在 1 分钟内自动搜索并回传…')
+   :'已发出整理指令，等待本机 Antigravity 接单处理…';
+  const value={pending:true,mode,customerId,requestedAt:now,completedAt:'',note:note||defaultNote,followupReport:null};
   await H.stateCall(env,'/inquiry-trigger-put',{value});
   return H.json(value);
  }
  if(action==='claim'){
-  const value={pending:false,requestedAt:body.requestedAt||'',completedAt:'',note:note||'Antigravity 正在读取邮件并核实客户背景…'};
+  const value={pending:false,mode,customerId,requestedAt:body.requestedAt||'',completedAt:'',note:note||(mode==='followup'?'正在搜索苹果邮箱跟进记录…':'Antigravity 正在读取邮件并核实客户背景…'),followupReport:null};
   await H.stateCall(env,'/inquiry-trigger-put',{value});
   return H.json(value);
  }
  if(action==='done'){
-  const value={pending:false,requestedAt:'',completedAt:now,note:note||'Antigravity 已完成整理并写入客户档案。'};
+  const rawRep=body?.followupReport&&typeof body.followupReport==='object'?body.followupReport:null;
+  const followupReport=rawRep?{
+   checkedCustomers:Number(rawRep.checkedCustomers)||0,
+   pausedSkipped:Number(rawRep.pausedSkipped)||0,
+   scannedMails:Number(rawRep.scannedMails)||0,
+   matchedCustomers:Number(rawRep.matchedCustomers)||0,
+   newFollowupCount:Number(rawRep.newFollowupCount)||0,
+   checkedAt:typeof rawRep.checkedAt==='string'?rawRep.checkedAt.slice(0,40):now,
+   items:Array.isArray(rawRep.items)?rawRep.items.slice(0,60).map(it=>({
+    id:String(it?.id||'').slice(0,100),
+    name:String(it?.name||'').slice(0,120),
+    newCount:Number(it?.newCount)||0,
+    latestKind:String(it?.latestKind||'').slice(0,20),
+    latestDate:String(it?.latestDate||'').slice(0,20),
+    latestSubject:String(it?.latestSubject||'').slice(0,160),
+    matchReason:String(it?.matchReason||'').slice(0,80),
+    stageBefore:String(it?.stageBefore||'').slice(0,20),
+    stageAfter:String(it?.stageAfter||'').slice(0,20),
+    stageChanged:!!it?.stageChanged,
+   })):[]
+  }:null;
+  const value={pending:false,mode,customerId,requestedAt:'',completedAt:now,note:note||(mode==='followup'?'邮箱跟进排查完成。':'Antigravity 已完成整理并写入客户档案。'),followupReport};
   await H.stateCall(env,'/inquiry-trigger-put',{value});
   return H.json(value);
  }

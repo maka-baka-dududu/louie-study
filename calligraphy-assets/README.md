@@ -34,3 +34,9 @@
 
 - `hd-hanshi-1.jpg` 至 `hd-hanshi-3.jpg` · 北宋蘇東坡書黃州寒食詩 卷，標板 3–5。[館藏開放資料](https://digitalarchive.npm.gov.tw/opendata/Pub/DetailEng/14714?dep=P&mode=full) · [開放圖像匯編 PDF](https://commons.wikimedia.org/wiki/File:NPM-購書001001_北宋蘇東坡書黃州寒食詩_卷.pdf)
 - `hd-jizhi-1.jpg` 至 `hd-jizhi-3.jpg` · 唐顏真卿祭姪文稿 卷，標板 4–6。[館藏](https://digitalarchive.npm.gov.tw/Collection/Detail?dep=P&id=3) · [開放圖像匯編 PDF](https://commons.wikimedia.org/wiki/File:NPM-故書000060_唐顏真卿祭姪文稿_卷.pdf)
+
+## 《圣教序》宋拓全册
+
+`full-sheng-01.jpg` 至 `full-sheng-34.jpg` · 宋拓聖教序 冊（故帖000012）。按馆藏图像汇编顺序收录 34 张原尺寸照片（2953 × 2370），含封面、正文及题跋。照片直接从 PDF 提取，保留原始像素和色标。第 6 张为正文起首。先前的上海博物馆拓本局部和单字保持原有编号。
+
+國立故宮博物院，臺北，[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) @ www.npm.gov.tw。[馆藏记录](https://digitalarchive.npm.gov.tw/Collection/Detail/1940?dep=P) · [开放图像汇编 PDF](https://commons.wikimedia.org/wiki/File:NPM-故帖000012_宋拓聖教序_冊.pdf)

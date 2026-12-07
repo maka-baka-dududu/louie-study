@@ -205,7 +205,7 @@ async function systemCheck(env){
 }
 export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled([...(new Date(event.scheduledTime||Date.now()).getUTCHours()===1?[systemCheck(env)]:[]),scheduledSnapshotCleanup(env,{drive,stateCall})]))},async fetch(request,env,ctx){try{
  const url=new URL(request.url),path=url.pathname,origin=request.headers.get('Origin');
- if(/^\/calligraphy-assets\/(?:sheng-[1-3]|lanting-[12]|shusu-[1-3]|hd-(?:sheng-[12]|lanting-[1-3]|shusu-[1-6]|(?:hanshi|jizhi)-[1-3])|full-(?:lanting|shusu)|zi-(?:sheng-(?:0[1-9]|[12][0-9]|3[0-7])|lanting-(?:0[1-9]|[1-8][0-9]|9[0-8])|shusu-(?:0[1-9]|[1-8][0-9]|9[0-6])))\.jpg$/.test(path)&&['GET','HEAD'].includes(request.method)){
+ if(/^\/calligraphy-assets\/(?:sheng-[1-3]|lanting-[12]|shusu-[1-3]|hd-(?:sheng-[12]|lanting-[1-3]|shusu-[1-6]|(?:hanshi|jizhi)-[1-3])|full-(?:lanting|shusu|sheng-(?:0[1-9]|[12][0-9]|3[0-4]))|zi-(?:sheng-(?:0[1-9]|[12][0-9]|3[0-7])|lanting-(?:0[1-9]|[1-8][0-9]|9[0-8])|shusu-(?:0[1-9]|[1-8][0-9]|9[0-6])))\.jpg$/.test(path)&&['GET','HEAD'].includes(request.method)){
   const asset=await staticCode('https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+path,ctx);
   return new Response(request.method==='HEAD'?null:asset.body,{status:asset.status,headers:{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'}});
  }

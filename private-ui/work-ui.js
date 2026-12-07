@@ -1,6 +1,6 @@
 /* Personal work notebook. Attachments use the existing authenticated Drive uploader. */
 (()=>{
-const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',inboxViewId='',custCountry='all',custStage='all',custDateRange='all',custSort='date_desc',odmRegion='all',odmStatus='all',triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',triggerPollTimer=null,triggerPollCount=0,lastCommitError='',queue=Promise.resolve();
+const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',inboxViewId='',custCountry='all',custStage='all',custDateRange='all',custSort='date_desc',odmRegion='all',odmStatus='all',triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,lastCommitError='',queue=Promise.resolve();
 function saveFailMsg(fallback='尚未保存，请重试。'){
  const err=String(lastCommitError||(typeof diskError==='string'?diskError:'')||'').trim();
  if(!err)return fallback;
@@ -256,7 +256,8 @@ function customerView(){
    selected.email?`<a href="mailto:${esc(selected.email)}">${esc(selected.email)}</a>`:'',
    selected.website&&sourceLinkOK(selected.website)?`<a href="${esc(selected.website)}" target="_blank" rel="noopener noreferrer">${esc(selected.website.replace(/^https?:\/\//,'').replace(/\/$/,''))} ↗</a>`:''
   ].filter(Boolean).join('<span class="work-dot-sep">·</span>');
-  return `<section class="card work-profile-clean">
+  const activeMsg=triggerStatusText&&!/就绪/.test(triggerStatusText)?`<div class="work-status-strip" role="status"><div class="work-trigger-dot"></div><span>${esc(triggerStatusText)}</span>${lastFollowupReport?'<button type="button" class="work-link-btn" onclick="workShowFollowupReport()">查看结果</button>':''}</div>`:'';
+  return `${activeMsg}<section class="card work-profile-clean">
    <div class="work-customer-head">
     <div>
      <h2>${esc(selected.name)}</h2>
@@ -289,7 +290,7 @@ function customerView(){
  if(!triggerChecked&&owner()){triggerChecked=true;void window.workCheckInquiryTrigger?.(true)}
  const needsBridgeRefresh=/重启|刷新/.test(triggerStatusText);
  const activeBridgeMsg=triggerStatusText&&!/就绪/.test(triggerStatusText);
- const triggerBanner=(needsBridgeRefresh||activeBridgeMsg)?`<div class="work-status-strip" role="status"><div class="work-trigger-dot ${needsBridgeRefresh?'is-warn':''}"></div><span>${esc(triggerStatusText)}</span><button type="button" class="work-link-btn" onclick="workCheckInquiryTrigger()">刷新</button>${needsBridgeRefresh?'<button type="button" class="work-link-btn" onclick="workCopyBridgeHint()">复制刷新指令</button>':''}</div>`:'';
+ const triggerBanner=(needsBridgeRefresh||activeBridgeMsg)?`<div class="work-status-strip" role="status"><div class="work-trigger-dot ${needsBridgeRefresh?'is-warn':''}"></div><span>${esc(triggerStatusText)}</span>${lastFollowupReport?'<button type="button" class="work-link-btn" onclick="workShowFollowupReport()">查看结果</button>':''}<button type="button" class="work-link-btn" onclick="workCheckInquiryTrigger()">刷新</button>${needsBridgeRefresh?'<button type="button" class="work-link-btn" onclick="workCopyBridgeHint()">复制刷新指令</button>':''}</div>`:'';
  const inboxHtml=pending.length?`<section class="card work-inquiry-inbox" aria-label="待归档询盘">
   <div class="work-customer-head"><div><h2>待归档询盘 <small>${pending.length} 封</small></h2><span>来自苹果邮箱 ${esc(pending[0].folder||'Cudy / 客户 / 开发信')} · 点击查看排版原文与中文翻译</span></div></div>
   <div class="work-inbox-list">${pending.map(item=>`<div class="row work-inbox-row"><button type="button" class="work-inbox-open" onclick="workOpenInboxMail('${esc(item.id)}')"><b>${esc(item.subject||'无主题邮件')}</b><small>${esc([item.sender,item.date,item.translationZh?'含中文翻译':''].filter(Boolean).join(' · '))}</small></button><div class="actions"><button type="button" onclick="workDismissInboxInquiry('${esc(item.id)}')">忽略</button></div></div>`).join('')}</div>
@@ -558,10 +559,16 @@ window.workCheckInquiryTrigger=async function(silent=false,watching=false){
   const busy=!!v?.pending||/正在/.test(v?.note||'');
   const newlyCompleted=completed&&((lastTriggerCompletedAt&&completed>lastTriggerCompletedAt)||(watching&&!busy&&completed!==lastTriggerCompletedAt));
   if(completed)lastTriggerCompletedAt=completed;
+  if(v?.followupReport)lastFollowupReport=v.followupReport;
   if(v?.note&&v.note!==triggerStatusText){triggerStatusText=v.note;render()}
   if(newlyCompleted){
    stopInquiryPoll();
-   if(await refreshWorkFromCloud())toast('Antigravity 已整理完成，客户档案已自动刷新。');
+   const refreshed=await refreshWorkFromCloud();
+   if(v?.mode==='followup'&&v?.followupReport){
+    workShowFollowupReport(v.followupReport);
+   }else if(refreshed){
+    toast('Antigravity 已整理完成，客户档案已自动刷新。');
+   }
    return;
   }
   if(busy){scheduleInquiryPoll();return}
@@ -576,6 +583,45 @@ window.workCopyBridgeHint=async function(){
  const text='刷新 Cudy 桥接';
  try{await navigator.clipboard?.writeText(text);toast('已复制“刷新 Cudy 桥接”，在 Antigravity 任意对话发送即可恢复连接。')}
  catch{toast('如果刚重启过 Antigravity，请在任意对话里发一句“刷新 Cudy 桥接”即可恢复连接。')}
+};
+window.workShowFollowupReport=function(rep=lastFollowupReport){
+ if(!owner())return;
+ if(!rep){toast('暂未执行过邮箱跟进排查');return}
+ const items=Array.isArray(rep.items)?rep.items:[];
+ const listHtml=items.length
+  ?`<div class="work-followup-list">${items.map(it=>`<div class="work-followup-row">
+    <div class="work-followup-main">
+     <button type="button" class="work-followup-name" onclick="closeModal();workOpenCustomer('${esc(it.id)}')">${esc(it.name)}</button>
+     <div class="work-followup-sub"><span class="work-kind-pill ${it.latestKind==='我方回复'?'is-out':'is-in'}">${esc(it.latestKind)}</span><span>${esc(it.latestDate)}</span><span>新增 ${it.newCount} 封</span>${it.matchReason?`<span class="muted">${esc(it.matchReason)}</span>`:''}</div>
+     <div class="work-followup-subj">${esc(it.latestSubject||'')}</div>
+    </div>
+    <div class="work-followup-stage">${it.stageChanged?`<span class="work-stage-badge ${stageTone(it.stageBefore)}">${esc(it.stageBefore)}</span><span class="muted">→</span><span class="work-stage-badge ${stageTone(it.stageAfter)}">${esc(it.stageAfter)}</span>`:`<span class="work-stage-badge ${stageTone(it.stageAfter)}">${esc(it.stageAfter)}</span>`}</div>
+   </div>`).join('')}</div>`
+  :`<p class="muted" style="margin:14px 0">所选活跃客户在苹果邮箱中暂无新的往来跟进邮件。</p>`;
+ show(`<h2>邮箱跟进排查结果</h2>
+  <p class="muted" style="margin:0 0 14px">已扫描 <b>${rep.checkedCustomers||0}</b> 位活跃客户（跳过 ${rep.pausedSkipped||0} 位暂停） · 查验 ${rep.scannedMails||0} 封邮件 · 新增归档 <b>${rep.newFollowupCount||0}</b> 封跟进</p>
+  ${listHtml}
+  <div class="actions" style="margin-top:16px"><button type="button" class="primary" onclick="closeModal()">知道了</button></div>`);
+};
+window.workTriggerFollowupScan=async function(targetId=''){
+ if(!owner())return;
+ const single=typeof targetId==='string'&&targetId.trim();
+ triggerStatusText=single?'正在向本机发送单客户邮箱跟进排查指令…':'正在向本机发送批量邮箱跟进排查指令（自动跳过暂停客户）…';
+ render();
+ try{
+  const r=await fetch('/api/work/inquiry-trigger',{
+   method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({action:'followup_scan',mode:'followup',customerId:single||''})
+  });
+  const v=await r.json().catch(()=>({}));
+  if(!r.ok)throw Error(v.error||'发送排查指令失败');
+  triggerStatusText=v.note||'已发出邮箱跟进排查指令，本机桥接将在 1 分钟内自动搜索并刷新结果。';
+  toast(single?'已开始搜索该客户的邮箱跟进，完成后自动刷新':'已开始批量搜索活跃客户的邮箱跟进（已跳过暂停），1 分钟内自动刷新');
+  triggerPollCount=0;
+  scheduleInquiryPoll();
+ }catch(e){triggerStatusText='跟进排查指令发送失败：'+(e.message||'请稍后重试')}
+ render();
 };
 window.workTriggerAntigravityInquiries=async function(){
  if(!owner())return;
@@ -879,8 +925,8 @@ function view(){
  const customerActions=inboxViewId
   ?`<button onclick="workOpenInboxMail('')">← 返回列表</button>${agyButton}`
   :customerId
-   ?`<button onclick="workOpenCustomer()">← 返回列表</button><button type="button" onclick="workCustomerForm('${customerId}')">编辑客户</button><button type="button" onclick="workOpenDueDiligence('${customerId}')">背调 SOP</button><button type="button" class="primary" onclick="workContactForm()">＋ 记录沟通</button>`
-   :`${agyButton}<button type="button" onclick="workCustomerForm()">＋ 新增客户</button><details class="work-more-menu"><summary>更多 ▾</summary><div class="work-more-pop"><button type="button" onclick="this.closest('details').open=false;workInquiryForm()">粘贴单封整理</button><button type="button" onclick="this.closest('details').open=false;workOpenDueDiligence()">客户背调 SOP</button><button type="button" onclick="this.closest('details').open=false;workCheckInquiryTrigger()">检查桥接状态</button><button type="button" onclick="this.closest('details').open=false;workCopyBridgeHint()">复制桥接刷新指令</button></div></details>`;
+   ?`<button onclick="workOpenCustomer()">← 返回列表</button><button type="button" onclick="workTriggerFollowupScan('${customerId}')" title="搜索苹果邮箱中该客户的往来跟进">查邮箱跟进</button><button type="button" onclick="workCustomerForm('${customerId}')">编辑客户</button><button type="button" onclick="workOpenDueDiligence('${customerId}')">背调 SOP</button><button type="button" class="primary" onclick="workContactForm()">＋ 记录沟通</button>`
+   :`${agyButton}<button type="button" onclick="workTriggerFollowupScan()" title="一键批量搜索苹果邮箱中所有非暂停客户的跟进往来并自动归档">查邮箱跟进</button><button type="button" onclick="workCustomerForm()">＋ 新增客户</button><details class="work-more-menu"><summary>更多 ▾</summary><div class="work-more-pop"><button type="button" onclick="this.closest('details').open=false;workShowFollowupReport()">查看上次跟进排查</button><button type="button" onclick="this.closest('details').open=false;workInquiryForm()">粘贴单封整理</button><button type="button" onclick="this.closest('details').open=false;workOpenDueDiligence()">客户背调 SOP</button><button type="button" onclick="this.closest('details').open=false;workCheckInquiryTrigger()">检查桥接状态</button><button type="button" onclick="this.closest('details').open=false;workCopyBridgeHint()">复制桥接刷新指令</button></div></details>`;
  const action=tab==='company'?backBtn:tab==='customers'?backBtn+customerActions:tab==='odm'?backBtn+'<button type="button" class="primary" onclick="workOdmForm()">＋ 新增 ODM 客户</button>':tab==='trash'?backBtn:tab==='knowledgeCards'?backBtn+'<button class="primary" onclick="workKnowledgeForm()">＋ 知识卡片</button>':tab==='study'?backBtn+'<button type="button" onclick="workTab(\'knowledgeCards\')">知识卡片</button>'+(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?backBtn+'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':backBtn+`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
  const filter=tab==='overview'||tab==='company'?'':tab==='customers'?(customerId||inboxViewId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、地区、联系人或询盘主题" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='odm'?`<div class="work-customer-search"><input type="search" aria-label="搜索 ODM 客户" placeholder="搜索国家、客户、型号、联系人或备注" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':tab==='knowledgeCards'?'搜索术语、解释或例子':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
  return `<section class="work-shell"><div class="work-heading"><div><span class="eyebrow">WORKSPACE</span><h1>工作 <span>/ ${esc(section)}</span></h1></div><div class="actions">${action}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='customers'?customerView():tab==='odm'?odmView():recordList()}</div>`}</section>`;
@@ -1264,6 +1310,14 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-customs-tag {display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap}
 .work-customs-tag.is-ok {background:#ecfdf5;color:#15803d}
 .work-customs-tag.is-muted {background:var(--bg,#f3f4f6);color:var(--muted)}
+.work-followup-list {display:grid;gap:10px;max-height:52vh;overflow:auto;padding-right:2px}
+.work-followup-row {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg,#f8f9fb)}
+.work-followup-main {min-width:0;flex:1;display:grid;gap:4px}
+.work-followup-name {border:0!important;background:transparent!important;box-shadow:none!important;padding:0!important;text-align:left;font-size:14px;font-weight:700;color:var(--ink);cursor:pointer}
+.work-followup-name:hover {color:var(--accent,#2563eb);text-decoration:underline}
+.work-followup-sub {display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+.work-followup-subj {font-size:12.5px;color:var(--ink);overflow-wrap:anywhere;line-height:1.5}
+.work-followup-stage {display:flex;align-items:center;gap:5px;flex:none;padding-top:2px}
 .work-inquiry-table .work-col-company,.work-inquiry-table .work-col-contact,.work-inquiry-table .work-cell-email {min-width:0;max-width:none}
 .work-col-company {min-width:190px;max-width:240px}
 .work-col-nowrap {white-space:nowrap}
