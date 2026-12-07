@@ -916,7 +916,7 @@ function view(){
  const companyLabel=inCompany?companyName(company):'';
  const section=tab==='company'?companyLabel:tab==='overview'?'全部公司':(inCompany?companyLabel+' · ':'')+(workSections.find(s=>s[1]===tab)?.[2]||'总览');
  const backBtn=tab==='company'?`<button onclick="workOpenCompany('')">← 全部公司</button>${company!=='_unassigned'?`<button onclick="workCompanyForm('${company}')">编辑经历</button>`:''}`:inCompany&&tab!=='overview'?`<button onclick="workOpenCompany('${company}')">← ${esc(companyLabel)}</button>`:'';
- const agyButton='<button type="button" class="primary" onclick="workTriggerAntigravityInquiries()">让 Antigravity 整理新邮件</button>';
+ const agyButton='<button type="button" onclick="workTriggerAntigravityInquiries()">让 Antigravity 整理新邮件</button>';
  const customerActions=inboxViewId
   ?`<button onclick="workOpenInboxMail('')">← 返回列表</button>${agyButton}`
   :customerId
