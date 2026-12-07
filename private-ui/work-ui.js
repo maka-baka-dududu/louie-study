@@ -139,13 +139,9 @@ function formatSingleMail(raw,isZh=false){
 function formatRichMail(raw,uidKey='m'){
  const {zh,orig}=parseMailParts(raw);
  if(!zh)return `<div class="work-mail-box"><div class="work-mail-bar"><span class="work-mail-bar-title">邮件原文</span><button type="button" class="work-ghost-btn" data-copy="${esc(orig)}" onclick="workCopyText(this)">复制</button></div><div class="work-mail-pane-body">${formatSingleMail(orig,false)}</div></div>`;
- return `<div class="work-mail-box" data-mail-mode="zh">
+ return `<div class="work-mail-box" data-mail-mode="both">
   <div class="work-mail-bar">
-   <div class="work-seg-group">
-    <button type="button" class="work-seg-btn is-active" onclick="workSwitchMailTab(this,'zh')">中文翻译</button>
-    <button type="button" class="work-seg-btn" onclick="workSwitchMailTab(this,'orig')">邮件原文</button>
-    <button type="button" class="work-seg-btn" onclick="workSwitchMailTab(this,'both')">双语对照</button>
-   </div>
+   <span class="work-mail-bar-title">双语对照（左：中文翻译 · 右：邮件原文）</span>
    <button type="button" class="work-ghost-btn" data-copy="${esc(orig)}" onclick="workCopyText(this)">复制原文</button>
   </div>
   <div class="work-mail-panes">
@@ -280,7 +276,7 @@ function customerView(){
     <div class="work-comm-content">
      ${entry.questions?renderQuestionsBlock(entry.questions,idx===0?(history.length>1?'本轮新问题':'客户核心问题'):'历史问题'):''}
      ${entry.summary?`<div class="work-comm-lead">${linkifyMailLine(entry.summary).replace(/\n/g,'<br>')}</div>`:''}
-     ${entry.body?`<details class="work-mail-fold"><summary>查看邮件全文（中文翻译 / 原文 / 双语对照）</summary>${formatRichMail(entry.body,entry.id)}</details>`:''}
+     ${entry.body?`<details class="work-mail-fold"><summary>查看邮件正文（双语对照）</summary>${formatRichMail(entry.body,entry.id)}</details>`:''}
      <div class="actions work-comm-actions">${externalWorkLink(entry.source,'打开原邮件 ↗')}<button class="work-ghost-btn" onclick="workContactForm('${entry.id}')">编辑记录</button></div>
     </div>
    </details>`).join('')||'<p class="muted">暂无沟通记录。</p>'}
@@ -1387,7 +1383,8 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-mail-bar-title {font-size:12px;font-weight:600;color:var(--muted)}
 .work-mail-box[data-mail-mode="zh"] .work-mail-pane-body.is-orig {display:none}
 .work-mail-box[data-mail-mode="orig"] .work-mail-pane-body.is-zh {display:none}
-.work-mail-box[data-mail-mode="both"] .work-mail-panes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+.work-mail-box[data-mail-mode="both"] .work-mail-panes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+.work-mail-box[data-mail-mode="both"] .work-mail-pane-body.is-orig {padding-left:20px;border-left:1px solid var(--line)}
 .work-mail-pane-body {min-width:0}
 .work-mail-meta {display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--muted);padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--line)}
 .work-mail-meta b {color:var(--ink);font-weight:600}
