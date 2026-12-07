@@ -69,6 +69,35 @@ export async function verifySyncBearer(request,env){
  return diff===0;
 }
 
+export async function attachUploadRoute(request,env,identity,H){
+ if(identity.role!=='edit')return H.fail('仅个人模式可用',403);
+ if(request.method!=='POST')return H.fail('不支持的请求',405);
+ const rawName=request.headers.get('X-File-Name')||'';
+ let name='attachment.bin';
+ try{name=decodeURIComponent(rawName).trim().slice(0,200)||name}catch{name=rawName.trim().slice(0,200)||name}
+ const mime=(request.headers.get('Content-Type')||'application/octet-stream').split(';')[0].trim().slice(0,120)||'application/octet-stream';
+ const bytes=new Uint8Array(await request.arrayBuffer());
+ if(!bytes.length||bytes.length>15*1024*1024)return H.fail('附件为空或超过 15 MB 限制',400);
+ const sha256=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+ const fileId='att-'+crypto.randomUUID().slice(0,12);
+ const boundary='louieatt'+crypto.randomUUID().replace(/-/g,'');
+ const meta=JSON.stringify({name:'file-'+fileId+'-'+name.slice(0,80),parents:[env.DRIVE_ROOT_ID],appProperties:{louieType:'work-attachment',fileId,sha256}});
+ const headPart=encoder.encode('--'+boundary+'\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n'+meta+'\r\n--'+boundary+'\r\nContent-Type: '+mime+'\r\n\r\n');
+ const tailPart=encoder.encode('\r\n--'+boundary+'--');
+ const body=new Uint8Array(headPart.length+bytes.length+tailPart.length);
+ body.set(headPart,0);body.set(bytes,headPart.length);body.set(tailPart,headPart.length+bytes.length);
+ const up=await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{
+  method:'POST',redirect:'manual',
+  headers:{Authorization:'Bearer '+await H.driveToken(env),'Content-Type':'multipart/related; boundary='+boundary},
+  body
+ });
+ if(!up.ok)return H.fail('云盘上传附件失败（HTTP '+up.status+'）',502);
+ const uploaded=await up.json();
+ const info={driveId:uploaded.id,name,mime,size:bytes.length,sha256};
+ await H.stateCall(env,'/file-put',{id:fileId,value:info});
+ return H.json({ok:true,fileId,name,mime,size:bytes.length,sha256});
+}
+
 export async function inquiryInboxRoute(request,env,identity,H){
  if(identity.role!=='edit')return H.fail('仅个人模式可用',403);
  if(request.method!=='POST')return H.fail('不支持的请求',405);
@@ -259,6 +288,17 @@ export async function inquiryApplyRoute(request,env,identity,H){
    archived++;
   }
  }
+ let dismissed=0;
+ if(Array.isArray(body?.dismissMessageIds)){
+  for(const rawId of body.dismissMessageIds){
+   const mid=typeof rawId==='string'?rawId.trim().slice(0,240):'';
+   if(!mid)continue;
+   handled.add(mid);
+   const beforeLen=work.inquiryInbox.length;
+   work.inquiryInbox=work.inquiryInbox.filter(x=>x.messageId!==mid);
+   if(work.inquiryInbox.length<beforeLen||!Array.isArray(fullDoc?.data?.personal?.workSpace?.inquiryHandledIds)||!fullDoc.data.personal.workSpace.inquiryHandledIds.includes(mid))dismissed++;
+  }
+ }
  work.inquiryHandledIds=[...handled].slice(-2000);
  let updated=0;
  if(Array.isArray(body?.customerUpdates)){
@@ -278,6 +318,10 @@ export async function inquiryApplyRoute(request,env,identity,H){
    setStr('background',4000);setStr('nextStep',1000);
    if(typeof u.website==='string'&&/^https?:\/\//.test(u.website.trim()))row.website=u.website.trim().slice(0,500);
    if(typeof u.stage==='string'&&validStages.includes(u.stage))row.stage=u.stage;
+   if(Array.isArray(u.removeHistoryIds)&&Array.isArray(row.history)){
+    const drop=new Set(u.removeHistoryIds.filter(x=>typeof x==='string'));
+    if(drop.size)row.history=row.history.filter(x=>!drop.has(x?.id));
+   }
    if(Array.isArray(u.historyUpdates)&&Array.isArray(row.history)){
     for(const hu of u.historyUpdates){
      const item=row.history.find(x=>x.id===hu?.id);
@@ -320,7 +364,16 @@ export async function inquiryApplyRoute(request,env,identity,H){
   const validRoles=['主责负责','跟随学习','协助支持'];
   const validStages=['量产维护','项目开发中','样品/认证','商务/报价','跟进学习','暂停'];
   const validLogKinds=['项目进展','会议/沟通','跟学心得','待办事项'];
+  const validEvStatuses=['进行中','待客户确认','已完成','已暂停'];
+  const validEmKinds=['客户来信','我方回复','内部协调'];
   const clean=(v,max)=>typeof v==='string'?v.trim().slice(0,max):'';
+  const cleanAtts=arr=>Array.isArray(arr)?arr.slice(0,40).map(a=>({
+   fileId:typeof a?.fileId==='string'&&/^[\w-]{1,100}$/.test(a.fileId)?a.fileId:'',
+   name:clean(a?.name,200),
+   size:Math.max(0,Number(a?.size)||0),
+   mime:clean(a?.mime,120)
+  })).filter(a=>a.fileId&&a.name):[];
+  const stagedIds=new Set();
   for(const raw of body.myClients){
    const name=clean(raw?.name,120);
    if(!name)continue;
@@ -333,6 +386,34 @@ export async function inquiryApplyRoute(request,env,identity,H){
     title:clean(l?.title,160)||'进展记录',
     content:clean(l?.content,6000)
    })):[];
+   const events=Array.isArray(raw.events)?raw.events.slice(0,80).map(ev=>{
+    const evAtts=cleanAtts(ev?.attachments);
+    for(const a of evAtts)stagedIds.add(a.fileId);
+    const emails=Array.isArray(ev?.emails)?ev.emails.slice(0,60).map(em=>{
+     const emAtts=cleanAtts(em?.attachments);
+     for(const a of emAtts)stagedIds.add(a.fileId);
+     return {
+      id:typeof em?.id==='string'&&/^[\w-]{1,100}$/.test(em.id)?em.id:'em-'+crypto.randomUUID().slice(0,12),
+      date:typeof em?.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(em.date)?em.date:new Date().toISOString().slice(0,10),
+      kind:validEmKinds.includes(em?.kind)?em.kind:'客户来信',
+      sender:clean(em?.sender,200),
+      subject:clean(em?.subject,200)||'邮件记录',
+      summary:clean(em?.summary,1200),
+      body:clean(em?.body,12000),
+      ...(emAtts.length?{attachments:emAtts}:{})
+     };
+    }):[];
+    return {
+     id:typeof ev?.id==='string'&&/^[\w-]{1,100}$/.test(ev.id)?ev.id:'ev-'+crypto.randomUUID().slice(0,12),
+     project:clean(ev?.project,80)||'常规跟进',
+     title:clean(ev?.title,160)||'项目事件',
+     status:validEvStatuses.includes(ev?.status)?ev.status:'进行中',
+     date:typeof ev?.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(ev.date)?ev.date:new Date().toISOString().slice(0,10),
+     summary:clean(ev?.summary,4000),
+     ...(evAtts.length?{attachments:evAtts}:{}),
+     emails
+    };
+   }):undefined;
    const entry={
     id:typeof raw.id==='string'&&/^[\w-]{1,100}$/.test(raw.id)?raw.id:'mc-'+crypto.randomUUID().slice(0,12),
     name,role,stage,
@@ -343,18 +424,40 @@ export async function inquiryApplyRoute(request,env,identity,H){
     contact:clean(raw.contact,300),
     currentProgress:clean(raw.currentProgress,1200),
     background:clean(raw.background,3000),
-    logs
+    logs,
+    ...(events!==undefined?{events}:{})
    };
    const idx=work.myClients.findIndex(x=>x.id===entry.id||x.name.toLowerCase()===name.toLowerCase());
    if(idx<0){if(work.myClients.length<200){work.myClients.push(entry);myClientsAdded++}}
-   else work.myClients[idx]={...work.myClients[idx],...entry,id:work.myClients[idx].id,logs:entry.logs.length?entry.logs:(work.myClients[idx].logs||[])};
+   else work.myClients[idx]={...work.myClients[idx],...entry,id:work.myClients[idx].id,logs:entry.logs.length?entry.logs:(work.myClients[idx].logs||[]),...(events!==undefined?{events}:work.myClients[idx].events?{events:work.myClients[idx].events}:{})};
+  }
+  if(stagedIds.size&&H.stateCall){
+   nextDoc.files=nextDoc.files&&typeof nextDoc.files==='object'?nextDoc.files:{};
+   nextDoc.data.materials=Array.isArray(nextDoc.data.materials)?nextDoc.data.materials:[];
+   const todayStr=new Date().toISOString().slice(0,10);
+   for(const fid of stagedIds){
+    if(!nextDoc.files[fid]){
+     const info=await(await H.stateCall(env,'/file-get',{id:fid})).json();
+     if(!info||info.encrypted)continue;
+     nextDoc.files[fid]=info;
+    }
+    if(!nextDoc.data.materials.some(m=>m.fileId===fid)){
+     const info=nextDoc.files[fid];
+     nextDoc.data.materials.push({
+      id:'mat-'+fid,trackId:'work',companyId:'cudy',title:(info.name||fid).slice(0,160),
+      note:'客户邮件附件（自动归档）',subject:'重要文件',tags:'客户附件',
+      fileId:fid,fileName:(info.name||fid).slice(0,160),mime:info.mime||'application/octet-stream',
+      size:Number(info.size)||0,current:0,total:0,unit:'份',status:'已完成',created:todayStr
+     });
+    }
+   }
   }
  }
- if(archived||translated||updated||odmAdded||myClientsAdded||Array.isArray(body?.odmCustomers)||Array.isArray(body?.myClients)){
+ if(archived||translated||updated||odmAdded||myClientsAdded||dismissed||Array.isArray(body?.odmCustomers)||Array.isArray(body?.myClients)){
   const saved=await H.storeSnapshot(nextDoc,current,env,undefined,fullDoc);
   if(!saved.ok)return saved;
  }
- return H.json({ok:true,archived,translated,updated,odmAdded,myClientsAdded,odmTotal:(work.odmCustomers||[]).length,myClientsTotal:(work.myClients||[]).length,pending:work.inquiryInbox.length,customers:work.customers.length});
+ return H.json({ok:true,archived,translated,updated,odmAdded,myClientsAdded,dismissed,odmTotal:(work.odmCustomers||[]).length,myClientsTotal:(work.myClients||[]).length,pending:work.inquiryInbox.length,customers:work.customers.length});
 }
 
 export function inquiryDraft(object,mail){

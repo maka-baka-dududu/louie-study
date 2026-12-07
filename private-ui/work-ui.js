@@ -1,6 +1,6 @@
 /* Personal work notebook. Attachments use the existing authenticated Drive uploader. */
 (()=>{
-const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
+const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',myClientProj='all',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
 function setWorkSavePill(mode,text=''){
  if(typeof document==='undefined'||!document.body)return;
  if(optBadgeTimer){clearTimeout(optBadgeTimer);optBadgeTimer=null}
@@ -44,12 +44,18 @@ const odmRowsOK=rows=>Array.isArray(rows)&&rows.length<=1000&&rows.every(odmRowO
 const myClientRoles=['主责负责','跟随学习','协助支持'];
 const myClientStages=['量产维护','项目开发中','样品/认证','商务/报价','跟进学习','暂停'];
 const myClientLogKinds=['项目进展','会议/沟通','跟学心得','待办事项'];
+const myClientEvStatuses=['进行中','待客户确认','已完成','已暂停'];
+const myClientEmKinds=['客户来信','我方回复','内部协调'];
 const myClientRows=()=>state().myClients||[];
+const myClientAttOK=a=>a&&workIdOK(a.fileId)&&workTextOK(a.name,200)&&a.name.trim()&&(a.size===undefined||Number.isFinite(a.size)&&a.size>=0)&&(a.mime===undefined||workTextOK(a.mime,120));
+const myClientEmailOK=em=>em&&workIdOK(em.id)&&dateOK(em.date)&&myClientEmKinds.includes(em.kind)&&workTextOK(em.sender||'',200)&&workTextOK(em.subject,200)&&em.subject.trim()&&workTextOK(em.summary||'',1200)&&workTextOK(em.body||'',12000)&&(em.attachments===undefined||Array.isArray(em.attachments)&&em.attachments.length<=40&&em.attachments.every(myClientAttOK));
+const myClientEventOK=ev=>ev&&workIdOK(ev.id)&&workTextOK(ev.project,80)&&ev.project.trim()&&workTextOK(ev.title,160)&&ev.title.trim()&&myClientEvStatuses.includes(ev.status)&&dateOK(ev.date)&&workTextOK(ev.summary||'',4000)&&(ev.attachments===undefined||Array.isArray(ev.attachments)&&ev.attachments.length<=40&&ev.attachments.every(myClientAttOK))&&Array.isArray(ev.emails)&&ev.emails.length<=60&&ev.emails.every(myClientEmailOK);
 const myClientLogOK=l=>l&&workIdOK(l.id)&&dateOK(l.date)&&myClientLogKinds.includes(l.kind)&&workTextOK(l.title,160)&&l.title.trim()&&workTextOK(l.content||'',6000);
 const myClientOK=r=>r&&workIdOK(r.id)&&workTextOK(r.name,120)&&r.name.trim()&&myClientRoles.includes(r.role)&&myClientStages.includes(r.stage)
  &&workTextOK(r.country||'',80)&&workTextOK(r.ownerNote||'',400)&&workTextOK(r.products||'',800)&&workTextOK(r.opportunities||'',600)
  &&workTextOK(r.contact||'',300)&&workTextOK(r.currentProgress||'',1200)&&workTextOK(r.background||'',3000)
- &&Array.isArray(r.logs)&&r.logs.length<=200&&r.logs.every(myClientLogOK)&&new Set(r.logs.map(x=>x.id)).size===r.logs.length;
+ &&Array.isArray(r.logs)&&r.logs.length<=200&&r.logs.every(myClientLogOK)&&new Set(r.logs.map(x=>x.id)).size===r.logs.length
+ &&(r.events===undefined||Array.isArray(r.events)&&r.events.length<=80&&r.events.every(myClientEventOK)&&new Set(r.events.map(x=>x.id)).size===r.events.length);
 const myClientsOK=rows=>Array.isArray(rows)&&rows.length<=200&&rows.every(myClientOK)&&new Set(rows.map(r=>r.id)).size===rows.length;
 const customerRows=()=>state().customers||[];
 const inquiryInboxRows=()=>state().inquiryInbox||[];
@@ -784,21 +790,69 @@ function myClientRoleTone(role){
 function myClientStageTone(st){
  return {'量产维护':'st-won','项目开发中':'st-new','样品/认证':'st-sample','商务/报价':'st-quote','跟进学习':'st-replied','暂停':'st-paused'}[st]||'st-new';
 }
+function myClientEvTone(st){
+ return {'进行中':'st-new','待客户确认':'st-sample','已完成':'st-won','已暂停':'st-paused'}[st]||'st-new';
+}
+function fmtFileSize(bytes){
+ const n=Number(bytes)||0;
+ if(n<1024)return n+' B';
+ if(n<1024*1024)return (n/1024).toFixed(n<10240?1:0)+' KB';
+ return (n/(1024*1024)).toFixed(1)+' MB';
+}
+function renderAttachmentChips(atts){
+ if(!Array.isArray(atts)||!atts.length)return '';
+ return `<div class="work-att-list">${atts.map(a=>`<a class="work-att-chip" href="/api/files/${encodeURIComponent(a.fileId)}" target="_blank" rel="noopener noreferrer" title="点击预览或下载 ${esc(a.name)}"><span aria-hidden="true">📎</span><b>${esc(a.name)}</b>${a.size?`<small>${fmtFileSize(a.size)}</small>`:''}</a>`).join('')}</div>`;
+}
 window.workOpenMyClient=function(id=''){
  if(!owner()||id&&!myClientRows().some(r=>r.id===id))return;
- myClientId=id;render();
+ myClientId=id;myClientProj='all';render();
 };
 window.workMyClientFilter=function(role){
  if(!owner())return;
  myClientRole=(role==='all'||myClientRole===role)?'all':role;
  render();
 };
+window.workMyClientProjFilter=function(proj){
+ if(!owner())return;
+ myClientProj=(proj==='all'||myClientProj===proj)?'all':proj;
+ render();
+};
 function myClientsView(){
  const all=myClientRows();
  const selected=myClientId?all.find(r=>r.id===myClientId):null;
  if(selected){
+  const events=(selected.events||[]).slice().sort((a,b)=>b.date.localeCompare(a.date));
+  const projNames=[...new Set(events.map(e=>e.project).filter(Boolean))];
+  const visibleEvents=myClientProj==='all'?events:events.filter(e=>e.project===myClientProj);
+  const totalEmails=events.reduce((s,e)=>s+(e.emails?.length||0),0);
+  const totalAtts=new Set(events.flatMap(e=>[...(e.attachments||[]),...(e.emails||[]).flatMap(em=>em.attachments||[])]).map(a=>a.fileId)).size;
   const logs=(selected.logs||[]).slice().sort((a,b)=>b.date.localeCompare(a.date));
   const meta=[selected.country?esc(selected.country):'',selected.contact?linkifyMailLine(selected.contact):''].filter(Boolean).join('<span class="work-dot-sep">·</span>');
+  const projFilterHtml=projNames.length?`<div class="work-seg-group work-ev-filter"><button type="button" class="work-seg-btn ${myClientProj==='all'?'is-active':''}" onclick="workMyClientProjFilter('all')">全部项目 ${events.length}</button>${projNames.map(p=>`<button type="button" class="work-seg-btn ${myClientProj===p?'is-active':''}" onclick="workMyClientProjFilter('${esc(p)}')">${esc(p)} ${events.filter(e=>e.project===p).length}</button>`).join('')}</div>`:'';
+  const eventsHtml=events.length?`<section class="work-customer-history">
+   <div class="work-customer-head"><h2>项目 / 事件档案 <small>${events.length} 项 · ${totalEmails} 封邮件${totalAtts?` · ${totalAtts} 个附件`:''}</small></h2>${projFilterHtml}</div>
+   ${visibleEvents.map(ev=>{
+    const ems=(ev.emails||[]).slice().sort((a,b)=>b.date.localeCompare(a.date));
+    const evAttMap=new Map();
+    for(const a of [...(ev.attachments||[]),...ems.flatMap(em=>em.attachments||[])])if(a?.fileId&&!evAttMap.has(a.fileId))evAttMap.set(a.fileId,a);
+    const allEvAtts=[...evAttMap.values()];
+    return `<details class="card work-comm-clean work-ev-card"><summary><div class="work-comm-summary"><span class="work-model-chip">${esc(ev.project)}</span><b>${esc(ev.title)}</b><span class="work-stage-badge ${myClientEvTone(ev.status)}">${esc(ev.status)}</span></div><div class="work-ev-meta"><span>${ems.length} 封邮件</span>${allEvAtts.length?`<span>📎 ${allEvAtts.length} 附件</span>`:''}<time class="work-comm-date">${ev.date}</time></div></summary>
+     <div class="work-comm-content">
+      ${ev.summary?`<div class="work-ev-summary"><span class="work-sec-label">事件进展与核心结论</span><p class="work-prose">${linkifyMailLine(ev.summary).replace(/\n/g,'<br>')}</p></div>`:''}
+      ${allEvAtts.length?`<div class="work-ev-atts"><span class="work-sec-label">相关附件 · ${allEvAtts.length} 份（已存入私有云盘，点击查看/下载）</span>${renderAttachmentChips(allEvAtts)}</div>`:''}
+      ${ems.length?`<div class="work-ev-emails"><span class="work-sec-label">往来邮件记录 · ${ems.length} 封（按时间倒序，点击展开原文）</span>${ems.map(em=>`<details class="work-sub-mail"><summary><div class="work-comm-summary"><span class="work-kind-pill ${em.kind==='我方回复'?'is-out':em.kind==='内部协调'?'is-mid':'is-in'}">${esc(em.kind)}</span><b>${esc(em.subject)}</b></div><div class="work-ev-meta">${em.attachments?.length?`<span>📎 ${em.attachments.length}</span>`:''}<time class="work-comm-date">${em.date}</time></div></summary>
+       <div class="work-sub-mail-body">
+        ${em.sender?`<div class="work-sub-mail-from">发件人：${linkifyMailLine(em.sender)}</div>`:''}
+        ${em.summary?`<div class="work-comm-lead">${linkifyMailLine(em.summary).replace(/\n/g,'<br>')}</div>`:''}
+        ${em.attachments?.length?renderAttachmentChips(em.attachments):''}
+        ${em.body?`<details class="work-mail-fold"><summary>查看邮件原文</summary>${formatRichMail(em.body,em.id)}</details>`:''}
+       </div>
+      </details>`).join('')}</div>`:''}
+      <div class="actions work-comm-actions"><button type="button" class="work-ghost-btn" onclick="workMyClientEventForm('${ev.id}')">编辑事件</button><button type="button" class="work-ghost-btn" onclick="workMyClientEventDelete('${ev.id}')">删除事件</button></div>
+     </div>
+    </details>`;
+   }).join('')}
+  </section>`:'';
   return `<section class="card work-profile-clean">
    <div class="work-customer-head">
     <div>
@@ -818,23 +872,30 @@ function myClientsView(){
     <tr><th>客户背景</th><td><p class="work-prose">${linkifyMailLine(selected.background||'待补充').replace(/\n/g,'<br>')}</p></td></tr>
    </tbody></table>
   </section>
+  ${eventsHtml}
   <section class="work-customer-history">
-   <div class="work-customer-head"><h2>进展与学习记录 <small>${logs.length} 条</small></h2></div>
+   <div class="work-customer-head"><h2>随手进展与跟学笔记 <small>${logs.length} 条</small></h2></div>
    ${logs.map(l=>`<details class="card work-comm-clean" open><summary><div class="work-comm-summary"><span class="work-kind-pill ${l.kind==='跟学心得'?'is-out':'is-in'}">${esc(l.kind)}</span><b>${esc(l.title)}</b></div><time class="work-comm-date">${l.date}</time></summary>
     <div class="work-comm-content">
      ${l.content?`<div class="work-comm-lead">${linkifyMailLine(l.content).replace(/\n/g,'<br>')}</div>`:''}
      <div class="actions work-comm-actions"><button type="button" class="work-ghost-btn" onclick="workMyClientLogForm('${l.id}')">编辑记录</button><button type="button" class="work-ghost-btn" onclick="workMyClientLogDelete('${l.id}')">删除</button></div>
     </div>
-   </details>`).join('')||'<section class="card empty">还没有进展或学习记录。点击右上角「＋ 记录进展 / 心得」记下项目推进、会议纪要或跟学收获。</section>'}
+   </details>`).join('')||'<section class="card empty">还没有随手笔记。可点右上角「＋ 记录进展 / 心得」记下会议纪要、待办或跟学复盘。</section>'}
   </section>`;
  }
  const term=query.trim().toLowerCase();
- const filtered=all.filter(r=>(myClientRole==='all'||r.role===myClientRole)&&(!term||[r.name,r.country,r.role,r.stage,r.ownerNote,r.products,r.opportunities,r.contact,r.currentProgress,r.background,...(r.logs||[]).flatMap(l=>[l.title,l.content])].join('\n').toLowerCase().includes(term)));
+ const filtered=all.filter(r=>(myClientRole==='all'||r.role===myClientRole)&&(!term||[r.name,r.country,r.role,r.stage,r.ownerNote,r.products,r.opportunities,r.contact,r.currentProgress,r.background,...(r.logs||[]).flatMap(l=>[l.title,l.content]),...(r.events||[]).flatMap(e=>[e.project,e.title,e.summary])].join('\n').toLowerCase().includes(term)));
  const seg=`<div class="work-seg-group"><button type="button" class="work-seg-btn ${myClientRole==='all'?'is-active':''}" onclick="workMyClientFilter('all')">全部 ${all.length}</button>${myClientRoles.map(rl=>`<button type="button" class="work-seg-btn ${myClientRole===rl?'is-active':''}" onclick="workMyClientFilter('${rl}')"><span class="work-seg-dot ${myClientRoleTone(rl)}"></span>${rl} ${all.filter(r=>r.role===rl).length}</button>`).join('')}</div>`;
- const bar=`<div class="card work-filter-bar">${seg}<span class="muted" style="margin-left:auto;font-size:12px">点击卡片查看详情与记录进展 · ${filtered.length}/${all.length}</span></div>`;
+ const bar=`<div class="card work-filter-bar">${seg}<span class="muted" style="margin-left:auto;font-size:12px">点击卡片查看项目事件、往来邮件与附件 · ${filtered.length}/${all.length}</span></div>`;
  if(!filtered.length)return `${bar}<section class="card empty">${all.length?'没有找到匹配的客户。':'点击右上角「＋ 新增客户」添加你负责或跟学的客户。'}</section>`;
  return `${bar}<div class="work-mc-grid">${filtered.map(r=>{
+  const evs=(r.events||[]).slice().sort((a,b)=>b.date.localeCompare(a.date));
+  const latestEv=evs[0];
   const latestLog=(r.logs||[]).slice().sort((a,b)=>b.date.localeCompare(a.date))[0];
+  const attCount=new Set(evs.flatMap(e=>[...(e.attachments||[]),...(e.emails||[]).flatMap(em=>em.attachments||[])]).map(a=>a.fileId)).size;
+  const footText=latestEv
+   ?`${evs.length} 个项目事件${attCount?` · 📎 ${attCount} 附件`:''} · 最新 ${latestEv.date}`
+   :(latestLog?`最近记录：${latestLog.date} · ${esc(latestLog.title)}`:'暂无项目事件记录');
   return `<article class="card work-mc-card" onclick="workOpenMyClient('${r.id}')">
    <div class="work-mc-head">
     <div>
@@ -853,12 +914,61 @@ function myClientsView(){
     ${r.opportunities?`<div><dt>潜在机会</dt><dd>${esc(r.opportunities)}</dd></div>`:''}
    </dl>
    <div class="work-mc-foot">
-    <span>${latestLog?`最近记录：${latestLog.date} · ${esc(latestLog.title)}`:`暂无进展记录`}</span>
+    <span>${footText}</span>
     <span class="work-mc-arrow">查看详情 ↗</span>
    </div>
   </article>`;
  }).join('')}</div>`;
 }
+window.workMyClientEventForm=function(evId=''){
+ if(!owner())return;
+ const client=myClientRows().find(x=>x.id===myClientId);
+ if(!client)return;
+ const old=(client.events||[]).find(x=>x.id===evId);
+ if(evId&&!old)return;
+ const ev=old||{id:'ev-'+uid().slice(0,12),project:'',title:'',status:'进行中',date:today(),summary:'',attachments:[],emails:[]};
+ show(`<h2>${old?'编辑项目事件':'新建项目事件'} · ${esc(client.name)}</h2><form id="workMyClientEventForm">
+  <div class="formgrid">
+   <label>所属项目/机型<input name="project" required maxlength="80" value="${esc(ev.project)}" placeholder="例如：UD-LTA 2.0 换料 / UD-LT3"></label>
+   <label>状态<select name="status">${workOptions(myClientEvStatuses,ev.status)}</select></label>
+  </div>
+  <div class="formgrid">
+   <label>事件标题<input name="title" required maxlength="160" value="${esc(ev.title)}" placeholder="例如：JC-STAR 认证资料提交"></label>
+   <label>最新日期<input name="date" type="date" required value="${esc(ev.date)}"></label>
+  </div>
+  <label>事件进展与核心结论<textarea name="summary" rows="6" maxlength="4000">${esc(ev.summary||'')}</textarea></label>
+  <p role="status"></p>
+  <div class="actions"><button type="submit" class="primary">保存事件</button></div>
+ </form>`);
+ const form=document.querySelector('#workMyClientEventForm');
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const f=new FormData(form),button=form.querySelector('[type=submit]'),status=form.querySelector('[role=status]');
+  if(button.disabled)return;
+  const value={...ev,project:workField(f,'project'),title:workField(f,'title'),status:workField(f,'status'),date:workField(f,'date'),summary:workField(f,'summary'),emails:ev.emails||[]};
+  if(!myClientEventOK(value)){status.textContent='请填写项目、标题与有效日期。';return}
+  button.disabled=true;
+  try{
+   const saved=await commit(w=>{
+    const row=(w.myClients||[]).find(x=>x.id===client.id);
+    if(!row)throw Error('客户档案不存在');
+    row.events=Array.isArray(row.events)?row.events:[];
+    const i=row.events.findIndex(x=>x.id===ev.id);
+    if(i<0)row.events.push(value);else row.events[i]=value;
+    if(!myClientOK(row))throw Error('项目事件超出上限');
+   });
+   if(!saved){status.textContent=saveFailMsg();return}
+   closeModal();render();
+  }catch(err){status.textContent=err.message||saveFailMsg()}finally{button.disabled=false}
+ };
+};
+window.workMyClientEventDelete=async function(evId){
+ if(!owner()||!myClientId||!confirm('删除这个项目事件？关联邮件附件文件仍保留在重要文件库中。'))return;
+ try{
+  if(await commit(w=>{const row=(w.myClients||[]).find(x=>x.id===myClientId);if(row)row.events=(row.events||[]).filter(x=>x.id!==evId)})){render();toast('已删除')}
+  else toast(saveFailMsg());
+ }catch(e){toast(e?.message||saveFailMsg())}
+};
 window.workMyClientForm=function(id=''){
  if(!owner())return;
  const old=myClientRows().find(x=>x.id===id);
@@ -1095,7 +1205,7 @@ function view(){
    ?`<button onclick="workOpenCustomer()">← 返回列表</button><button type="button" onclick="workCustomerForm('${customerId}')">编辑客户</button><button type="button" class="primary" onclick="workContactForm()">＋ 记录沟通</button>`
    :`<button type="button" onclick="workCustomerForm()">＋ 新增客户</button><details class="work-more-menu"><summary>更多 ▾</summary><div class="work-more-pop"><button type="button" onclick="this.closest('details').open=false;workTriggerAntigravityInquiries()">让 Antigravity 整理新邮件</button><button type="button" onclick="this.closest('details').open=false;workTriggerFollowupScan()">查邮箱跟进（批量）</button><button type="button" onclick="this.closest('details').open=false;workShowFollowupReport()">查看上次跟进排查</button><button type="button" onclick="this.closest('details').open=false;workInquiryForm()">粘贴单封整理</button><button type="button" onclick="this.closest('details').open=false;workOpenDueDiligence()">客户背调 SOP</button><button type="button" onclick="this.closest('details').open=false;workCheckInquiryTrigger()">检查桥接状态</button><button type="button" onclick="this.closest('details').open=false;workCopyBridgeHint()">复制桥接刷新指令</button></div></details>`;
  const myClientActions=myClientId
-  ?`<button type="button" onclick="workOpenMyClient()">← 返回列表</button><button type="button" onclick="workMyClientForm('${myClientId}')">编辑客户</button><button type="button" class="primary" onclick="workMyClientLogForm()">＋ 记录进展 / 心得</button>`
+  ?`<button type="button" onclick="workOpenMyClient()">← 返回列表</button><button type="button" onclick="workMyClientForm('${myClientId}')">编辑客户</button><button type="button" onclick="workMyClientEventForm()">＋ 新建项目事件</button><button type="button" class="primary" onclick="workMyClientLogForm()">＋ 记录进展 / 心得</button>`
   :`<button type="button" class="primary" onclick="workMyClientForm()">＋ 新增客户</button>`;
  const action=tab==='company'?backBtn:tab==='myClients'?(myClientId?myClientActions:backBtn+myClientActions):tab==='customers'?(customerId||inboxViewId?customerActions:backBtn+customerActions):tab==='odm'?backBtn+'<button type="button" class="primary" onclick="workOdmForm()">＋ 新增 ODM 客户</button>':tab==='trash'?backBtn:tab==='knowledgeCards'?backBtn+'<button class="primary" onclick="workKnowledgeForm()">＋ 知识卡片</button>':tab==='study'?backBtn+'<button type="button" onclick="workTab(\'knowledgeCards\')">知识卡片</button>'+(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?backBtn+'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':backBtn+`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
  const filter=tab==='overview'||tab==='company'?'':tab==='myClients'?(myClientId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索我负责的客户" placeholder="搜索客户名、型号、进展、对接人或学习记录" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='customers'?(customerId||inboxViewId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、地区、联系人或询盘主题" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='odm'?`<div class="work-customer-search"><input type="search" aria-label="搜索 ODM 客户" placeholder="搜索国家、客户、型号、联系人或备注" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':tab==='knowledgeCards'?'搜索术语、解释或例子':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
@@ -1743,6 +1853,20 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-mc-kv dd {margin:0;color:var(--ink);line-height:1.6;overflow-wrap:anywhere;white-space:pre-line}
 .work-mc-foot {margin-top:auto;padding-top:12px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted)}
 .work-mc-arrow {flex:none;color:var(--green,#2563eb);font-weight:500}
+.work-ev-filter {flex-wrap:wrap}
+.work-ev-meta {display:flex;align-items:center;gap:10px;flex:none;font-size:12px;color:var(--muted)}
+.work-ev-summary,.work-ev-atts,.work-ev-emails {display:grid;gap:8px}
+.work-att-list {display:flex;flex-wrap:wrap;gap:8px}
+.work-att-chip {display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:9px;border:1px solid var(--line);background:var(--bg,#f8f9fb);color:var(--ink);text-decoration:none;font-size:12.5px;transition:border-color .14s,background .14s}
+.work-att-chip:hover {border-color:var(--green,#2563eb);background:var(--accent-soft,#eef2ff);color:var(--green,#2563eb)}
+.work-att-chip b {font-weight:500;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.work-att-chip small {color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.work-sub-mail {border:1px solid var(--line);border-radius:11px;background:var(--bg,#f9fafb);overflow:hidden}
+.work-sub-mail > summary {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;cursor:pointer;list-style:none;font-size:13px}
+.work-sub-mail > summary:hover {background:rgba(15,23,42,.03)}
+.work-sub-mail-body {padding:12px 14px 14px;border-top:1px solid var(--line);background:var(--paper,#fff);display:grid;gap:10px}
+.work-sub-mail-from {font-size:12px;color:var(--muted)}
+.work-kind-pill.is-mid {background:#fef3c7;color:#b45309}
 @media(max-width:860px){.work-mc-grid{grid-template-columns:minmax(0,1fr)}}
 .work-save-pill {position:fixed;right:20px;bottom:20px;z-index:40;display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border-radius:999px;font-size:12.5px;font-weight:500;background:var(--ink,#222);color:#fff;box-shadow:0 6px 20px rgba(15,23,42,.18);pointer-events:none;transition:opacity .2s}
 .work-save-pill.is-saved {background:#15803d}
