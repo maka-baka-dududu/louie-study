@@ -920,7 +920,7 @@ window.workOpenSearchRecord=function(kind,id){
  openTrack(project);
  if(navigationProject!==project||page!=='track')return;
  window.workOpenCompany('');
- if(kind==='customer'){window.workTab('customers');window.workOpenCustomer(id);return}
+ if(kind==='customer'){window.workOpenCompany('cudy');window.workTab('customers');window.workOpenCustomer(id);return}
  if(kind==='odm'){window.workTab('odm');window.workOdmForm(id);return}
  if(kind==='knowledge'){
   window.workTab('knowledgeCards');
