@@ -720,7 +720,7 @@ const valid=validData;validData=function(data){if(!valid(data))return false;cons
 const isCudyCompany=id=>id==='cudy'||companyName(id).toLowerCase().includes('cudy');
 function activeWorkSections(){
  if(tab==='overview')return [['workOverview','overview','全部公司','◫']];
- return workSections.filter(([,s])=>(s!=='customers'&&s!=='odm')||company==='all'||isCudyCompany(company));
+ return workSections.filter(([,s])=>(s!=='overview'||company==='all')&&((s!=='customers'&&s!=='odm')||company==='all'||isCudyCompany(company)));
 }
 const previous=trackView;trackView=function(){return personalTrackId===project?view():previous()};const nav=projectNavItems;projectNavItems=function(){return navigationProject===project?activeWorkSections().map(s=>s[0]):nav()};
 const files=()=>db.materials.filter(m=>m.trackId===project&&matchesCompany(m)),notes=()=>state().notes.filter(n=>!n.archived&&matchesCompany(n)),sorted=rows=>rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.updatedAt.localeCompare(a.updatedAt));
