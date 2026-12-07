@@ -1,6 +1,19 @@
 /* Personal work notebook. Attachments use the existing authenticated Drive uploader. */
 (()=>{
-const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,lastCommitError='',queue=Promise.resolve();
+const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
+function setWorkSavePill(mode,text=''){
+ if(typeof document==='undefined'||!document.body)return;
+ if(optBadgeTimer){clearTimeout(optBadgeTimer);optBadgeTimer=null}
+ let el=document.getElementById('workSavePill');
+ if(!mode){el?.remove();return}
+ if(!el){el=document.createElement('div');el.id='workSavePill';el.className='work-save-pill';el.setAttribute('role','status');document.body.appendChild(el)}
+ el.className='work-save-pill is-'+mode;
+ el.innerHTML=(mode==='saving'?'<i class="work-save-dot"></i>':'')+esc(text);
+ if(mode==='saved'){optBadgeTimer=setTimeout(()=>{el.remove();optBadgeTimer=null},1800)}
+}
+if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){
+ window.addEventListener('beforeunload',e=>{if(optTimer||optFlushing||optPending.length){e.preventDefault();e.returnValue=''}});
+}
 function saveFailMsg(fallback='尚未保存，请重试。'){
  const err=String(lastCommitError||(typeof diskError==='string'?diskError:'')||'').trim();
  if(!err)return fallback;
@@ -347,8 +360,7 @@ window.workCustomerInlineEdit=function(id,field,td,multiline=false){
   if(!save||nextVal===orig){render();return}
   const preview=customerRows().map(x=>x.id===id?{...x,[field]:nextVal}:x);
   if(!customersOK(preview)){toast('内容过长或格式无效');render();return}
-  try{if(await commit(w=>{w.customers=(w.customers||[]).map(x=>x.id===id?{...x,[field]:nextVal}:x)})){toast('已保存');render()}else{toast(saveFailMsg());render()}}
-  catch(e){toast(e?.message||saveFailMsg());render()}
+  commitOptimistic(w=>{w.customers=(w.customers||[]).map(x=>x.id===id?{...x,[field]:nextVal}:x)},'已保存');
  };
  el.addEventListener('blur',()=>finish(true));
  el.addEventListener('keydown',e=>{
@@ -370,8 +382,7 @@ window.workCustomerInlineStage=function(id,td){
   if(done)return;done=true;
   const nextVal=sel.value;
   if(!save||nextVal===orig){render();return}
-  try{if(await commit(w=>{w.customers=(w.customers||[]).map(x=>x.id===id?{...x,stage:nextVal}:x)})){toast('已更新阶段');render()}else{toast(saveFailMsg());render()}}
-  catch(e){toast(e?.message||saveFailMsg());render()}
+  commitOptimistic(w=>{w.customers=(w.customers||[]).map(x=>x.id===id?{...x,stage:nextVal}:x)},'已更新阶段');
  };
  sel.addEventListener('change',()=>finish(true));
  sel.addEventListener('blur',()=>finish(false));
@@ -778,8 +789,7 @@ window.workOdmInlineEdit=function(id,field,td,multiline=false){
   if(!save||nextVal===orig){render();return}
   const preview=odmRows().map(x=>x.id===id?{...x,[field]:nextVal}:x);
   if(!odmRowsOK(preview)){toast('内容过长或格式无效');render();return}
-  try{if(await commit(w=>{w.odmCustomers=(w.odmCustomers||[]).map(x=>x.id===id?{...x,[field]:nextVal}:x)})){toast('已保存');render()}else{toast(saveFailMsg());render()}}
-  catch(e){toast(e?.message||saveFailMsg());render()}
+  commitOptimistic(w=>{w.odmCustomers=(w.odmCustomers||[]).map(x=>x.id===id?{...x,[field]:nextVal}:x)},'已保存');
  };
  el.addEventListener('blur',()=>finish(true));
  el.addEventListener('keydown',e=>{
@@ -801,8 +811,7 @@ window.workOdmInlineSelect=function(id,td){
   if(done)return;done=true;
   const nextVal=sel.value;
   if(!save||nextVal===orig){render();return}
-  try{if(await commit(w=>{w.odmCustomers=(w.odmCustomers||[]).map(x=>x.id===id?{...x,status:nextVal}:x)})){toast('已更新状态');render()}else{toast(saveFailMsg());render()}}
-  catch(e){toast(e?.message||saveFailMsg());render()}
+  commitOptimistic(w=>{w.odmCustomers=(w.odmCustomers||[]).map(x=>x.id===id?{...x,status:nextVal}:x)},'已更新状态');
  };
  sel.addEventListener('change',()=>finish(true));
  sel.addEventListener('blur',()=>finish(false));
@@ -1017,7 +1026,86 @@ function recordList(){const rows=sorted(notes().filter(n=>n.kind===tab&&matchesQ
 function trashList(){const rows=sorted(state().notes.filter(n=>n.archived&&matchesCompany(n)&&matchesQuery(n)));return `<section class="card work-trash">${rows.map(n=>`<div class="row"><div><b>${esc(n.title)}</b><small>${esc(n.date)} · ${kinds[n.kind]} · ${esc(companyName(n.companyId))}</small></div><button onclick="archiveWorkNote('${n.id}',false)">恢复</button></div>`).join('')||'<p class="empty">'+(query?'没有找到匹配记录。':'回收站为空。')+'</p>'}</section>`}
 function fileList(){return `<section class="card">${files().filter(matchesQuery).slice().reverse().map(m=>`<div class="row"><div><b>${esc(m.title)}</b><small>${esc(m.fileName||m.subject||'')} · ${esc(m.created||'')} · ${esc(companyName(m.companyId))}</small>${m.note?`<p class="session-note">${esc(m.note)}</p>`:''}</div><div class="actions"><button onclick="openMaterial(${esc(JSON.stringify(m.id))})">查看</button><button onclick="workDownloadFile(${esc(JSON.stringify(m.id))})">下载</button><button onclick="workFileForm(${esc(JSON.stringify(m.id))})">编辑资料</button></div></div>`).join('')||'<p class="empty">上传重要文件，保留原格式并同步到私人云盘。</p>'}</section>`}
 window.workDownloadFile=async function(id){if(!owner())return;try{const m=files().find(m=>m.id===id);if(!m)return;if(m.fileId&&m.size>128*1024*1024){const a=document.createElement('a');a.href='/api/files/'+encodeURIComponent(m.fileId);a.download=m.fileName||m.title;a.click();return}if(!m.fileId){openMaterial(id);return}const blob=await fileOp('get',m.fileId);if(!blob)throw Error('文件未找到');const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=m.fileName||m.title;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}catch(e){toast(e.message||'下载未完成，请重试。')}};
-async function commit(change){if(!owner())return false;const applyOnce=async()=>{if(typeof diskQueue!=='undefined')await diskQueue.catch(()=>{});lastCommitError='';if(typeof diskError!=='undefined')diskError='';const previous=db.personal.workSpace,previousMaterials=db.materials,next=structuredClone(state()),materials=db.materials.slice();change(next,materials);db.personal.workSpace=next;db.materials=materials;if(typeof validData==='function'&&!validData(db)){db.materials=previousMaterials;if(previous===undefined)delete db.personal.workSpace;else db.personal.workSpace=previous;lastCommitError='数据校验未通过，未覆盖云端';return false}try{const ok=await save();if(!ok){db.materials=previousMaterials;if(previous===undefined)delete db.personal.workSpace;else db.personal.workSpace=previous;lastCommitError=(typeof diskError==='string'&&diskError)||lastCommitError}return ok}catch(e){db.materials=previousMaterials;if(previous===undefined)delete db.personal.workSpace;else db.personal.workSpace=previous;lastCommitError=e?.message||(typeof diskError==='string'&&diskError)||'';throw e}};const run=async()=>{for(let attempt=0;attempt<3;attempt++){const ok=await applyOnce();if(ok)return true;const err=String(lastCommitError||(typeof diskError==='string'?diskError:''));if(/409|其他设备已更新|快照整理中/.test(err)){if(/快照整理中/.test(err))await new Promise(r=>setTimeout(r,800));if(await refreshWorkFromCloud())continue;return false}if(/私人记录未保存|502|503|服务暂时未就绪/.test(err)&&attempt<2){await new Promise(r=>setTimeout(r,700*(attempt+1)));continue}return false}return false};const job=queue.then(run,run);queue=job.catch(()=>{});return job}
+async function flushOptimisticNow(){
+ if(optTimer){clearTimeout(optTimer);optTimer=null}
+ if(optFlushing)return optFlushing;
+ if(!optPending.length)return true;
+ const runFlush=async()=>{
+  while(optPending.length){
+   const batch=optPending.splice(0);
+   const lastLabel=batch[batch.length-1]?.label||'已保存';
+   const snapshotAfterBatch=structuredClone(state());
+   setWorkSavePill('saving','正在同步云端…');
+   let savedOK=false;
+   for(let attempt=0;attempt<3;attempt++){
+    if(typeof diskQueue!=='undefined')await diskQueue.catch(()=>{});
+    lastCommitError='';if(typeof diskError!=='undefined')diskError='';
+    try{
+     const ok=await save();
+     if(ok){savedOK=true;break}
+     lastCommitError=(typeof diskError==='string'&&diskError)||lastCommitError;
+    }catch(e){lastCommitError=e?.message||(typeof diskError==='string'&&diskError)||''}
+    const err=String(lastCommitError||(typeof diskError==='string'?diskError:''));
+    if(/409|其他设备已更新|快照整理中/.test(err)){
+     if(/快照整理中/.test(err))await new Promise(r=>setTimeout(r,800));
+     if(await refreshWorkFromCloud()){
+      const replayed=structuredClone(state());
+      for(const item of [...batch,...optPending])item.change(replayed);
+      db.personal.workSpace=replayed;
+      continue;
+     }
+     break;
+    }
+    if(/私人记录未保存|502|503|服务暂时未就绪/.test(err)&&attempt<2){
+     await new Promise(r=>setTimeout(r,700*(attempt+1)));
+     continue;
+    }
+    break;
+   }
+   if(savedOK){
+    if(optPending.length){
+     optBase=snapshotAfterBatch;
+     continue;
+    }
+    optBase=null;
+    setWorkSavePill('saved','✓ '+lastLabel);
+    return true;
+   }
+   if(optBase===null||optBase===undefined)delete db.personal.workSpace;
+   else db.personal.workSpace=optBase;
+   optPending=[];optBase=null;
+   setWorkSavePill('');
+   toast(saveFailMsg());
+   render();
+   return false;
+  }
+  return true;
+ };
+ optFlushing=queue.then(runFlush,runFlush).finally(()=>{optFlushing=null});
+ queue=optFlushing.catch(()=>{});
+ return optFlushing;
+}
+function commitOptimistic(change,label='已保存'){
+ if(!owner())return false;
+ const prev=db.personal.workSpace;
+ const next=structuredClone(state());
+ change(next);
+ db.personal.workSpace=next;
+ if(typeof validData==='function'&&!validData(db)){
+  if(prev===undefined)delete db.personal.workSpace;else db.personal.workSpace=prev;
+  toast('内容过长或格式无效');render();return false;
+ }
+ if(!optFlushing&&!optPending.length)optBase=prev===undefined?undefined:structuredClone(prev);
+ optPending.push({change,label});
+ render();
+ setWorkSavePill('saving','正在同步云端…');
+ if(!optFlushing){
+  if(optTimer)clearTimeout(optTimer);
+  optTimer=setTimeout(()=>{optTimer=null;void flushOptimisticNow()},220);
+ }
+ return true;
+}
+async function commit(change){if(!owner())return false;if(optTimer||optFlushing||optPending.length)await flushOptimisticNow();const applyOnce=async()=>{if(typeof diskQueue!=='undefined')await diskQueue.catch(()=>{});lastCommitError='';if(typeof diskError!=='undefined')diskError='';const previous=db.personal.workSpace,previousMaterials=db.materials,next=structuredClone(state()),materials=db.materials.slice();change(next,materials);db.personal.workSpace=next;db.materials=materials;if(typeof validData==='function'&&!validData(db)){db.materials=previousMaterials;if(previous===undefined)delete db.personal.workSpace;else db.personal.workSpace=previous;lastCommitError='数据校验未通过，未覆盖云端';return false}try{const ok=await save();if(!ok){db.materials=previousMaterials;if(previous===undefined)delete db.personal.workSpace;else db.personal.workSpace=previous;lastCommitError=(typeof diskError==='string'&&diskError)||lastCommitError}return ok}catch(e){db.materials=previousMaterials;if(previous===undefined)delete db.personal.workSpace;else db.personal.workSpace=previous;lastCommitError=e?.message||(typeof diskError==='string'&&diskError)||'';throw e}};const run=async()=>{for(let attempt=0;attempt<3;attempt++){const ok=await applyOnce();if(ok)return true;const err=String(lastCommitError||(typeof diskError==='string'?diskError:''));if(/409|其他设备已更新|快照整理中/.test(err)){if(/快照整理中/.test(err))await new Promise(r=>setTimeout(r,800));if(await refreshWorkFromCloud())continue;return false}if(/私人记录未保存|502|503|服务暂时未就绪/.test(err)&&attempt<2){await new Promise(r=>setTimeout(r,700*(attempt+1)));continue}return false}return false};const job=queue.then(run,run);queue=job.catch(()=>{});return job}
 window.workNoteForm=function(id,kind='study'){if(!owner())return;const old=state().notes.find(n=>n.id===id);if(id&&!old)return;const n=old||{id:uid(),kind:Object.hasOwn(kinds,kind)?kind:'study',date:today(),title:'',content:'',actions:'',archived:false,updatedAt:'',companyId:defaultCompany(),notebookId:notebook==='_unfiled'?'':notebook};show(`<div class="work-editor-heading"><span class="eyebrow">${n.kind==='study'?'NOTEBOOK':'WORK NOTES'}</span><h2>${old?'编辑':n.kind==='study'?'写':'新增'}${n.kind==='study'?'笔记':'会议记录'}</h2></div><form id="workNoteForm" class="work-editor"><details class="work-editor-settings"><summary><span>笔记设置</span><small>${esc(notebooks().find(b=>b.id===n.notebookId)?.title||companyName(n.companyId))} · ${esc(n.date)}</small></summary><div class="work-editor-meta"><label>所属公司<select name="companyId">${companyOptions(n.companyId||'',false,true)}</select></label><label>笔记本<select name="notebookId"><option value="">未归入笔记本</option>${notebooks().map(b=>`<option value="${b.id}" ${n.notebookId===b.id?'selected':''}>${esc(b.title)}</option>`).join('')}</select></label><label>分类<select name="kind">${Object.entries(kinds).filter(([key])=>key!=='reflection'||old?.kind==='reflection').map(([key,label])=>`<option value="${key}" ${n.kind===key?'selected':''}>${label}</option>`).join('')}</select></label><label>日期<input name="date" type="date" value="${esc(n.date)}" required></label></div></details><div class="work-editor-paper"><label class="work-editor-title"><span class="work-editor-sr">标题</span><input name="title" maxlength="160" value="${esc(n.title)}" required placeholder="给这篇笔记起个标题" aria-label="笔记标题"></label><label class="work-editor-content"><span class="work-editor-sr">正文</span><textarea name="content" maxlength="30000" placeholder="从这里开始记录知识、想法与心得…" aria-label="笔记正文">${esc(n.content)}</textarea></label><details class="work-editor-followup" ${n.actions?'open':''}><summary>后续行动 <small>选填</small></summary><label><span class="work-editor-sr">后续行动</span><textarea name="actions" rows="2" maxlength="5000" placeholder="需要继续了解或实践的事…">${esc(n.actions)}</textarea></label></details></div><div class="work-editor-footer"><p id="workNoteStatus" role="status"></p><button class="primary" type="submit">保存笔记</button></div></form>`);let busy=false;document.querySelector('#workNoteForm').onsubmit=async e=>{e.preventDefault();if(busy)return;const f=new FormData(e.target),value={...n,companyId:String(f.get('companyId')||''),notebookId:String(f.get('notebookId')||''),kind:String(f.get('kind')),date:String(f.get('date')),title:String(f.get('title')||'').trim(),content:String(f.get('content')||'').trim(),actions:String(f.get('actions')||'').trim(),updatedAt:new Date().toISOString()},status=document.querySelector('#workNoteStatus'),button=e.target.querySelector('button');if(!noteOK(value)){status.textContent='请检查分类、标题和日期。';return}if(!old&&state().notes.length>=5000){status.textContent='记录已达上限，请先备份整理。';return}busy=true;button.disabled=true;try{if(await commit(w=>{const i=w.notes.findIndex(x=>x.id===n.id);if(i<0)w.notes.push(value);else w.notes[i]=value})){closeModal();render()}else status.textContent='未保存，请重试。'}catch{status.textContent='未保存，请重试。'}finally{busy=false;button.disabled=false}}};
 window.workFileForm=function(id){if(!owner())return;const old=db.materials.find(m=>m.id===id&&m.trackId===project);if(id&&!old)return;const m=old||{id:uid(),title:'',companyId:defaultCompany(),note:''};show(`<h2>${old?'编辑工作文件':'上传工作文件'}</h2><form id="workFileForm"><label>所属公司<select name="companyId">${companyOptions(m.companyId||'')}</select></label><label>名称<input name="title" maxlength="160" value="${esc(m.title)}" placeholder="留空则使用原文件名"></label>${old?'':'<label>文件<input name="file" type="file" required></label><small class="muted">单份最多20 GiB，保留原格式。</small>'}<label>备注<textarea name="note" maxlength="3000">${esc(m.note||'')}</textarea></label><p id="workFileStatus" role="status"></p><button class="primary">${old?'保存修改':'上传并保存'}</button></form>`);let busy=false,staged=null;const fileId=uid();document.querySelector('#workFileForm').onsubmit=async event=>{event.preventDefault();if(busy)return;const f=new FormData(event.target),file=staged?.file||f.get('file'),companyId=String(f.get('companyId')||''),title=String(f.get('title')||'').trim()||old?.title||file?.name?.slice(0,160),note=String(f.get('note')||'').trim(),status=document.querySelector('#workFileStatus'),button=event.target.querySelector('button');if(!companyOK(companyId)||!title||title.length>160||note.length>3000)return;if(!old&&(!file?.size||file.size>20*1024*1024*1024)){status.textContent='请选择非空文件，单份最多20 GiB。';return}busy=true;button.disabled=true;try{if(!old&&!staged){status.textContent='正在上传…';await fileOp('put',fileId,file);staged={file};event.target.elements.file.disabled=true}const value=old?{...old,title,note,companyId}:{id:m.id,trackId:project,title,note,companyId,subject:'重要文件',tags:'工作文件',fileId,fileName:file.name,mime:file.type||'application/octet-stream',size:file.size,current:0,total:0,unit:'份',status:'已完成',created:today()};if(await commit((w,materials)=>{const i=materials.findIndex(x=>x.id===m.id);if(i<0)materials.push(value);else materials[i]=value})){closeModal();render()}else status.textContent=staged?'文件已上传，归档信息尚未保存，请保留窗口重试。':'尚未保存，请重试。'}catch(e){status.textContent=e.message||'尚未保存，请重试。'}finally{busy=false;button.disabled=false}}};
 window.workCompanyForm=function(id){
@@ -1446,6 +1534,10 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-dd-card h4 {margin:0 0 8px;font-size:13.5px;color:var(--ink)}
 .work-dd-card ul {margin:0;padding-left:18px;display:grid;gap:6px;font-size:12.5px;line-height:1.65;color:var(--muted)}
 @media(max-width:720px){.work-dd-inputs,.work-dd-grid{grid-template-columns:minmax(0,1fr)}}
+.work-save-pill {position:fixed;right:20px;bottom:20px;z-index:40;display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border-radius:999px;font-size:12.5px;font-weight:500;background:var(--ink,#222);color:#fff;box-shadow:0 6px 20px rgba(15,23,42,.18);pointer-events:none;transition:opacity .2s}
+.work-save-pill.is-saved {background:#15803d}
+.work-save-dot {width:7px;height:7px;border-radius:50%;background:#fde047;display:inline-block;animation:workPulse 1s ease-in-out infinite}
+@keyframes workPulse {0%,100%{opacity:.4;transform:scale(.85)}50%{opacity:1;transform:scale(1.1)}}
 @media(max-width:560px){
  .work-customer-columns {grid-template-columns:minmax(0,1fr)}
  .work-entrance,.work-customer-row {padding:12px;gap:8px}

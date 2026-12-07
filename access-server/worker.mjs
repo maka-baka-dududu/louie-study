@@ -110,7 +110,7 @@ function cacheSnapshot(env,reference,raw){
  const cache=env.snapshotCache;
  if(!cache||!Number.isInteger(reference.revision)||raw.length>4*1024*1024)return;
  if(cache.entry?.revision>reference.revision)return;
- cache.entry={driveId:reference.driveId,revision:reference.revision,raw,until:Date.now()+30_000};
+ cache.entry={driveId:reference.driveId,revision:reference.revision,raw,until:Date.now()+1_800_000};
 }
 async function document(env,reference){
  if(!reference.driveId)throw Error('私人资料迁移与发布尚未完成');
@@ -244,5 +244,40 @@ const identity=await session(tokenFrom(request),env);if(!identity)return ['/', '
  if(path.startsWith('/api/')||['/site-public.json','/travel-public.json'].includes(path)||path.startsWith('/travel-media/'))return await executeAPI(request,env,identity,privateAPI?path.replace('/api/private/','/api/'):path);
  if(path.startsWith('/site-files/')||path.includes('..')||path.includes('%'))return fail('不存在',404);
  const safe=path==='/naiwa.png'||path==='/'||path==='/private'||path==='/private-recovery'||/^\/[\w-]+\.(?:html|css|js|json|txt)$/.test(path)||path.startsWith('/travel-assets/')||path.startsWith('/vendor/');if(!safe)return fail('不存在',404);
- const protectedUI=new Set(['private-player-check.html','index.html','bootstrap.js','app.js','personal-ui.js','practice-ui.js','language-ui.js','studio-ui.js','profile-files-ui.js','algorithms-ui.js','travel-ui.js','travel-plan.js','access-ui.js','drive-core.js','teacher-ui.js','galaxy-ui.js','exam-research-ui.js','naiwa-ui.js','naiwa.png','responsive-ui.js','discipline-ui.js','private-space-ui.js','work-ui.js','private-media.js','private-photo-cache.js','upload-preparation.js','private-media-sw.js','daily-checklist-ui.js','site-search-ui.js','passkey-ui.js','vault-core.js','vault-data.js','vault-ui.js']);const name=path==='/'||path==='/private'||path==='/private-recovery'?'index.html':path.slice(1);const remote=protectedUI.has(name)?'private-ui/'+name:name;const assetURL='https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+'/'+remote;const response=await staticCode(assetURL,ctx);const headers=new Headers(response.headers);headers.set('Cache-Control','private, no-store');headers.delete('Set-Cookie');headers.delete('Content-Disposition');headers.delete('Content-Security-Policy');headers.set('Content-Security-Policy',"frame-ancestors 'self'; base-uri 'self'; object-src 'none'");headers.set('Content-Type',({'png':'image/png','js':'text/javascript; charset=utf-8','html':'text/html; charset=utf-8','css':'text/css; charset=utf-8','json':'application/json; charset=utf-8'})[name.split('.').pop()]||'text/plain; charset=utf-8');headers.set('X-Content-Type-Options','nosniff');if(path==='/private-media-sw.js')headers.set('Service-Worker-Allowed','/');return new Response(response.body,{status:response.status,headers});
+ const protectedUI=new Set(['private-player-check.html','index.html','bootstrap.js','app.js','personal-ui.js','practice-ui.js','language-ui.js','studio-ui.js','profile-files-ui.js','algorithms-ui.js','travel-ui.js','travel-plan.js','access-ui.js','drive-core.js','teacher-ui.js','galaxy-ui.js','exam-research-ui.js','naiwa-ui.js','naiwa.png','responsive-ui.js','discipline-ui.js','private-space-ui.js','work-ui.js','private-media.js','private-photo-cache.js','upload-preparation.js','private-media-sw.js','daily-checklist-ui.js','site-search-ui.js','passkey-ui.js','vault-core.js','vault-data.js','vault-ui.js']);
+ const name=path==='/'||path==='/private'||path==='/private-recovery'?'index.html':path.slice(1);
+ const remote=protectedUI.has(name)?'private-ui/'+name:name;
+ const assetURL='https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+'/'+remote;
+ const assetTag=String(env.ASSET_COMMIT||'').slice(0,12);
+ const wantInlineBoot=path==='/'&&request.method==='GET';
+ const [response,bootRes]=wantInlineBoot
+  ?await Promise.all([staticCode(assetURL,ctx),executeAPI(new Request(url.origin+'/api/bootstrap',{method:'GET'}),env,identity,'/api/bootstrap').catch(()=>null)])
+  :[await staticCode(assetURL,ctx),null];
+ const headers=new Headers(response.headers);
+ const immutableAsset=!!(assetTag&&url.searchParams.get('v')===assetTag&&name!=='private-media-sw.js'&&!name.endsWith('.html'));
+ headers.set('Cache-Control',immutableAsset?'private, max-age=31536000, immutable':'private, no-store');
+ headers.delete('Set-Cookie');headers.delete('Content-Disposition');headers.delete('Content-Security-Policy');
+ headers.set('Content-Security-Policy',"frame-ancestors 'self'; base-uri 'self'; object-src 'none'");
+ headers.set('Content-Type',({'png':'image/png','js':'text/javascript; charset=utf-8','html':'text/html; charset=utf-8','css':'text/css; charset=utf-8','json':'application/json; charset=utf-8'})[name.split('.').pop()]||'text/plain; charset=utf-8');
+ headers.set('X-Content-Type-Options','nosniff');
+ if(path==='/private-media-sw.js')headers.set('Service-Worker-Allowed','/');
+ if(name==='index.html'&&response.ok&&request.method==='GET'){
+  let html=await response.text();
+  if(assetTag){
+   html=html
+    .replace('href="app.js?v=travel-nav-stats"','href="app.js?v='+assetTag+'"')
+    .replace('href="practice.css?v=chord-memory"','href="practice.css?v='+assetTag+'"')
+    .replace('href="studio.css?v=fitness-program-1"','href="studio.css?v='+assetTag+'"')
+    .replace('href="travel.css?v=travel-nav-stats"','href="travel.css?v='+assetTag+'"')
+    .replace('src="bootstrap.js?v=auth-startup-2"','src="bootstrap.js?v='+assetTag+'"');
+  }
+  let inject='<script>window.LouieAssetCommit='+JSON.stringify(assetTag)+';</script>';
+  if(bootRes?.ok){
+   const safeBoot=(await bootRes.text()).replace(/</g,'\\u003c').replace(/>/g,'\\u003e').replace(/&/g,'\\u0026').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
+   inject+='<script id="louie-inline-bootstrap" type="application/json">'+safeBoot+'</script>';
+  }
+  html=html.replace('<script src="bootstrap.js',inject+'<script src="bootstrap.js');
+  return new Response(html,{status:response.status,headers});
+ }
+ return new Response(request.method==='HEAD'?null:response.body,{status:response.status,headers});
  }catch(error){return json({error:'服务暂时未就绪，未修改原始资料',code:/^DRIVE_[A-Z_]+_[0-9]{3}$/.test(error.code||'')?error.code:'PRIVATE_STORAGE_UNAVAILABLE'},503)}}};
