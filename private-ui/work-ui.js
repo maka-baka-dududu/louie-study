@@ -207,9 +207,10 @@ function shortRevenue(text){
  const s=String(text||'').trim();
  if(!s)return '—';
  if(/^(未公开|无法核查|待核查|未知)/.test(s))return s.match(/^(未公开|无法核查|待核查|未知)/)[1];
- const m=s.match(/(?:约\s*)?(?:\$|US\$|USD|€|£|¥)?\s*\d[\d.,]*(?:\s*[-–~]\s*\d[\d.,]*)?\s*(?:亿|万|百万|千万|B|M|K|亿美元|万美元|亿卢布|万卢布|欧元|美元|人民币|RMB)?(?:\s*(?:卢布|美元|欧元|英镑|人民币|USD|EUR|GBP|RMB))?/i);
- if(m&&m[0].trim().length>=2){const raw=m[0].trim();if(!/^20\d{2}$/.test(raw))return raw}
- return s.replace(/[（(][^）)]*[）)]/g,'').split(/[；;。，,]/)[0].trim().slice(0,18)||'—';
+ const cleaned=s.replace(/^20\d{2}\s*年?(?:合并)?营收\s*(?:约\s*)?/,'').replace(/^(?:估算|约)\s*/,'');
+ const m=cleaned.match(/(?:NT\$|US\$|USD|AED|EUR|GBP|RMB|\$|€|£|¥)?\s*\d[\d.,]*(?:\s*[-–~]\s*\d[\d.,]*)?\+?\s*(?:亿美元|万美元|亿卢布|万卢布|亿日元|亿元人民币|亿元|亿|万|百万|千万|B|M|K|欧元|美元|人民币|RMB)?(?:\s*(?:卢布|美元|欧元|英镑|人民币|日元|USD|EUR|GBP|RMB|AED))?/i);
+ if(m&&m[0].trim().length>=2){const raw=m[0].trim().replace(/亿元人民币/,'亿元');if(!/^20\d{2}$/.test(raw))return raw}
+ return cleaned.replace(/[（(][^）)]*[）)]/g,'').split(/[；;。，,]/)[0].trim().slice(0,14)||'—';
 }
 function shortScale(text){
  const s=String(text||'').trim();
@@ -234,9 +235,9 @@ function shortModelChips(text){
  const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n').map(s=>s.replace(/^\s*(?:\d+[.)、]\s*|[-*•]\s*)/,'').trim()).filter(Boolean);
  if(!lines.length)return '<span class="muted">—</span>';
  return `<div class="work-chip-row">${lines.slice(0,2).map(l=>{
-  const code=l.split(/\s*(?:—|–| - |：|:)\s*/)[0].trim();
+  const code=l.split(/\s*(?:—|–| - |：|:)\s*/)[0].replace(/[（(][^）)]*[）)]/g,'').trim();
   const muted=/^(待确认|无需匹配)/.test(code);
-  return `<span class="work-model-chip ${muted?'is-muted':''}">${esc(code)}</span>`;
+  return `<span class="work-model-chip ${muted?'is-muted':''}" title="${esc(code)}">${esc(code)}</span>`;
  }).join('')}</div>`;
 }
 function formatBackgroundBlocks(text){
@@ -1667,8 +1668,10 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-customer-table td b {display:block;font-size:13.5px;line-height:1.4}
 .work-customer-table td small {display:block;font-size:11.5px;color:var(--muted);margin-top:4px;white-space:nowrap}
 .work-inquiry-table {table-layout:fixed;width:100%;min-width:860px}
-.work-inquiry-table th,.work-inquiry-table td {padding:12px 10px;overflow-wrap:anywhere;vertical-align:middle}
-.work-chip-row {display:flex;flex-wrap:wrap;gap:5px}
+.work-inquiry-table th,.work-inquiry-table td {padding:12px 10px;overflow-wrap:anywhere;vertical-align:middle;overflow:hidden}
+.work-chip-row {display:flex;flex-wrap:wrap;gap:5px;min-width:0;max-width:100%;overflow:hidden}
+.work-inquiry-table .work-model-chip {display:inline-block;max-width:100%;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.work-inquiry-table .work-col-nowrap {overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .work-model-chip.is-muted {background:var(--bg,#f3f4f6);color:var(--muted);font-weight:500}
 .work-compact-val {font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 .work-customs-tag {display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap}

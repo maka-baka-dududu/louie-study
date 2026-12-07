@@ -21,6 +21,16 @@ function normalizeSubj(subj){
  while(s!==prev){prev=s;s=s.replace(/^(?:re|fw|fwd|回复|答复|转发|tr|aw|sv)\s*[:：]\s*/i,'').trim()}
  return s.toLowerCase().replace(/\s+/g,' ');
 }
+const RECEIPT_SUBJ_RE=/^(?:对方已(?:经)?阅读|已读回执|阅读回执|已读|read|undeliverable|delivery status notification|mail delivery failed|returned mail|return receipt|auto-reply|automatic reply|out of office)\s*[:：]?/i;
+const RECEIPT_META_RE=/(?:对方已(?:经)?阅读|已读回执|阅读回执|退信|mailer-daemon|postmaster@|no-reply@mailsupport\.aliyun\.com)/i;
+const RECEIPT_BODY_RE=/(?:对方已经阅读您在|对方已阅读您在|您发给.*的邮件已被阅读|this is a (?:return )?receipt for the mail|was read on\s+\d|your message[\s\S]{0,240}was read|displayed on the recipient)/i;
+function isReceiptOrBounce({sender='',subject='',body='',summary=''}){
+ const s=String(subject||'').trim(),f=String(sender||'').trim(),b=String(body||'').trim(),m=String(summary||'').trim();
+ if(RECEIPT_SUBJ_RE.test(s)||RECEIPT_META_RE.test(s+' '+f))return true;
+ if(RECEIPT_BODY_RE.test(b.slice(0,1200))||RECEIPT_BODY_RE.test(m))return true;
+ return false;
+}
+
 function isMailAlreadyArchived(customers,{sender='',subject='',date='',kind='',mail=''}){
  const list=Array.isArray(customers)?customers:[];
  if(!list.length)return false;
@@ -129,7 +139,7 @@ export async function inquiryInboxRoute(request,env,identity,H){
   const sender=typeof raw?.sender==='string'?raw.sender.trim().slice(0,200):'';
   const subject=typeof raw?.subject==='string'?raw.subject.trim().slice(0,200):'无主题邮件';
   const folder=typeof raw?.folder==='string'?raw.folder.trim().slice(0,120):'Cudy / 客户 / 开发信';
-  if(handled.has(messageId)||existingIds.has(messageId)||existingFps.has(fingerprint)||isMailAlreadyArchived(work.customers,{sender,subject,date,mail})){handled.add(messageId);skipped++;continue}
+  if(handled.has(messageId)||existingIds.has(messageId)||existingFps.has(fingerprint)||isReceiptOrBounce({sender,subject,body:mail})||isMailAlreadyArchived(work.customers,{sender,subject,date,mail})){handled.add(messageId);skipped++;continue}
   if(inbox.length>=100){skipped++;continue}
   inbox.push({id:'inq-'+fingerprint.slice(0,16),messageId,fingerprint,folder,date,sender,subject,mail,syncedAt:now});
   existingIds.add(messageId);existingFps.add(fingerprint);added++;
@@ -246,7 +256,7 @@ export async function inquiryApplyRoute(request,env,identity,H){
     if(a.inboxId)work.inquiryInbox=work.inquiryInbox.filter(x=>x.id!==a.inboxId);
     if(msgId){handled.add(msgId);work.inquiryInbox=work.inquiryInbox.filter(x=>x.messageId!==msgId)}
    };
-   if((fp&&work.customers.some(r=>(r.history||[]).some(e=>e.inquiryFingerprint===fp)))||(msgId&&handled.has(msgId))){clearPending();continue}
+   if((fp&&work.customers.some(r=>(r.history||[]).some(e=>e.inquiryFingerprint===fp)))||(msgId&&handled.has(msgId))||isReceiptOrBounce({sender:c.email||'',subject,body:bodyText,summary})){clearPending();continue}
    const entry={id:'h-'+crypto.randomUUID().slice(0,12),date,kind,subject,summary,...(questions?{questions}:{}),body:bodyText,source,...(fp?{inquiryFingerprint:fp}:{})};
    const email=typeof c.email==='string'?c.email.trim().slice(0,200):'';
    const name=typeof c.name==='string'&&c.name.trim()?c.name.trim().slice(0,120):(email||'待确认客户');
