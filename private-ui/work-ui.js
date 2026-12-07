@@ -290,8 +290,7 @@ function customerView(){
  const hasFilter=custCountry!=='all'||custStage!=='all'||custDateRange!=='all'||custSort!=='date_desc'||Boolean(query);
  const resetBtn=hasFilter?`<button type="button" class="work-link-btn" onclick="workCustomerFilter('reset')">重置筛选</button>`:'';
  const filterBar=allCust.length?`<div class="card work-filter-bar">${countrySel}${dateSel}${sortSel}${stageSeg}${resetBtn}<span class="muted" style="margin-left:auto;font-size:12px">点公司名看详情与邮件 · 点其他格子直接编辑 · ${rows.length}/${allCust.length} 家</span></div>`:'';
- const cCell=(row,f,v,ml=false,cls='')=>`<td class="work-editable-cell ${cls}" title="点击直接编辑" onclick="event.stopPropagation();workCustomerInlineEdit('${row.id}','${f}',this,${ml})">${ml?`<div class="work-clamp-3">${esc(v||'—')}</div>`:esc(v||'—')}</td>`;
- const bgCell=(row)=>{const v=String(row.background||'').trim();const long=v.length>75||v.includes('\n');return `<td class="work-editable-cell work-cell-bg" title="点击直接编辑" onclick="event.stopPropagation();workCustomerInlineEdit('${row.id}','background',this,true)"><div class="work-bg-clamp">${esc(v||'—')}</div>${long?`<button type="button" class="work-bg-toggle" onclick="event.stopPropagation();const d=this.previousElementSibling;const on=d.classList.toggle('is-open');this.textContent=on?'收起 ▴':'展开 ▾'">展开 ▾</button>`:''}</td>`};
+ const cCell=(row,f,v,ml=false,cls='')=>`<td class="work-editable-cell ${cls}" title="${esc(v?v+'\n（点击直接编辑）':'点击直接编辑')}" onclick="event.stopPropagation();workCustomerInlineEdit('${row.id}','${f}',this,${ml})"><div class="work-row-clamp">${esc(v||'—')}</div></td>`;
  const custCols='<colgroup><col style="width:12%"><col style="width:5.5%"><col style="width:7%"><col style="width:8.5%"><col style="width:11%"><col style="width:8.5%"><col style="width:8%"><col style="width:9%"><col style="width:17%"><col style="width:9.5%"><col style="width:4%"></colgroup>';
  const tableHtml=rows.length?`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table work-inquiry-table">${custCols}<thead><tr><th>客户公司</th><th>地区</th><th>联系人</th><th>邮箱</th><th>匹配样机</th><th>年营收</th><th>体量 / 人数</th><th>海关数据</th><th>背景</th><th>阶段 / 日期</th><th aria-label="操作"></th></tr></thead><tbody>${rows.map(({row,recent})=>`<tr>
   <td class="work-col-company" style="cursor:pointer" title="点击查看完整档案与邮件" onclick="workOpenCustomer('${row.id}')" tabindex="0" onkeydown="if(event.key==='Enter')workOpenCustomer('${row.id}')"><b>${esc(row.name)}</b>${row.website?`<small>${esc(row.website.replace(/^https?:\/\//,'').replace(/\/$/,'').slice(0,40))}</small>`:''}</td>
@@ -302,7 +301,7 @@ function customerView(){
   ${cCell(row,'revenue',row.revenue,true)}
   ${cCell(row,'scale',row.scale,true)}
   ${cCell(row,'customs',row.customs,true)}
-  ${bgCell(row)}
+  ${cCell(row,'background',row.background,true,'work-cell-bg')}
   <td class="work-col-stage work-editable-cell" title="点击切换阶段" onclick="event.stopPropagation();workCustomerInlineStage('${row.id}',this)"><span class="work-stage-badge ${stageTone(row.stage)}">${esc(row.stage)}</span>${recent?`<small class="work-date-line">${recent}</small>`:''}${row.followUp?`<small class="work-date-line">跟进 ${row.followUp}</small>`:''}</td>
   <td class="work-col-act"><button type="button" class="work-ghost-btn work-row-more-btn" title="弹窗编辑或删除" onclick="event.stopPropagation();workCustomerForm('${row.id}')">⋯</button></td>
  </tr>`).join('')}</tbody></table></div>`:`<section class="card empty">${hasFilter?'当前筛选条件下没有匹配的客户。':'添加第一个 Cudy 询盘客户，集中查看背景与跟进。'}</section>`;
@@ -1219,10 +1218,7 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-row-more-btn {padding:4px 8px!important;min-width:0;line-height:1.2}
 .work-cell-email {word-break:break-all;min-width:155px;max-width:200px;color:var(--muted);font-size:12.5px}
 .work-clamp-3 {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.58;font-size:12.5px}
-.work-bg-clamp {display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font-size:12.5px;color:var(--ink)}
-.work-bg-clamp.is-open {display:block;-webkit-line-clamp:unset;overflow:visible}
-.work-bg-toggle {margin-top:4px;padding:0!important;border:0!important;background:transparent!important;box-shadow:none!important;font-size:11.5px;font-weight:500;color:var(--accent,#2563eb);cursor:pointer}
-.work-bg-toggle:hover {text-decoration:underline}
+.work-row-clamp {display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;line-height:1.45;font-size:12.5px}
 .work-profile-clean {padding:28px 30px!important;border-radius:16px}
 .work-profile-clean h2 {margin:0;font-size:23px;letter-spacing:-.02em;line-height:1.3}
 .work-meta-line {margin-top:8px;font-size:13.5px;color:var(--muted);line-height:1.6;overflow-wrap:anywhere}
