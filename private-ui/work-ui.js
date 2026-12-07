@@ -359,7 +359,7 @@ window.workCustomerInlineEdit=function(id,field,td,multiline=false){
  el.value=orig;
  td.innerHTML='';td.appendChild(el);el.focus();if(!multiline)el.select();
  let done=false;
- const commit=async(save)=>{
+ const finish=async(save)=>{
   if(done)return;done=true;
   const nextVal=el.value.trim();
   if(!save||nextVal===orig){render();return}
@@ -368,9 +368,9 @@ window.workCustomerInlineEdit=function(id,field,td,multiline=false){
   try{if(await commit(w=>{w.customers=nextList})){toast('已保存');render()}else{toast('尚未保存，请重试。');render()}}
   catch{toast('尚未保存，请重试。');render()}
  };
- el.addEventListener('blur',()=>commit(true));
+ el.addEventListener('blur',()=>finish(true));
  el.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){e.preventDefault();commit(false)}
+  if(e.key==='Escape'){e.preventDefault();finish(false)}
   else if(e.key==='Enter'&&(!multiline||e.metaKey||e.ctrlKey)){e.preventDefault();el.blur()}
  });
 };
@@ -384,7 +384,7 @@ window.workCustomerInlineStage=function(id,td){
  sel.innerHTML=customerStages.map(s=>`<option value="${s}" ${s===orig?'selected':''}>${s}</option>`).join('');
  td.innerHTML='';td.appendChild(sel);sel.focus();
  let done=false;
- const commit=async(save)=>{
+ const finish=async(save)=>{
   if(done)return;done=true;
   const nextVal=sel.value;
   if(!save||nextVal===orig){render();return}
@@ -392,9 +392,9 @@ window.workCustomerInlineStage=function(id,td){
   try{if(await commit(w=>{w.customers=nextList})){toast('已更新阶段');render()}else{toast('尚未保存，请重试。');render()}}
   catch{toast('尚未保存，请重试。');render()}
  };
- sel.addEventListener('change',()=>commit(true));
- sel.addEventListener('blur',()=>commit(false));
- sel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();commit(false)}});
+ sel.addEventListener('change',()=>finish(true));
+ sel.addEventListener('blur',()=>finish(false));
+ sel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();finish(false)}});
 };
 window.workOpenCustomer=function(id=''){
  if(!owner()||id&&!customerRows().some(row=>row.id===id))return;
@@ -741,7 +741,7 @@ window.workOdmInlineEdit=function(id,field,td,multiline=false){
  el.value=orig;
  td.innerHTML='';td.appendChild(el);el.focus();if(!multiline)el.select();
  let done=false;
- const commit=async(save)=>{
+ const finish=async(save)=>{
   if(done)return;done=true;
   const nextVal=el.value.trim();
   if(!save||nextVal===orig){render();return}
@@ -750,9 +750,9 @@ window.workOdmInlineEdit=function(id,field,td,multiline=false){
   try{if(await commit(w=>{w.odmCustomers=nextList})){toast('已保存');render()}else{toast('尚未保存，请重试。');render()}}
   catch{toast('尚未保存，请重试。');render()}
  };
- el.addEventListener('blur',()=>commit(true));
+ el.addEventListener('blur',()=>finish(true));
  el.addEventListener('keydown',e=>{
-  if(e.key==='Escape'){e.preventDefault();commit(false)}
+  if(e.key==='Escape'){e.preventDefault();finish(false)}
   else if(e.key==='Enter'&&(!multiline||e.metaKey||e.ctrlKey)){e.preventDefault();el.blur()}
  });
 };
@@ -766,7 +766,7 @@ window.workOdmInlineSelect=function(id,td){
  sel.innerHTML=odmStatuses.map(s=>`<option value="${s}" ${s===orig?'selected':''}>${s}</option>`).join('');
  td.innerHTML='';td.appendChild(sel);sel.focus();
  let done=false;
- const commit=async(save)=>{
+ const finish=async(save)=>{
   if(done)return;done=true;
   const nextVal=sel.value;
   if(!save||nextVal===orig){render();return}
@@ -774,9 +774,9 @@ window.workOdmInlineSelect=function(id,td){
   try{if(await commit(w=>{w.odmCustomers=nextList})){toast('已更新状态');render()}else{toast('尚未保存，请重试。');render()}}
   catch{toast('尚未保存，请重试。');render()}
  };
- sel.addEventListener('change',()=>commit(true));
- sel.addEventListener('blur',()=>commit(false));
- sel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();commit(false)}});
+ sel.addEventListener('change',()=>finish(true));
+ sel.addEventListener('blur',()=>finish(false));
+ sel.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();finish(false)}});
 };
 function odmView(){
  const all=odmRows(),term=query.trim().toLowerCase();
