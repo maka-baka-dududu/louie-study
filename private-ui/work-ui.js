@@ -1,6 +1,6 @@
 /* Personal work notebook. Attachments use the existing authenticated Drive uploader. */
 (()=>{
-const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
+const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
 function setWorkSavePill(mode,text=''){
  if(typeof document==='undefined'||!document.body)return;
  if(optBadgeTimer){clearTimeout(optBadgeTimer);optBadgeTimer=null}
@@ -41,6 +41,16 @@ const odmRowOK=r=>r&&workIdOK(r.id)&&workTextOK(r.region,40)&&workTextOK(r.count
  &&workTextOK(r.models||'',600)&&workTextOK(r.opportunity||'',400)&&workTextOK(r.volume||'',80)&&workTextOK(r.shipment26||'',80)
  &&workTextOK(r.potential||'',80)&&workTextOK(r.contact||'',100)&&workTextOK(r.contactInfo||'',200)&&workTextOK(r.note||'',1000);
 const odmRowsOK=rows=>Array.isArray(rows)&&rows.length<=1000&&rows.every(odmRowOK)&&new Set(rows.map(r=>r.id)).size===rows.length;
+const myClientRoles=['主责负责','跟随学习','协助支持'];
+const myClientStages=['量产维护','项目开发中','样品/认证','商务/报价','跟进学习','暂停'];
+const myClientLogKinds=['项目进展','会议/沟通','跟学心得','待办事项'];
+const myClientRows=()=>state().myClients||[];
+const myClientLogOK=l=>l&&workIdOK(l.id)&&dateOK(l.date)&&myClientLogKinds.includes(l.kind)&&workTextOK(l.title,160)&&l.title.trim()&&workTextOK(l.content||'',6000);
+const myClientOK=r=>r&&workIdOK(r.id)&&workTextOK(r.name,120)&&r.name.trim()&&myClientRoles.includes(r.role)&&myClientStages.includes(r.stage)
+ &&workTextOK(r.country||'',80)&&workTextOK(r.ownerNote||'',400)&&workTextOK(r.products||'',800)&&workTextOK(r.opportunities||'',600)
+ &&workTextOK(r.contact||'',300)&&workTextOK(r.currentProgress||'',1200)&&workTextOK(r.background||'',3000)
+ &&Array.isArray(r.logs)&&r.logs.length<=200&&r.logs.every(myClientLogOK)&&new Set(r.logs.map(x=>x.id)).size===r.logs.length;
+const myClientsOK=rows=>Array.isArray(rows)&&rows.length<=200&&rows.every(myClientOK)&&new Set(rows.map(r=>r.id)).size===rows.length;
 const customerRows=()=>state().customers||[];
 const inquiryInboxRows=()=>state().inquiryInbox||[];
 const inquiryInboxItemOK=item=>item&&typeof item==='object'&&typeof item.id==='string'&&/^[\w-]{1,100}$/.test(item.id)&&typeof item.messageId==='string'&&item.messageId.length>0&&item.messageId.length<=240&&(item.fingerprint===undefined||inquiryFingerprintOK(item.fingerprint))&&typeof item.subject==='string'&&item.subject.length<=200&&typeof item.sender==='string'&&item.sender.length<=200&&typeof item.mail==='string'&&item.mail.length>0&&item.mail.length<=12000&&(item.translationZh===undefined||typeof item.translationZh==='string'&&item.translationZh.length<=12000)&&(item.date===''||dateOK(item.date))&&(item.folder===undefined||typeof item.folder==='string'&&item.folder.length<=120);
@@ -726,19 +736,20 @@ function showInquiryDraft({draft,fingerprint},target,inboxItem=null){
  };
 }
 
-const valid=validData;validData=function(data){if(!valid(data))return false;const w=data.personal?.workSpace;if(w?.knowledgeCards!==undefined&&(!Array.isArray(w.knowledgeCards)||w.knowledgeCards.length>2000||!w.knowledgeCards.every(card=>knowledgeCardOK(card,data))||new Set(w.knowledgeCards.map(card=>card.id)).size!==w.knowledgeCards.length))return false;if(w?.customers!==undefined&&!customersOK(w.customers))return false;if(w?.odmCustomers!==undefined&&!odmRowsOK(w.odmCustomers))return false;if(w?.inquiryInbox!==undefined&&!inquiryInboxOK(w.inquiryInbox))return false;if(w?.inquiryHandledIds!==undefined&&!inquiryHandledOK(w.inquiryHandledIds))return false;if(w?.notebooks!==undefined&&(!Array.isArray(w.notebooks)||w.notebooks.length>200||!w.notebooks.every(b=>b&&typeof b.id==='string'&&/^[\w-]{1,100}$/.test(b.id)&&b.id!=='_unfiled'&&typeof b.title==='string'&&b.title.trim().length>0&&b.title.length<=80)||new Set(w.notebooks.map(b=>b.id)).size!==w.notebooks.length))return false;if(w?.companies!==undefined&&(!Array.isArray(w.companies)||w.companies.length>50||!w.companies.every(c=>c&&typeof c.id==='string'&&/^[\w-]{1,100}$/.test(c.id)&&!['all','_unassigned'].includes(c.id)&&(typeof c.name==='string'&&c.name.trim().length>0&&c.name.length<=100||c.name===undefined&&companyDefaults.some(([id])=>id===c.id))&&monthOK(c.startMonth)&&(c.endMonth===''||monthOK(c.endMonth)&&c.endMonth>=c.startMonth)&&typeof c.role==='string'&&c.role.length<=20&&(c.position===undefined||typeof c.position==='string'&&c.position.length<=80))||new Set(w.companies.map(c=>c.id)).size!==w.companies.length))return false;if((data.materials||[]).some(m=>m.trackId===project&&!companyOK(m.companyId,data)))return false;return w===undefined||w&&Array.isArray(w.notes)&&w.notes.length<=5000&&w.notes.every(n=>noteOK(n,data))&&new Set(w.notes.map(n=>n.id)).size===w.notes.length};
+const valid=validData;validData=function(data){if(!valid(data))return false;const w=data.personal?.workSpace;if(w?.knowledgeCards!==undefined&&(!Array.isArray(w.knowledgeCards)||w.knowledgeCards.length>2000||!w.knowledgeCards.every(card=>knowledgeCardOK(card,data))||new Set(w.knowledgeCards.map(card=>card.id)).size!==w.knowledgeCards.length))return false;if(w?.customers!==undefined&&!customersOK(w.customers))return false;if(w?.odmCustomers!==undefined&&!odmRowsOK(w.odmCustomers))return false;if(w?.myClients!==undefined&&!myClientsOK(w.myClients))return false;if(w?.inquiryInbox!==undefined&&!inquiryInboxOK(w.inquiryInbox))return false;if(w?.inquiryHandledIds!==undefined&&!inquiryHandledOK(w.inquiryHandledIds))return false;if(w?.notebooks!==undefined&&(!Array.isArray(w.notebooks)||w.notebooks.length>200||!w.notebooks.every(b=>b&&typeof b.id==='string'&&/^[\w-]{1,100}$/.test(b.id)&&b.id!=='_unfiled'&&typeof b.title==='string'&&b.title.trim().length>0&&b.title.length<=80)||new Set(w.notebooks.map(b=>b.id)).size!==w.notebooks.length))return false;if(w?.companies!==undefined&&(!Array.isArray(w.companies)||w.companies.length>50||!w.companies.every(c=>c&&typeof c.id==='string'&&/^[\w-]{1,100}$/.test(c.id)&&!['all','_unassigned'].includes(c.id)&&(typeof c.name==='string'&&c.name.trim().length>0&&c.name.length<=100||c.name===undefined&&companyDefaults.some(([id])=>id===c.id))&&monthOK(c.startMonth)&&(c.endMonth===''||monthOK(c.endMonth)&&c.endMonth>=c.startMonth)&&typeof c.role==='string'&&c.role.length<=20&&(c.position===undefined||typeof c.position==='string'&&c.position.length<=80))||new Set(w.companies.map(c=>c.id)).size!==w.companies.length))return false;if((data.materials||[]).some(m=>m.trackId===project&&!companyOK(m.companyId,data)))return false;return w===undefined||w&&Array.isArray(w.notes)&&w.notes.length<=5000&&w.notes.every(n=>noteOK(n,data))&&new Set(w.notes.map(n=>n.id)).size===w.notes.length};
 
 const isCudyCompany=id=>id==='cudy'||companyName(id).toLowerCase().includes('cudy');
+const cudyOnlyTabs=new Set(['myClients','customers','odm']);
 function activeWorkSections(){
  if(tab==='overview')return [['workOverview','overview','全部公司','◫']];
- return workSections.filter(([,s])=>(s!=='overview'||company==='all')&&((s!=='customers'&&s!=='odm')||company==='all'||isCudyCompany(company)));
+ return workSections.filter(([,s])=>(s!=='overview'||company==='all')&&(!cudyOnlyTabs.has(s)||company==='all'||isCudyCompany(company)));
 }
 const previous=trackView;trackView=function(){return personalTrackId===project?view():previous()};const nav=projectNavItems;projectNavItems=function(){return navigationProject===project?activeWorkSections().map(s=>s[0]):nav()};
 const files=()=>db.materials.filter(m=>m.trackId===project&&matchesCompany(m)),notes=()=>state().notes.filter(n=>!n.archived&&matchesCompany(n)),sorted=rows=>rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.updatedAt.localeCompare(a.updatedAt));
-window.workOpenCompany=function(id=''){if(!owner())return;if(!id){company='all';tab='overview';query='';notebook='';customerId='';inboxViewId='';render();return}if(!companyOK(id))return;company=id;tab='company';query='';notebook='';customerId='';inboxViewId='';render()};
-window.workTab=function(value){if(!owner()||!['overview','company','files','trash','customers','odm','knowledgeCards',...Object.keys(kinds)].includes(value))return;if(value==='overview')company='all';tab=value;query='';notebook='';customerId='';inboxViewId='';render()};
-window.workSearch=function(value){query=String(value).slice(0,200);const results=document.querySelector('#workResults');if(results)results.innerHTML=tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='customers'?customerView():tab==='odm'?odmView():recordList()};
-const workSections=[['workOverview','overview','全部公司','◫'],['workCustomers','customers','Cudy 询盘客户','◎'],['workOdm','odm','ODM 客户表','▦'],['workStudy','study','学习笔记','▤'],['workKnowledge','knowledgeCards','知识卡片','◇'],['workFiles','files','重要文件','▣'],['workMeetings','meeting','会议记录','◷'],['workTrash','trash','回收站','♲']];
+window.workOpenCompany=function(id=''){if(!owner())return;if(!id){company='all';tab='overview';query='';notebook='';customerId='';myClientId='';inboxViewId='';render();return}if(!companyOK(id))return;company=id;tab='company';query='';notebook='';customerId='';myClientId='';inboxViewId='';render()};
+window.workTab=function(value){if(!owner()||!['overview','company','files','trash','myClients','customers','odm','knowledgeCards',...Object.keys(kinds)].includes(value))return;if(value==='overview')company='all';tab=value;query='';notebook='';customerId='';myClientId='';inboxViewId='';render()};
+window.workSearch=function(value){query=String(value).slice(0,200);const results=document.querySelector('#workResults');if(results)results.innerHTML=tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():recordList()};
+const workSections=[['workOverview','overview','全部公司','◫'],['workMyClients','myClients','我负责的客户','★'],['workCustomers','customers','Cudy 询盘客户','◎'],['workOdm','odm','ODM 客户表','▦'],['workStudy','study','学习笔记','▤'],['workKnowledge','knowledgeCards','知识卡片','◇'],['workFiles','files','重要文件','▣'],['workMeetings','meeting','会议记录','◷'],['workTrash','trash','回收站','♲']];
 for(const [key,,label,glyph]of workSections){labels[key]=label;navGlyph[key]=glyph}
 const previousWorkLabel=projectNavLabel;projectNavLabel=function(key){return navigationProject===project?(workSections.find(s=>s[0]===key)?.[2]||previousWorkLabel(key)):previousWorkLabel(key)};
 const previousWorkActive=activeNavigationPage;activeNavigationPage=function(){return navigationProject===project&&page==='track'?(workSections.find(s=>s[1]===tab)?.[0]||'workOverview'):previousWorkActive()};
@@ -761,12 +772,184 @@ function experienceView(){
 }
 function companyHomeView(){
  const cudy=company==='all'||isCudyCompany(company),pending=inquiryInboxRows().length;
- const entrances=workSections.filter(([,s])=>s!=='overview'&&((s!=='customers'&&s!=='odm')||cudy)).map(([key,s,label,glyph])=>{
-  const badge=s==='customers'&&pending?` · ${pending} 待归档`:s==='odm'&&odmRows().length?` · ${odmRows().length} 家`:'';
+ const entrances=workSections.filter(([,s])=>s!=='overview'&&(!cudyOnlyTabs.has(s)||cudy)).map(([key,s,label,glyph])=>{
+  const badge=s==='myClients'&&myClientRows().length?` · ${myClientRows().length} 家`:s==='customers'&&pending?` · ${pending} 待归档`:s==='odm'&&odmRows().length?` · ${odmRows().length} 家`:'';
   return `<button type="button" class="work-entrance" onclick="go('${key}')"><span aria-hidden="true">${glyph}</span><b>${label}${badge}</b><span aria-hidden="true">↗</span></button>`;
  }).join('');
  return `<section class="work-entrances" aria-label="公司功能入口">${entrances}</section>`;
 }
+function myClientRoleTone(role){
+ return {'主责负责':'mc-lead','跟随学习':'mc-shadow','协助支持':'mc-assist'}[role]||'mc-lead';
+}
+function myClientStageTone(st){
+ return {'量产维护':'st-won','项目开发中':'st-new','样品/认证':'st-sample','商务/报价':'st-quote','跟进学习':'st-replied','暂停':'st-paused'}[st]||'st-new';
+}
+window.workOpenMyClient=function(id=''){
+ if(!owner()||id&&!myClientRows().some(r=>r.id===id))return;
+ myClientId=id;render();
+};
+window.workMyClientFilter=function(role){
+ if(!owner())return;
+ myClientRole=(role==='all'||myClientRole===role)?'all':role;
+ render();
+};
+function myClientsView(){
+ const all=myClientRows();
+ const selected=myClientId?all.find(r=>r.id===myClientId):null;
+ if(selected){
+  const logs=(selected.logs||[]).slice().sort((a,b)=>b.date.localeCompare(a.date));
+  const meta=[selected.country?esc(selected.country):'',selected.contact?linkifyMailLine(selected.contact):''].filter(Boolean).join('<span class="work-dot-sep">·</span>');
+  return `<section class="card work-profile-clean">
+   <div class="work-customer-head">
+    <div>
+     <h2>${esc(selected.name)}</h2>
+     ${meta?`<div class="work-meta-line">${meta}</div>`:''}
+    </div>
+    <div class="work-mc-badges">
+     <span class="work-mc-role ${myClientRoleTone(selected.role)}">${esc(selected.role)}</span>
+     <span class="work-stage-badge ${myClientStageTone(selected.stage)}">${esc(selected.stage)}</span>
+    </div>
+   </div>
+   <table class="work-kv-table"><tbody>
+    ${selected.ownerNote?`<tr><th>分工说明</th><td><p class="work-prose">${esc(selected.ownerNote)}</p></td></tr>`:''}
+    <tr><th>合作产品/型号</th><td><p class="work-prose">${esc(selected.products||'待补充')}</p></td></tr>
+    <tr><th>潜在机会</th><td><p class="work-prose">${esc(selected.opportunities||'待补充')}</p></td></tr>
+    <tr><th>当前进展</th><td><p class="work-prose">${esc(selected.currentProgress||'待更新')}</p></td></tr>
+    <tr><th>客户背景</th><td><p class="work-prose">${linkifyMailLine(selected.background||'待补充').replace(/\n/g,'<br>')}</p></td></tr>
+   </tbody></table>
+  </section>
+  <section class="work-customer-history">
+   <div class="work-customer-head"><h2>进展与学习记录 <small>${logs.length} 条</small></h2></div>
+   ${logs.map(l=>`<details class="card work-comm-clean" open><summary><div class="work-comm-summary"><span class="work-kind-pill ${l.kind==='跟学心得'?'is-out':'is-in'}">${esc(l.kind)}</span><b>${esc(l.title)}</b></div><time class="work-comm-date">${l.date}</time></summary>
+    <div class="work-comm-content">
+     ${l.content?`<div class="work-comm-lead">${linkifyMailLine(l.content).replace(/\n/g,'<br>')}</div>`:''}
+     <div class="actions work-comm-actions"><button type="button" class="work-ghost-btn" onclick="workMyClientLogForm('${l.id}')">编辑记录</button><button type="button" class="work-ghost-btn" onclick="workMyClientLogDelete('${l.id}')">删除</button></div>
+    </div>
+   </details>`).join('')||'<section class="card empty">还没有进展或学习记录。点击右上角「＋ 记录进展 / 心得」记下项目推进、会议纪要或跟学收获。</section>'}
+  </section>`;
+ }
+ const term=query.trim().toLowerCase();
+ const filtered=all.filter(r=>(myClientRole==='all'||r.role===myClientRole)&&(!term||[r.name,r.country,r.role,r.stage,r.ownerNote,r.products,r.opportunities,r.contact,r.currentProgress,r.background,...(r.logs||[]).flatMap(l=>[l.title,l.content])].join('\n').toLowerCase().includes(term)));
+ const seg=`<div class="work-seg-group"><button type="button" class="work-seg-btn ${myClientRole==='all'?'is-active':''}" onclick="workMyClientFilter('all')">全部 ${all.length}</button>${myClientRoles.map(rl=>`<button type="button" class="work-seg-btn ${myClientRole===rl?'is-active':''}" onclick="workMyClientFilter('${rl}')"><span class="work-seg-dot ${myClientRoleTone(rl)}"></span>${rl} ${all.filter(r=>r.role===rl).length}</button>`).join('')}</div>`;
+ const bar=`<div class="card work-filter-bar">${seg}<span class="muted" style="margin-left:auto;font-size:12px">点击卡片查看详情与记录进展 · ${filtered.length}/${all.length}</span></div>`;
+ if(!filtered.length)return `${bar}<section class="card empty">${all.length?'没有找到匹配的客户。':'点击右上角「＋ 新增客户」添加你负责或跟学的客户。'}</section>`;
+ return `${bar}<div class="work-mc-grid">${filtered.map(r=>{
+  const latestLog=(r.logs||[]).slice().sort((a,b)=>b.date.localeCompare(a.date))[0];
+  return `<article class="card work-mc-card" onclick="workOpenMyClient('${r.id}')">
+   <div class="work-mc-head">
+    <div>
+     <h3>${esc(r.name)}</h3>
+     <small class="muted">${esc([r.country,r.contact].filter(Boolean).join(' · ')||'—')}</small>
+    </div>
+    <div class="work-mc-badges">
+     <span class="work-mc-role ${myClientRoleTone(r.role)}">${esc(r.role)}</span>
+     <span class="work-stage-badge ${myClientStageTone(r.stage)}">${esc(r.stage)}</span>
+    </div>
+   </div>
+   ${r.ownerNote?`<div class="work-mc-note">${esc(r.ownerNote)}</div>`:''}
+   <dl class="work-mc-kv">
+    <div><dt>合作产品</dt><dd>${esc(r.products||'—')}</dd></div>
+    <div><dt>当前进展</dt><dd>${esc(r.currentProgress||'—')}</dd></div>
+    ${r.opportunities?`<div><dt>潜在机会</dt><dd>${esc(r.opportunities)}</dd></div>`:''}
+   </dl>
+   <div class="work-mc-foot">
+    <span>${latestLog?`最近记录：${latestLog.date} · ${esc(latestLog.title)}`:`暂无进展记录`}</span>
+    <span class="work-mc-arrow">查看详情 ↗</span>
+   </div>
+  </article>`;
+ }).join('')}</div>`;
+}
+window.workMyClientForm=function(id=''){
+ if(!owner())return;
+ const old=myClientRows().find(x=>x.id===id);
+ if(id&&!old)return;
+ const r=old||{id:'mc-'+uid().slice(0,12),name:'',role:'主责负责',stage:'项目开发中',country:'',ownerNote:'',products:'',opportunities:'',contact:'',currentProgress:'',background:'',logs:[]};
+ show(`<h2>${old?'编辑客户':'新增我负责的客户'}</h2><form id="workMyClientForm">
+  <div class="formgrid">
+   <label>客户名称<input name="name" required maxlength="120" value="${esc(r.name)}" placeholder="例如：IO Data (Noah) / Acer 宏碁"></label>
+   <label>国家 / 地区<input name="country" maxlength="80" value="${esc(r.country||'')}" placeholder="例如：日本 / 台湾"></label>
+  </div>
+  <div class="formgrid">
+   <label>负责角色<select name="role">${workOptions(myClientRoles,r.role)}</select></label>
+   <label>当前阶段<select name="stage">${workOptions(myClientStages,r.stage)}</select></label>
+  </div>
+  <label>分工说明（选填）<input name="ownerNote" maxlength="400" value="${esc(r.ownerNote||'')}" placeholder="例如：跟随 Leader 学习项目推进与大客户沟通"></label>
+  <label>对接人 & 邮箱<input name="contact" maxlength="300" value="${esc(r.contact||'')}" placeholder="例如：Steven · steven@noah-intl.com"></label>
+  <label>合作产品与型号<textarea name="products" rows="2" maxlength="800">${esc(r.products||'')}</textarea></label>
+  <label>新项目 / 潜在机会<textarea name="opportunities" rows="2" maxlength="600">${esc(r.opportunities||'')}</textarea></label>
+  <label>当前进展与重点事项<textarea name="currentProgress" rows="3" maxlength="1200">${esc(r.currentProgress||'')}</textarea></label>
+  <label>客户背景<textarea name="background" rows="3" maxlength="3000">${esc(r.background||'')}</textarea></label>
+  <p role="status"></p>
+  <div class="actions"><button type="submit" class="primary">保存客户</button>${old?`<button type="button" onclick="workMyClientDelete('${r.id}')">删除客户</button>`:''}</div>
+ </form>`);
+ const form=document.querySelector('#workMyClientForm');
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const f=new FormData(form),button=form.querySelector('[type=submit]'),status=form.querySelector('[role=status]');
+  if(button.disabled)return;
+  const value={...r,name:workField(f,'name'),country:workField(f,'country'),role:workField(f,'role'),stage:workField(f,'stage'),ownerNote:workField(f,'ownerNote'),contact:workField(f,'contact'),products:workField(f,'products'),opportunities:workField(f,'opportunities'),currentProgress:workField(f,'currentProgress'),background:workField(f,'background'),logs:r.logs||[]};
+  if(!myClientOK(value)){status.textContent='请填写客户名称并检查字段长度。';return}
+  button.disabled=true;
+  try{
+   const saved=await commit(w=>{w.myClients??=[];const i=w.myClients.findIndex(x=>x.id===r.id);if(i<0)w.myClients.push(value);else w.myClients[i]=value;if(!myClientsOK(w.myClients))throw Error('客户列表超出上限')});
+   if(!saved){status.textContent=saveFailMsg();return}
+   closeModal();render();
+  }catch(err){status.textContent=err.message||saveFailMsg()}finally{button.disabled=false}
+ };
+};
+window.workMyClientDelete=async function(id){
+ if(!owner()||!confirm('删除这位客户记录？'))return;
+ try{
+  if(await commit(w=>{w.myClients=(w.myClients||[]).filter(x=>x.id!==id)})){if(myClientId===id)myClientId='';closeModal();render();toast('已删除')}
+  else toast(saveFailMsg());
+ }catch(e){toast(e?.message||saveFailMsg())}
+};
+window.workMyClientLogForm=function(logId=''){
+ if(!owner())return;
+ const client=myClientRows().find(x=>x.id===myClientId);
+ if(!client)return;
+ const old=(client.logs||[]).find(x=>x.id===logId);
+ if(logId&&!old)return;
+ const l=old||{id:'mcl-'+uid().slice(0,12),date:today(),kind:client.role==='跟随学习'?'跟学心得':'项目进展',title:'',content:''};
+ show(`<h2>${old?'编辑记录':'记录进展 / 心得'} · ${esc(client.name)}</h2><form id="workMyClientLogForm">
+  <div class="formgrid">
+   <label>日期<input name="date" type="date" required value="${esc(l.date)}"></label>
+   <label>类型<select name="kind">${workOptions(myClientLogKinds,l.kind)}</select></label>
+  </div>
+  <label>标题<input name="title" required maxlength="160" value="${esc(l.title)}" placeholder="例如：ID 评审纪要 / 样品确认 / 跟学复盘"></label>
+  <label>详细内容<textarea name="content" rows="6" maxlength="6000" placeholder="记录推进节点、客户反馈、待办事项或跟着 Leader 学到的要点…">${esc(l.content||'')}</textarea></label>
+  <p role="status"></p>
+  <div class="actions"><button type="submit" class="primary">保存记录</button></div>
+ </form>`);
+ const form=document.querySelector('#workMyClientLogForm');
+ form.onsubmit=async e=>{
+  e.preventDefault();
+  const f=new FormData(form),button=form.querySelector('[type=submit]'),status=form.querySelector('[role=status]');
+  if(button.disabled)return;
+  const value={id:l.id,date:workField(f,'date'),kind:workField(f,'kind'),title:workField(f,'title'),content:workField(f,'content')};
+  if(!myClientLogOK(value)){status.textContent='请填写有效的日期和标题。';return}
+  button.disabled=true;
+  try{
+   const saved=await commit(w=>{
+    const row=(w.myClients||[]).find(x=>x.id===client.id);
+    if(!row)throw Error('客户档案不存在');
+    row.logs=Array.isArray(row.logs)?row.logs:[];
+    const i=row.logs.findIndex(x=>x.id===l.id);
+    if(i<0)row.logs.push(value);else row.logs[i]=value;
+    if(!myClientOK(row))throw Error('记录超出上限');
+   });
+   if(!saved){status.textContent=saveFailMsg();return}
+   closeModal();render();
+  }catch(err){status.textContent=err.message||saveFailMsg()}finally{button.disabled=false}
+ };
+};
+window.workMyClientLogDelete=async function(logId){
+ if(!owner()||!myClientId||!confirm('删除这条记录？'))return;
+ try{
+  if(await commit(w=>{const row=(w.myClients||[]).find(x=>x.id===myClientId);if(row)row.logs=(row.logs||[]).filter(x=>x.id!==logId)})){render();toast('已删除')}
+  else toast(saveFailMsg());
+ }catch(e){toast(e?.message||saveFailMsg())}
+};
 window.workOdmFilter=function(kind,value){
  if(!owner())return;
  if(kind==='region')odmRegion=value||'all';
@@ -911,12 +1094,17 @@ function view(){
   :customerId
    ?`<button onclick="workOpenCustomer()">← 返回列表</button><button type="button" onclick="workCustomerForm('${customerId}')">编辑客户</button><button type="button" class="primary" onclick="workContactForm()">＋ 记录沟通</button>`
    :`<button type="button" onclick="workCustomerForm()">＋ 新增客户</button><details class="work-more-menu"><summary>更多 ▾</summary><div class="work-more-pop"><button type="button" onclick="this.closest('details').open=false;workTriggerAntigravityInquiries()">让 Antigravity 整理新邮件</button><button type="button" onclick="this.closest('details').open=false;workTriggerFollowupScan()">查邮箱跟进（批量）</button><button type="button" onclick="this.closest('details').open=false;workShowFollowupReport()">查看上次跟进排查</button><button type="button" onclick="this.closest('details').open=false;workInquiryForm()">粘贴单封整理</button><button type="button" onclick="this.closest('details').open=false;workOpenDueDiligence()">客户背调 SOP</button><button type="button" onclick="this.closest('details').open=false;workCheckInquiryTrigger()">检查桥接状态</button><button type="button" onclick="this.closest('details').open=false;workCopyBridgeHint()">复制桥接刷新指令</button></div></details>`;
- const action=tab==='company'?backBtn:tab==='customers'?(customerId||inboxViewId?customerActions:backBtn+customerActions):tab==='odm'?backBtn+'<button type="button" class="primary" onclick="workOdmForm()">＋ 新增 ODM 客户</button>':tab==='trash'?backBtn:tab==='knowledgeCards'?backBtn+'<button class="primary" onclick="workKnowledgeForm()">＋ 知识卡片</button>':tab==='study'?backBtn+'<button type="button" onclick="workTab(\'knowledgeCards\')">知识卡片</button>'+(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?backBtn+'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':backBtn+`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
- const filter=tab==='overview'||tab==='company'?'':tab==='customers'?(customerId||inboxViewId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、地区、联系人或询盘主题" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='odm'?`<div class="work-customer-search"><input type="search" aria-label="搜索 ODM 客户" placeholder="搜索国家、客户、型号、联系人或备注" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':tab==='knowledgeCards'?'搜索术语、解释或例子':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
+ const myClientActions=myClientId
+  ?`<button type="button" onclick="workOpenMyClient()">← 返回列表</button><button type="button" onclick="workMyClientForm('${myClientId}')">编辑客户</button><button type="button" class="primary" onclick="workMyClientLogForm()">＋ 记录进展 / 心得</button>`
+  :`<button type="button" class="primary" onclick="workMyClientForm()">＋ 新增客户</button>`;
+ const action=tab==='company'?backBtn:tab==='myClients'?(myClientId?myClientActions:backBtn+myClientActions):tab==='customers'?(customerId||inboxViewId?customerActions:backBtn+customerActions):tab==='odm'?backBtn+'<button type="button" class="primary" onclick="workOdmForm()">＋ 新增 ODM 客户</button>':tab==='trash'?backBtn:tab==='knowledgeCards'?backBtn+'<button class="primary" onclick="workKnowledgeForm()">＋ 知识卡片</button>':tab==='study'?backBtn+'<button type="button" onclick="workTab(\'knowledgeCards\')">知识卡片</button>'+(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?backBtn+'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':backBtn+`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
+ const filter=tab==='overview'||tab==='company'?'':tab==='myClients'?(myClientId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索我负责的客户" placeholder="搜索客户名、型号、进展、对接人或学习记录" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='customers'?(customerId||inboxViewId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、地区、联系人或询盘主题" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='odm'?`<div class="work-customer-search"><input type="search" aria-label="搜索 ODM 客户" placeholder="搜索国家、客户、型号、联系人或备注" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':tab==='knowledgeCards'?'搜索术语、解释或例子':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
  const headingHtml=tab==='customers'
   ?'<div><h1>Cudy 询盘客户</h1></div>'
-  :`<div><span class="eyebrow">WORKSPACE</span><h1>工作 <span>/ ${esc(section)}</span></h1></div>`;
- return `<section class="work-shell"><div class="work-heading">${headingHtml}<div class="actions">${action}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='customers'?customerView():tab==='odm'?odmView():recordList()}</div>`}</section>`;
+  :tab==='myClients'
+   ?'<div><h1>我负责的客户</h1></div>'
+   :`<div><span class="eyebrow">WORKSPACE</span><h1>工作 <span>/ ${esc(section)}</span></h1></div>`;
+ return `<section class="work-shell"><div class="work-heading">${headingHtml}<div class="actions">${action}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():recordList()}</div>`}</section>`;
 }
 function overview(){
  return experienceView();
@@ -1534,6 +1722,28 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-dd-card h4 {margin:0 0 8px;font-size:13.5px;color:var(--ink)}
 .work-dd-card ul {margin:0;padding-left:18px;display:grid;gap:6px;font-size:12.5px;line-height:1.65;color:var(--muted)}
 @media(max-width:720px){.work-dd-inputs,.work-dd-grid{grid-template-columns:minmax(0,1fr)}}
+.work-mc-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.work-mc-card {cursor:pointer;display:flex;flex-direction:column;gap:12px;margin:0;padding:20px 22px!important;border-radius:16px;transition:transform .14s,border-color .14s,box-shadow .14s}
+.work-mc-card:hover {transform:translateY(-2px);border-color:var(--green,#2563eb);box-shadow:0 8px 22px rgba(15,23,42,.06)}
+.work-mc-head {display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.work-mc-head h3 {margin:0;font-size:18px;line-height:1.35}
+.work-mc-head small {display:block;margin-top:4px;font-size:12.5px}
+.work-mc-badges {display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex:none}
+.work-mc-role {display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap}
+.work-mc-role.mc-lead {background:#dbeafe;color:#1d4ed8}
+.work-mc-role.mc-shadow {background:#fef3c7;color:#b45309}
+.work-mc-role.mc-assist {background:#ede9fe;color:#6d28d9}
+.work-seg-dot.mc-lead {background:#2563eb}
+.work-seg-dot.mc-shadow {background:#d97706}
+.work-seg-dot.mc-assist {background:#7c3aed}
+.work-mc-note {font-size:12.5px;line-height:1.6;color:#92400e;background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:8px 12px}
+.work-mc-kv {margin:0;display:grid;gap:8px;font-size:13px}
+.work-mc-kv > div {display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px;align-items:baseline}
+.work-mc-kv dt {color:var(--muted);font-size:12px;font-weight:600}
+.work-mc-kv dd {margin:0;color:var(--ink);line-height:1.6;overflow-wrap:anywhere;white-space:pre-line}
+.work-mc-foot {margin-top:auto;padding-top:12px;border-top:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted)}
+.work-mc-arrow {flex:none;color:var(--green,#2563eb);font-weight:500}
+@media(max-width:860px){.work-mc-grid{grid-template-columns:minmax(0,1fr)}}
 .work-save-pill {position:fixed;right:20px;bottom:20px;z-index:40;display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border-radius:999px;font-size:12.5px;font-weight:500;background:var(--ink,#222);color:#fff;box-shadow:0 6px 20px rgba(15,23,42,.18);pointer-events:none;transition:opacity .2s}
 .work-save-pill.is-saved {background:#15803d}
 .work-save-dot {width:7px;height:7px;border-radius:50%;background:#fde047;display:inline-block;animation:workPulse 1s ease-in-out infinite}

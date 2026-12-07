@@ -176,7 +176,7 @@ export async function inquiryApplyRoute(request,env,identity,H){
   const current=await H.head(env);
   const fullDoc=await H.document(env,current);
   const work=fullDoc?.data?.personal?.workSpace||{};
-  return H.json({ok:true,customers:Array.isArray(work.customers)?work.customers:[],odmCustomers:Array.isArray(work.odmCustomers)?work.odmCustomers:[],handledIds:Array.isArray(work.inquiryHandledIds)?work.inquiryHandledIds:[],pending:Array.isArray(work.inquiryInbox)?work.inquiryInbox.length:0});
+  return H.json({ok:true,customers:Array.isArray(work.customers)?work.customers:[],odmCustomers:Array.isArray(work.odmCustomers)?work.odmCustomers:[],myClients:Array.isArray(work.myClients)?work.myClients:[],handledIds:Array.isArray(work.inquiryHandledIds)?work.inquiryHandledIds:[],pending:Array.isArray(work.inquiryInbox)?work.inquiryInbox.length:0});
  }
  if(request.method!=='POST')return H.fail('不支持的请求',405);
  let body;
@@ -314,11 +314,47 @@ export async function inquiryApplyRoute(request,env,identity,H){
    else work.odmCustomers[idx]={...work.odmCustomers[idx],...entry,id:work.odmCustomers[idx].id};
   }
  }
- if(archived||translated||updated||odmAdded||Array.isArray(body?.odmCustomers)){
+ let myClientsAdded=0;
+ if(Array.isArray(body?.myClients)){
+  work.myClients=Array.isArray(work.myClients)?work.myClients:[];
+  const validRoles=['主责负责','跟随学习','协助支持'];
+  const validStages=['量产维护','项目开发中','样品/认证','商务/报价','跟进学习','暂停'];
+  const validLogKinds=['项目进展','会议/沟通','跟学心得','待办事项'];
+  const clean=(v,max)=>typeof v==='string'?v.trim().slice(0,max):'';
+  for(const raw of body.myClients){
+   const name=clean(raw?.name,120);
+   if(!name)continue;
+   const role=validRoles.includes(raw.role)?raw.role:'主责负责';
+   const stage=validStages.includes(raw.stage)?raw.stage:'项目开发中';
+   const logs=Array.isArray(raw.logs)?raw.logs.slice(0,200).map(l=>({
+    id:typeof l?.id==='string'&&/^[\w-]{1,100}$/.test(l.id)?l.id:'mcl-'+crypto.randomUUID().slice(0,12),
+    date:typeof l?.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(l.date)?l.date:new Date().toISOString().slice(0,10),
+    kind:validLogKinds.includes(l?.kind)?l.kind:'项目进展',
+    title:clean(l?.title,160)||'进展记录',
+    content:clean(l?.content,6000)
+   })):[];
+   const entry={
+    id:typeof raw.id==='string'&&/^[\w-]{1,100}$/.test(raw.id)?raw.id:'mc-'+crypto.randomUUID().slice(0,12),
+    name,role,stage,
+    country:clean(raw.country,80),
+    ownerNote:clean(raw.ownerNote,400),
+    products:clean(raw.products,800),
+    opportunities:clean(raw.opportunities,600),
+    contact:clean(raw.contact,300),
+    currentProgress:clean(raw.currentProgress,1200),
+    background:clean(raw.background,3000),
+    logs
+   };
+   const idx=work.myClients.findIndex(x=>x.id===entry.id||x.name.toLowerCase()===name.toLowerCase());
+   if(idx<0){if(work.myClients.length<200){work.myClients.push(entry);myClientsAdded++}}
+   else work.myClients[idx]={...work.myClients[idx],...entry,id:work.myClients[idx].id,logs:entry.logs.length?entry.logs:(work.myClients[idx].logs||[])};
+  }
+ }
+ if(archived||translated||updated||odmAdded||myClientsAdded||Array.isArray(body?.odmCustomers)||Array.isArray(body?.myClients)){
   const saved=await H.storeSnapshot(nextDoc,current,env,undefined,fullDoc);
   if(!saved.ok)return saved;
  }
- return H.json({ok:true,archived,translated,updated,odmAdded,odmTotal:(work.odmCustomers||[]).length,pending:work.inquiryInbox.length,customers:work.customers.length});
+ return H.json({ok:true,archived,translated,updated,odmAdded,myClientsAdded,odmTotal:(work.odmCustomers||[]).length,myClientsTotal:(work.myClients||[]).length,pending:work.inquiryInbox.length,customers:work.customers.length});
 }
 
 export function inquiryDraft(object,mail){
