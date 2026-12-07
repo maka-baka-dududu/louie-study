@@ -157,10 +157,10 @@ window.workSwitchMailTab=function(btn,mode){
  box.querySelectorAll('.work-seg-btn').forEach(b=>b.classList.remove('is-active'));
  btn.classList.add('is-active');
 };
-function renderQuestionsBlock(text,label='客户核心问题'){
+function renderQuestionsBlock(text){
  const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n').map(s=>s.replace(/^\s*(?:\d+[.)、]\s*|[-*•]\s*)/,'').trim()).filter(Boolean);
  if(!lines.length)return '';
- return `<div class="work-comm-questions"><span class="work-sec-label">${esc(label)} · ${lines.length} 项</span><ol>${lines.map(l=>`<li>${linkifyMailLine(l)}</li>`).join('')}</ol></div>`;
+ return `<div class="work-comm-questions"><span class="work-sec-label">本轮问题 · ${lines.length} 项</span><ol>${lines.map(l=>`<li>${linkifyMailLine(l)}</li>`).join('')}</ol></div>`;
 }
 function renderMatchedModels(text){
  const lines=String(text||'').replace(/\r\n?/g,'\n').split('\n').map(s=>s.replace(/^\s*(?:\d+[.)、]\s*|[-*•]\s*)/,'').trim()).filter(Boolean);
@@ -270,7 +270,7 @@ function customerView(){
   <section class="work-customer-history"><div class="work-customer-head"><h2>沟通记录 <small>${history.length} 条</small></h2></div>
    ${history.map((entry,idx)=>`<details class="card work-comm-clean"><summary><div class="work-comm-summary"><span class="work-kind-pill ${entry.kind==='我方回复'?'is-out':'is-in'}">${esc(entry.kind)}</span><b>${esc(entry.subject)}</b></div><time class="work-comm-date">${entry.date}</time></summary>
     <div class="work-comm-content">
-     ${entry.questions?renderQuestionsBlock(entry.questions,idx===0?(history.length>1?'本轮新问题':'客户核心问题'):'历史问题'):''}
+     ${entry.questions?renderQuestionsBlock(entry.questions):''}
      ${entry.summary?`<div class="work-comm-lead">${linkifyMailLine(entry.summary).replace(/\n/g,'<br>')}</div>`:''}
      ${entry.body?`<details class="work-mail-fold"><summary>查看邮件正文（双语对照）</summary>${formatRichMail(entry.body,entry.id)}</details>`:''}
      <div class="actions work-comm-actions">${externalWorkLink(entry.source,'打开原邮件 ↗')}<button class="work-ghost-btn" onclick="workContactForm('${entry.id}')">编辑记录</button></div>
