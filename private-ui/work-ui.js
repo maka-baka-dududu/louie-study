@@ -1,6 +1,6 @@
 /* Personal work notebook. Attachments use the existing authenticated Drive uploader. */
 (()=>{
-const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',myClientProj='all',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',catData=null,catLoading=false,catError='',catCategory='all',catWifi='all',catCell='all',catPort='all',catRam='all',catFlash='all',catCert='all',catChip='all',catOnlyNoted=false,catFeats=new Set(),catCompare=[],catLimit=60,triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,watchingInquiryTrigger=false,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
+const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',myClientProj='all',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',catData=null,catLoading=false,catError='',catCategory='all',catWifi='all',catCell='all',catPort='all',catRam='all',catFlash='all',catCert='all',catChip='all',catOnlyNoted=false,catFeats=new Set(),catSubFeats=new Set(),catCompare=[],catLimit=60,triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,watchingInquiryTrigger=false,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
 function setWorkSavePill(mode,text=''){
  if(typeof document==='undefined'||!document.body)return;
  if(optBadgeTimer){clearTimeout(optBadgeTimer);optBadgeTimer=null}
@@ -1470,7 +1470,7 @@ async function ensureCatalogLoaded(){
   if(!Array.isArray(d?.products))throw Error('产品规格库格式无效');
   for(const p of d.products){
    p._primary=[p.model,p.id,p.title,p.type,p.cat].join(' ').toLowerCase();
-   p._search=[p.model,p.id,p.title,p.type,p.cat,p.cpu,p.ram,p.flash,p.wifiGen,p.wifiSpeeds,p.cellular,p.cellBands,p.ports,p.antennas,p.poeBudget,p.certs,...(p.tags||[]),...(p.features||[]),...(p.specs||[]).filter(s=>!/compatib|recommend/i.test(s.s||'')).flatMap(s=>s.rows.filter(([k])=>!/compatible\s*product|recommended\s*(?:router|model|product)/i.test(k||'')).map(([k,v])=>k+' '+v))].join(' ').toLowerCase();
+   p._search=[p.model,p.id,p.title,p.type,p.cat,p.cpu,p.ram,p.flash,p.wifiGen,p.wifiSpeeds,p.cellular,p.cellBands,p.ports,p.antennas,p.poeBudget,p.range,p.ipRating,p.opTemp,p.install,p.certs,...(p.catSpecs||[]),...(p.tags||[]),...(p.features||[]),...(p.specs||[]).filter(s=>!/compatib|recommend/i.test(s.s||'')).flatMap(s=>s.rows.filter(([k])=>!/compatible\s*product|recommended\s*(?:router|model|product)/i.test(k||'')).map(([k,v])=>k+' '+v))].join(' ').toLowerCase();
   }
   catData=d;
  }catch(e){catError=e?.message||'产品规格库暂未加载'}
@@ -1499,7 +1499,7 @@ window.workTriggerCatalogSync=async function(){
 window.workCatalogFilter=function(key,val){
  if(!owner())return;
  catLimit=60;
- if(key==='cat')catCategory=val;
+ if(key==='cat'){catCategory=val;catSubFeats=new Set()}
  else if(key==='wifi')catWifi=val;
  else if(key==='cell')catCell=val;
  else if(key==='port')catPort=val;
@@ -1508,8 +1508,9 @@ window.workCatalogFilter=function(key,val){
  else if(key==='cert')catCert=val;
  else if(key==='chip')catChip=val;
  else if(key==='noted')catOnlyNoted=!catOnlyNoted;
+ else if(key==='sub'){if(catSubFeats.has(val))catSubFeats.delete(val);else catSubFeats.add(val)}
  else if(key==='feat'){if(catFeats.has(val))catFeats.delete(val);else catFeats.add(val)}
- else if(key==='reset'){catCategory='all';catWifi='all';catCell='all';catPort='all';catRam='all';catFlash='all';catCert='all';catChip='all';catOnlyNoted=false;catFeats=new Set();query=''}
+ else if(key==='reset'){catCategory='all';catWifi='all';catCell='all';catPort='all';catRam='all';catFlash='all';catCert='all';catChip='all';catOnlyNoted=false;catFeats=new Set();catSubFeats=new Set();query=''}
  const results=document.querySelector('#workResults');
  if(results&&tab==='catalog'&&key!=='reset')results.innerHTML=catalogView();
  else render();
@@ -1538,6 +1539,9 @@ function formatProductCopyText(p,lang='en'){
     p.ports?`- Interfaces: ${p.ports}`:'',
     p.antennas?`- Antennas: ${p.antennas}`:'',
     p.poeBudget?`- PoE Budget: ${p.poeBudget}`:'',
+    p.range?`- Range / Distance: ${p.range}`:'',
+    p.ipRating?`- Protection: ${p.ipRating}`:'',
+    p.catSpecs?.length?`- Key Specs: ${p.catSpecs.join(' | ')}`:'',
     p.certs?`- Certifications: ${p.certs}`:'',
     p.features?.length?`- Highlights: ${p.features.join(', ')}`:'',
     `Product Page: ${p.url}`
@@ -1551,6 +1555,9 @@ function formatProductCopyText(p,lang='en'){
     p.ports?`- 网口/接口：${p.ports}`:'',
     p.antennas?`- 天线：${p.antennas}`:'',
     p.poeBudget?`- PoE 功率：${p.poeBudget}`:'',
+    p.range?`- 传输/覆盖距离：${p.range}`:'',
+    p.ipRating?`- 防护等级：${p.ipRating}`:'',
+    p.catSpecs?.length?`- 品类特性：${p.catSpecs.join(' · ')}`:'',
     p.certs?`- 认证：${p.certs}`:'',
     p.carton?`- 装箱规格：${p.carton}`:'',
     p.features?.length?`- 特性：${p.features.join(' / ')}`:'',
@@ -1740,6 +1747,10 @@ window.workOpenCatalogProduct=function(id){
   ['网口与接口',p.ports||'—'],
   ['天线',p.antennas||'—'],
   ['PoE 预算',p.poeBudget||'—'],
+  ['传输 / 覆盖距离',p.range||'—'],
+  ['防护 / 工作温度',[p.ipRating,p.opTemp].filter(Boolean).join(' · ')||'—'],
+  ['安装方式',p.install||'—'],
+  ['品类核心指标',(p.catSpecs||[]).join(' · ')||'—'],
   ['认证',p.certs||'—'],
   ['装箱数',p.carton||'—']
  ].filter(([,v])=>v&&v!=='—');
@@ -1788,6 +1799,9 @@ window.workCompareCatalog=function(){
   ['网口/接口',p=>p.ports||'—'],
   ['天线',p=>p.antennas||'—'],
   ['PoE 预算',p=>p.poeBudget||'—'],
+  ['传输 / 覆盖距离',p=>p.range||'—'],
+  ['防护 / 工作温度',p=>[p.ipRating,p.opTemp].filter(Boolean).join(' · ')||'—'],
+  ['品类核心指标',p=>(p.catSpecs||[]).join(' · ')||'—'],
   ['认证',p=>p.certs||'—'],
   ['装箱规格',p=>p.carton||'—'],
   ['特性标签',p=>(p.features||[]).join(' · ')||'—'],
@@ -1797,6 +1811,71 @@ window.workCompareCatalog=function(){
   <div class="work-preview-body"><table class="work-xlsx-table work-cat-cmp"><thead><tr><th>规格项</th>${items.map(p=>`<th><div class="work-cat-cmp-h">${catalogThumbHtml(p.img,'work-cat-thumb')}<b>${esc(p.model)}</b><small>${esc(p.title)}</small></div></th>`).join('')}</tr></thead><tbody>${rows.map(([label,fn])=>{const vals=items.map(fn);const diff=new Set(vals).size>1;return `<tr class="${diff?'is-diff':''}"><th>${label}</th>${vals.map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>`);
  modalEl?.classList.add('work-preview-modal');
  modalEl?.addEventListener('close',()=>modalEl?.classList.remove('work-preview-modal'),{once:true});
+};
+const CAT_SUB_FILTERS={
+ '无线网桥 / CPE':[
+  ['≥ 10 km',p=>(p.rangeM||0)>=10000],
+  ['≥ 5 km',p=>(p.rangeM||0)>=5000],
+  ['500 m',p=>(p.rangeM||0)>0&&p.rangeM<=1000],
+  ['IP65 防护',p=>/ip6[5-8]/i.test(p.ipRating||'')],
+  ['支持 PoE Out',p=>/poe\s*out/i.test((p.catSpecs||[]).join(' ')+' '+p._search)],
+  ['5 GHz 高速',p=>/5\s*ghz|5g:/i.test((p.wifiSpeeds||'')+' '+(p.title||''))],
+ ],
+ '交换机':[
+  ['网管 / 云管',p=>/网管|managed|smart/i.test((p.catSpecs||[]).join(' ')+' '+p.title)&&!/unmanaged/i.test(p.title)],
+  ['非网管',p=>/unmanaged|非网管/i.test((p.catSpecs||[]).join(' ')+' '+p.title)],
+  ['PoE 交换机',p=>(p.features||[]).includes('PoE')||/poe/i.test(p.title||'')],
+  ['250m Extend',p=>/250\s*m|extend/i.test((p.catSpecs||[]).join(' ')+' '+(p.range||''))],
+  ['机架式',p=>/rackmount/i.test((p.install||'')+' '+(p.title||''))],
+  ['导轨工业级',p=>/din-?rail/i.test((p.install||'')+' '+(p.title||''))||(p.features||[]).includes('工业级')],
+  ['背板 ≥ 20G',p=>{const m=((p.catSpecs||[]).join(' ')).match(/背板:\s*(\d+(?:\.\d+)?)\s*Gbps/i);return !!(m&&parseFloat(m[1])>=20)}],
+ ],
+ '光模块 / 收发器':[
+  ['单模 Single-Mode',p=>/单模|single[-\s]?mode/i.test((p.range||'')+' '+(p.title||''))],
+  ['多模 Multi-Mode',p=>/多模|multi[-\s]?mode/i.test((p.range||'')+' '+(p.title||''))],
+  ['BiDi 单纤双向',p=>/bidi|单纤/i.test((p.catSpecs||[]).join(' ')+' '+(p.title||''))],
+  ['≥ 10 km',p=>(p.rangeM||0)>=10000],
+  ['≥ 40 km',p=>(p.rangeM||0)>=40000],
+  ['SFP28 (25G)',p=>/sfp28/i.test((p.catSpecs||[]).join(' ')+' '+(p.title||''))],
+  ['SFP+ (10G)',p=>/sfp\+/i.test((p.catSpecs||[]).join(' ')+' '+(p.title||''))],
+  ['SFP (1G)',p=>/\bsfp\b/i.test((p.catSpecs||[]).join(' ')+' '+(p.title||''))&&!/sfp\+|sfp28/i.test((p.catSpecs||[]).join(' ')+' '+(p.title||''))],
+ ],
+ 'PON / 光猫':[
+  ['XGS-PON (10G)',p=>/xgs-?pon/i.test((p.catSpecs||[]).join(' ')+' '+(p.title||''))],
+  ['GPON',p=>/\bgpon\b/i.test((p.catSpecs||[]).join(' ')+' '+p._search)],
+  ['EPON',p=>/\bepon\b/i.test((p.catSpecs||[]).join(' ')+' '+p._search)],
+  ['20 km',p=>(p.rangeM||0)>=20000],
+  ['支持 VoIP 语音',p=>/voip|fxs/i.test((p.catSpecs||[]).join(' ')+' '+(p.title||''))],
+ ],
+ 'PoE 供电器':[
+  ['802.3bt (60W/90W)',p=>/802\.3bt|60w|90w/i.test((p.catSpecs||[]).join(' ')+' '+(p.title||''))],
+  ['802.3at (30W)',p=>/802\.3at|30w/i.test((p.catSpecs||[]).join(' ')+' '+(p.title||''))],
+  ['802.3af (15W)',p=>/802\.3af|15\.4w|15w/i.test((p.catSpecs||[]).join(' ')+' '+(p.title||''))],
+  ['Passive PoE',p=>/passive/i.test((p.catSpecs||[]).join(' ')+' '+(p.title||''))],
+  ['导轨工业级',p=>/din-?rail/i.test((p.install||'')+' '+(p.title||''))||(p.features||[]).includes('工业级')],
+ ],
+ '无线 AP':[
+  ['吸顶 Ceiling',p=>/ceiling/i.test((p.install||'')+' '+(p.title||''))],
+  ['面板 Wall-Plate',p=>/wall-?plate|\bwall\b/i.test(p.title||'')],
+  ['室外 IP65',p=>/ip6[5-8]/i.test(p.ipRating||'')||/outdoor/i.test(p.title||'')],
+  ['覆盖 ≥ 200 m',p=>(p.rangeM||0)>=200],
+ ],
+ '4G/5G 蜂窝':[
+  ['室外 ODU (IP65)',p=>/ip6[5-8]/i.test(p.ipRating||'')||/outdoor|odu/i.test(p.title||'')],
+  ['双 SIM 卡',p=>/2×|dual\s*sim/i.test((p.catSpecs||[]).join(' ')+' '+p._search)],
+  ['宽温工业级',p=>(p.features||[]).includes('工业级')||/-\d+/.test(p.opTemp||'')],
+  ['便携 MiFi',p=>/mobile wi-?fi|mifi/i.test(p.title||'')],
+ ],
+ '路由器':[
+  ['覆盖 ≥ 200 m',p=>(p.rangeM||0)>=200],
+  ['便携旅行款',p=>/travel|pocket/i.test(p.title||'')||/^TR/i.test(p.model||'')],
+  ['工业路由器',p=>(p.features||[]).includes('工业级')||/^IR/i.test(p.model||'')],
+ ],
+ 'Mesh 套装':[
+  ['覆盖 ≥ 200 m',p=>(p.rangeM||0)>=200],
+  ['2.5G 网口',p=>(p.portSpeeds||[]).includes('2.5G')],
+  ['Wi-Fi 7',p=>p.wifiGen==='Wi-Fi 7'],
+ ],
 };
 function catalogView(){
  if(!catData&&!catLoading&&!catError)void ensureCatalogLoaded();
@@ -1841,6 +1920,8 @@ function catalogView(){
   if(catChip!=='all'&&!matchCatalogChip(p,catChip,catalogNote(p.id)))return false;
   if(catOnlyNoted&&!catalogNote(p.id))return false;
   for(const f of catFeats)if(!(p.features||[]).includes(f))return false;
+  const subDefs=CAT_SUB_FILTERS[catCategory]||[];
+  for(const sf of catSubFeats){const def=subDefs.find(([lbl])=>lbl===sf);if(def&&!def[1](p))return false}
   if(terms.length){
    const hay=p._search+(catalogNote(p.id)?' '+catalogNote(p.id).toLowerCase():'');
    if(!terms.every(t=>hay.includes(t)))return false;
@@ -1863,7 +1944,8 @@ function catalogView(){
  }
  const featOpts=['TR-069','PoE','室外防水','Mesh','VPN','OpenWrt','工业级'];
  const notedCount=Object.values(state().catalogNotes||{}).filter(Boolean).length;
- const hasFilter=catCategory!=='all'||catWifi!=='all'||catCell!=='all'||catPort!=='all'||catRam!=='all'||catFlash!=='all'||catCert!=='all'||catChip!=='all'||catOnlyNoted||catFeats.size>0||!!query.trim();
+ const subDefs=CAT_SUB_FILTERS[catCategory]||[];
+ const hasFilter=catCategory!=='all'||catWifi!=='all'||catCell!=='all'||catPort!=='all'||catRam!=='all'||catFlash!=='all'||catCert!=='all'||catChip!=='all'||catOnlyNoted||catFeats.size>0||catSubFeats.size>0||!!query.trim();
  const catBusy=/官网/.test(triggerStatusText)&&/正在|将在 1 分钟内/.test(triggerStatusText);
  const catBanner=catBusy?`<div class="work-status-strip" role="status"><div class="work-trigger-dot"></div><span>${esc(triggerStatusText)}</span><button type="button" class="work-link-btn" onclick="workCheckInquiryTrigger()">刷新状态</button></div>`:'';
  const sel=(label,key,val,optsHtml)=>`<label class="work-cat-field"><span>${label}</span><select class="work-cat-sel ${val!=='all'?'is-selected':''}" aria-label="${label}" onchange="workCatalogFilter('${key}',this.value)">${optsHtml}</select></label>`;
@@ -1884,6 +1966,7 @@ function catalogView(){
    <button type="button" class="work-cat-pill ${catOnlyNoted?'is-active':''}" onclick="workCatalogFilter('noted','')">${catOnlyNoted?'✓ ':''}📝 有备注${notedCount?` (${notedCount})`:''}</button>
    ${hasFilter?`<button type="button" class="work-cat-reset" onclick="workCatalogFilter('reset','')">✕ 重置全部</button>`:''}
   </div>
+  ${subDefs.length?`<div class="work-cat-feats work-cat-subfeats"><span class="work-cat-feats-label">${esc(catCategory)} 专项</span>${subDefs.map(([lbl])=>{const on=catSubFeats.has(lbl);return `<button type="button" class="work-cat-pill is-sub ${on?'is-active':''}" onclick="workCatalogFilter('sub',${esc(JSON.stringify(lbl))})">${on?'✓ ':''}${esc(lbl)}</button>`}).join('')}</div>`:''}
   <div class="work-cat-meta-bar">
    <span class="muted">匹配 <b>${filtered.length}</b> / ${all.length} 款 · 数据来源 cudy.com（更新于 ${esc((catData?.syncedAt||'').slice(0,10))}）· 搜框支持多词组合（如 <code>2.5G TR-069 B20</code>）</span>
    ${catCompare.length?`<div class="actions"><button type="button" class="primary" onclick="workCompareCatalog()">并排对比 (${catCompare.length})</button><button type="button" class="work-ghost-btn" onclick="workCatalogClearCompare()">清空</button></div>`:''}
@@ -1891,17 +1974,18 @@ function catalogView(){
  </section>`;
  if(!filtered.length)return `${filterBar}<section class="card empty">没有符合当前硬件规格条件的产品，可以放宽筛选条件或点「重置筛选」。</section>`;
  const shown=filtered.slice(0,catLimit);
- const table=`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table work-cat-table"><colgroup><col style="width:4%"><col style="width:20%"><col style="width:14%"><col style="width:13%"><col style="width:16%"><col style="width:15%"><col style="width:18%"></colgroup><thead><tr><th>对比</th><th>型号 / 分类</th><th>CPU</th><th>RAM / Flash</th><th>无线 / 蜂窝</th><th>网口与特性</th><th>操作</th></tr></thead><tbody>${shown.map(p=>{
+ const table=`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table work-cat-table"><colgroup><col style="width:4%"><col style="width:20%"><col style="width:13%"><col style="width:12%"><col style="width:18%"><col style="width:15%"><col style="width:18%"></colgroup><thead><tr><th>对比</th><th>型号 / 分类</th><th>CPU</th><th>RAM / Flash</th><th>无线 / 品类核心指标</th><th>网口与特性</th><th>操作</th></tr></thead><tbody>${shown.map(p=>{
   const checked=catCompare.includes(p.id);
   const note=catalogNote(p.id);
   const mem=[p.ram?`RAM: ${p.ram.replace(/\s*\([^)]*\)/,'')}`:'',p.flash?`Flash: ${p.flash.replace(/\s*\([^)]*\)/,'')}`:''].filter(Boolean).join('\n')||'—';
-  const radio=[p.cellular,p.wifiGen,p.wifiSpeeds].filter(Boolean).join('\n')||'—';
+  const radio=[p.cellular,p.wifiGen,p.wifiSpeeds].filter(Boolean).join('\n');
+  const specChips=(p.catSpecs||[]).slice(0,4).map(s=>`<span class="work-cat-spec-chip">${esc(s)}</span>`).join('');
   return `<tr class="work-cat-row" onclick="workOpenCatalogProduct(${esc(JSON.stringify(p.id))})">
    <td onclick="event.stopPropagation()" style="text-align:center"><input type="checkbox" aria-label="对比 ${esc(p.model)}" ${checked?'checked':''} onchange="workCatalogToggleCompare(${esc(JSON.stringify(p.id))})"></td>
    <td><div class="work-cat-prod">${catalogThumbHtml(p.img,'work-cat-thumb',p.id,false)}<div style="min-width:0"><b>${esc(p.model)}</b><small>${esc(p.cat)}</small><div class="work-cat-sub" title="${esc(p.title)}">${esc(p.title)}</div>${note?`<button type="button" class="work-cat-note-chip" onclick="event.stopPropagation();workCatalogNoteModal(${esc(JSON.stringify(p.id))})" title="${esc(note)}">📝 ${esc(note)}</button>`:''}</div></div></td>
    <td><div class="work-clamp-3">${esc(p.cpu||'—')}</div></td>
    <td><div class="work-cat-mem">${esc(mem)}</div></td>
-   <td><div class="work-cat-mem">${esc(radio)}</div></td>
+   <td>${radio?`<div class="work-cat-mem">${esc(radio)}</div>`:''}${specChips?`<div class="work-cat-spec-chips">${specChips}</div>`:(!radio?'<div class="work-cat-mem">—</div>':'')}</td>
    <td><div class="work-cat-mem">${esc(p.ports||'—')}</div>${p.features?.length?`<div class="work-cat-tags">${p.features.slice(0,5).map(f=>`<span class="work-model-chip">${esc(f)}</span>`).join('')}</div>`:''}</td>
    <td onclick="event.stopPropagation()"><div class="actions" style="flex-wrap:wrap;gap:5px"><button type="button" class="work-ghost-btn" onclick="workOpenCatalogProduct(${esc(JSON.stringify(p.id))})">规格</button><button type="button" class="work-ghost-btn ${note?'has-note':''}" onclick="workCatalogNoteModal(${esc(JSON.stringify(p.id))})" title="${note?'查看或修改内部备注':'给该型号添加内部备注'}">${note?'✎ 备注':'备注'}</button>${catalogDatasheets(p).length?`<button type="button" class="work-ghost-btn" onclick="workCatalogDownloadDs(${esc(JSON.stringify(p.id))})" title="直接下载 ${esc(p.model)} 官方规格书 PDF">规格书↓</button>`:`<a class="work-ghost-btn" href="${esc(catalogDownloadCenterUrl(p))}" target="_blank" rel="noopener noreferrer" title="打开 ${esc(p.model)} 官网下载中心">下载页↗</a>`}<button type="button" class="work-ghost-btn" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')" title="复制英文参数贴给客户">复制EN</button><a class="work-ghost-btn" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网↗</a></div></td>
   </tr>`;
@@ -2659,6 +2743,11 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-ghost-btn.has-note {border-color:#d97706;background:#fffbeb;color:#92400e;font-weight:600}
 .work-cat-chip-quick {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:11.5px;color:var(--muted)}
 .work-cat-chip-quick button {font-size:11px;padding:3px 8px}
+.work-cat-subfeats {padding-top:8px;border-top:1px dashed var(--line)}
+.work-cat-pill.is-sub {border-color:#cbd5e1;background:#f8fafc}
+.work-cat-pill.is-sub.is-active {background:#0f766e;border-color:#0f766e;color:#fff}
+.work-cat-spec-chips {display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.work-cat-spec-chip {display:inline-block;padding:1px 6px;border-radius:5px;background:#f1f5f9;border:1px solid #e2e8f0;color:#334155;font-size:11px;line-height:1.45}
 .work-file-row {display:flex;align-items:center;justify-content:space-between;gap:20px}
 .work-file-info {flex:1 1 auto;min-width:0}
 .work-file-title {display:block;font-size:14.5px;line-height:1.45;word-break:break-word;overflow-wrap:anywhere}
