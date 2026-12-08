@@ -1922,7 +1922,7 @@ function recordCard(n){return `<details class="card work-note" id="work-note-${e
 const matchesQuery=n=>!query||[n.title,n.content,n.actions,n.fileName,n.note].filter(Boolean).join('\n').toLowerCase().includes(query.toLowerCase());
 function recordList(){const rows=sorted(notes().filter(n=>n.kind===tab&&matchesQuery(n)));return rows.map(recordCard).join('')+(rows.length?'':'<section class="card empty">'+(query?'没有找到匹配记录。':'还没有'+kinds[tab]+'。')+'</section>')}
 function trashList(){const rows=sorted(state().notes.filter(n=>n.archived&&matchesCompany(n)&&matchesQuery(n)));return `<section class="card work-trash">${rows.map(n=>`<div class="row"><div><b>${esc(n.title)}</b><small>${esc(n.date)} · ${kinds[n.kind]} · ${esc(companyName(n.companyId))}</small></div><button onclick="archiveWorkNote('${n.id}',false)">恢复</button></div>`).join('')||'<p class="empty">'+(query?'没有找到匹配记录。':'回收站为空。')+'</p>'}</section>`}
-function fileList(){return `<section class="card">${files().filter(matchesQuery).slice().reverse().map(m=>`<div class="row"><div><b>${esc(m.title)}</b><small>${esc(m.fileName||m.subject||'')} · ${m.size?fmtFileSize(m.size)+' · ':''}${esc(m.created||'')} · ${esc(companyName(m.companyId))}</small>${m.note?`<p class="session-note">${esc(m.note)}</p>`:''}</div><div class="actions"><button class="primary" onclick="workPreviewMaterial(${esc(JSON.stringify(m.id))})">预览</button><button onclick="workDownloadFile(${esc(JSON.stringify(m.id))})">下载</button><button onclick="workFileForm(${esc(JSON.stringify(m.id))})">编辑资料</button></div></div>`).join('')||'<p class="empty">上传重要文件，保留原格式并同步到私人云盘。</p>'}</section>`}
+function fileList(){return `<section class="card work-file-list">${files().filter(matchesQuery).slice().reverse().map(m=>{const sub=m.fileName&&m.fileName!==m.title?m.fileName:(m.subject&&m.subject!==m.title?m.subject:'');const meta=[sub,m.size?fmtFileSize(m.size):'',m.created||'',companyName(m.companyId)].filter(Boolean).join(' · ');return `<div class="row work-file-row"><div class="work-file-info"><b class="work-file-title" title="${esc(m.title)}">${esc(m.title)}</b><small class="work-file-meta">${esc(meta)}</small>${m.note?`<p class="session-note work-file-note">${esc(m.note)}</p>`:''}</div><div class="actions work-file-actions"><button class="primary" onclick="workPreviewMaterial(${esc(JSON.stringify(m.id))})">预览</button><button onclick="workDownloadFile(${esc(JSON.stringify(m.id))})">下载</button><button onclick="workFileForm(${esc(JSON.stringify(m.id))})">编辑资料</button></div></div>`}).join('')||'<p class="empty">上传重要文件，保留原格式并同步到私人云盘。</p>'}</section>`}
 window.workDownloadFile=async function(id){if(!owner())return;try{const m=files().find(m=>m.id===id);if(!m)return;if(m.fileId&&m.size>128*1024*1024){const a=document.createElement('a');a.href='/api/files/'+encodeURIComponent(m.fileId);a.download=m.fileName||m.title;a.click();return}if(!m.fileId){openMaterial(id);return}const blob=await fileOp('get',m.fileId);if(!blob)throw Error('文件未找到');const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=m.fileName||m.title;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}catch(e){toast(e.message||'下载未完成，请重试。')}};
 async function flushOptimisticNow(){
  if(optTimer){clearTimeout(optTimer);optTimer=null}
@@ -2530,6 +2530,16 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-cat-doc-foot b {display:block;font-size:13.5px;color:var(--ink)}
 .work-cat-doc-foot small {display:block;font-size:12px;color:var(--muted);margin-top:3px}
 .work-cat-doc-foot a.button {display:inline-flex;align-items:center;padding:8px 14px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:500}
+.work-file-row {display:flex;align-items:center;justify-content:space-between;gap:20px}
+.work-file-info {flex:1 1 auto;min-width:0}
+.work-file-title {display:block;font-size:14.5px;line-height:1.45;word-break:break-word;overflow-wrap:anywhere}
+.work-file-meta {display:block;margin-top:4px;font-size:12px;color:var(--muted);line-height:1.5;word-break:break-word;overflow-wrap:anywhere}
+.work-file-note {margin:6px 0 0;font-size:12.5px;color:var(--muted);line-height:1.5}
+.work-file-actions {flex:0 0 auto;display:flex;flex-wrap:nowrap;align-items:center;justify-content:flex-end;gap:8px;margin:0}
+.work-file-actions button {white-space:nowrap;flex:none}
+.work-trash .row > div {flex:1 1 auto;min-width:0}
+.work-trash .row > button {flex:0 0 auto;white-space:nowrap}
+@media(max-width:680px){.work-file-row{flex-direction:column;align-items:stretch;gap:10px}.work-file-actions{justify-content:flex-start;flex-wrap:wrap}}
 .work-cat-prod small {display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:var(--bg,#f3f4f6);color:var(--muted);font-size:11px}
 .work-cat-sub {font-size:11.5px;color:var(--muted);margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .work-cat-mem {white-space:pre-line;line-height:1.45;font-size:12px}
