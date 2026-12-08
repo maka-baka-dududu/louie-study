@@ -161,20 +161,22 @@ export async function inquiryTriggerRoute(request,env,identity,H){
  let body={};
  try{body=await H.readJSON(request,32000)}catch{return H.fail('请求格式无效',400)}
  const action=body?.action||'request';
- const mode=body?.mode==='followup'||action==='followup_scan'?'followup':'inquiry';
+ const mode=body?.mode==='catalog'||action==='catalog_sync'?'catalog':body?.mode==='followup'||action==='followup_scan'?'followup':'inquiry';
  const customerId=typeof body?.customerId==='string'&&/^[\w-]{0,100}$/.test(body.customerId)?body.customerId:'';
  const note=typeof body?.note==='string'?body.note.trim().slice(0,500):'';
  const now=new Date().toISOString();
- if(action==='request'||action==='followup_scan'){
-  const defaultNote=mode==='followup'
-   ?(customerId?'已发出单客户邮箱跟进排查指令，本机桥接将在 1 分钟内自动搜索并回传…':'已发出批量邮箱跟进排查指令（自动跳过暂停客户），本机桥接将在 1 分钟内自动搜索并回传…')
-   :'已发出整理指令，等待本机 Antigravity 接单处理…';
+ if(action==='request'||action==='followup_scan'||action==='catalog_sync'){
+  const defaultNote=mode==='catalog'
+   ?'已发出查官网产品更新指令，本机桥接将在 1 分钟内检查 cudy.com 新增机型并同步…'
+   :mode==='followup'
+    ?(customerId?'已发出单客户邮箱跟进排查指令，本机桥接将在 1 分钟内自动搜索并回传…':'已发出批量邮箱跟进排查指令（自动跳过暂停客户），本机桥接将在 1 分钟内自动搜索并回传…')
+    :'已发出整理指令，等待本机 Antigravity 接单处理…';
   const value={pending:true,mode,customerId,requestedAt:now,completedAt:'',note:note||defaultNote,followupReport:null};
   await H.stateCall(env,'/inquiry-trigger-put',{value});
   return H.json(value);
  }
  if(action==='claim'){
-  const value={pending:false,mode,customerId,requestedAt:body.requestedAt||'',completedAt:'',note:note||(mode==='followup'?'正在搜索苹果邮箱跟进记录…':'Antigravity 正在读取邮件并核实客户背景…'),followupReport:null};
+  const value={pending:false,mode,customerId,requestedAt:body.requestedAt||'',completedAt:'',note:note||(mode==='catalog'?'正在拉取 Cudy 官网产品列表并核对新增型号…':mode==='followup'?'正在搜索苹果邮箱跟进记录…':'Antigravity 正在读取邮件并核实客户背景…'),followupReport:null};
   await H.stateCall(env,'/inquiry-trigger-put',{value});
   return H.json(value);
  }
