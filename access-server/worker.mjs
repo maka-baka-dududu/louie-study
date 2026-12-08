@@ -212,11 +212,21 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled(
   const asset=await staticCode('https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+path,ctx);
   return new Response(request.method==='HEAD'?null:asset.body,{status:asset.status,headers:{'Content-Type':'image/jpeg','Cache-Control':'public, max-age=86400','X-Content-Type-Options':'nosniff'}});
  }
+ if(path==='/travel-assets/frame.html'&&['GET','HEAD'].includes(request.method)){
+  const asset=await staticCode('https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+path,ctx);
+  // The upstream raw-file policy forbids both embedding and the map's inline scripts.
+  // Serve the pinned document with a map-specific policy and keep its opaque sandbox.
+  return new Response(request.method==='HEAD'?null:asset.body,{status:asset.status,headers:{
+   'Content-Type':asset.ok?'text/html; charset=utf-8':'text/plain; charset=utf-8',
+   'Cache-Control':'no-store',
+   'X-Content-Type-Options':'nosniff',
+   'X-Frame-Options':'SAMEORIGIN',
+   'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: "+url.origin+"/travel-media/; connect-src "+url.origin+"/travel-assets/; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts allow-forms allow-modals"
+  }});
+ }
  const publicAsset=/^\/(?:vendor|travel-assets)\//.test(path)||['/judge-host.html','/judge-host.js','/judge-worker.js'].includes(path);
- if(publicAsset&&['GET','HEAD','OPTIONS'].includes(request.method)&&!path.includes('..')&&!path.includes('%')){if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET, HEAD, OPTIONS'}});const r=path==='/travel-assets/frame.html'
-  ?await staticCode('https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+path,ctx)
-  :await fetch(env.SITE_ORIGIN+env.SITE_PREFIX+path.slice(1)+url.search,{redirect:'manual'});
- const h=new Headers(r.headers);if(path==='/travel-assets/frame.html'){h.set('Content-Type','text/html; charset=utf-8');h.set('Cache-Control','no-cache')}h.set('Access-Control-Allow-Origin','*');h.set('Cross-Origin-Resource-Policy','cross-origin');h.delete('Set-Cookie');return new Response(request.method==='HEAD'?null:r.body,{status:r.status,headers:h})}
+ if(publicAsset&&['GET','HEAD','OPTIONS'].includes(request.method)&&!path.includes('..')&&!path.includes('%')){if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET, HEAD, OPTIONS'}});const r=await fetch(env.SITE_ORIGIN+env.SITE_PREFIX+path.slice(1)+url.search,{redirect:'manual'});
+ const h=new Headers(r.headers);h.set('Access-Control-Allow-Origin','*');h.set('Cross-Origin-Resource-Policy','cross-origin');h.delete('Set-Cookie');return new Response(request.method==='HEAD'?null:r.body,{status:r.status,headers:h})}
  if(path==='/api/team-mail-attachments/ticket'||path==='/team-mail-attachment')return await teamAttachmentRoute(request,env,{head,document,drive,readJSON});
  if(origin&&origin!==url.origin)return fail('不允许此来源',403);
  if(path==='/passkey-ui.js'&&request.method==='GET'){const r=await staticCode('https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+'/private-ui/passkey-ui.js',ctx);return new Response(r.body,{status:r.status,headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})}
