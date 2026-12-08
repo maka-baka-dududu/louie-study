@@ -802,7 +802,7 @@ window.LouieWorkTeacherContext=function(){
  if(!owner()||navigationProject!=='work')return null;
  const row=tab==='customers'&&!inboxViewId?customerRows().find(item=>item.id===customerId):
   tab==='myClients'?myClientRows().find(item=>item.id===myClientId):
-  tab==='odm'&&page==='teacher'?odmRows().find(item=>item.id===odmQuestionId):null;
+  tab==='odm'&&['track','teacher'].includes(page)?odmRows().find(item=>item.id===odmQuestionId):null;
  if(!row)return null;
  const kind=tab==='customers'?'inquiry':tab==='myClients'?'assigned':'odm';
  return {id:'work-'+kind+'-'+row.id,name:row.name};
@@ -811,7 +811,7 @@ window.workCustomerQuestion=function(odmId=''){
  if(!owner()||navigationProject!=='work')return;
  if(odmId&&(!odmRows().some(row=>row.id===odmId)||tab!=='odm'))return;
  odmQuestionId=odmId;
- go('teacher');
+ if(window.openNaiwaMini&&page==='track')window.openNaiwaMini();else go('teacher');
 };
 window.backFromWorkQuestion=function(){
  if(navigationProject!=='work')return;
