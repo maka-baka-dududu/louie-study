@@ -28,6 +28,7 @@ function cudyReminders(){
   }else if(c.stage==='已回复'||c.stage==='跟进中'){
    const lastTouch=ack&&ack>lastMail?ack:lastMail;
    const mailAge=lastMail?dayDiff(lastMail,now):7;
+   if(c.stage==='已回复'&&mailAge>180)continue;
    const touchAge=lastTouch?dayDiff(lastTouch,now):7;
    const doneToday=ack===now&&mailAge>=7;
    if(touchAge>=7||doneToday){

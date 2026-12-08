@@ -4,7 +4,7 @@ import {privateFileIndexCache} from './private-file-index.mjs';
 import {passkeyRoute} from './passkeys.mjs';
 import {privatePurge} from './private-purge.mjs';
 import {snapshotCleanupRoute,scheduledSnapshotCleanup} from './snapshot-cleanup.mjs';
-import {inquiryAssistRoute,inquiryInboxRoute,inquiryTriggerRoute,inquiryApplyRoute,followupEnrichRoute,attachUploadRoute,verifySyncBearer} from './inquiry-assist.mjs';
+import {inquiryAssistRoute,inquiryInboxRoute,inquiryTriggerRoute,inquiryApplyRoute,followupEnrichRoute,attachUploadRoute,autoPauseStaleReplied,verifySyncBearer} from './inquiry-assist.mjs';
 import {disciplineReviewRoute} from './discipline-review.mjs';
 import {staticCode} from './static-code.mjs';
 import {validVault,plainPrivate,vaultFiles,proofMatches,sameSnapshot} from './vault-storage.mjs';
@@ -206,7 +206,7 @@ async function systemCheck(env){
  try{const response=await drive(env,'about?fields=storageQuota(usage,limit)');if(!response.ok)throw Error('DRIVE_UNAVAILABLE');await response.json();value.driveConnected=true;const key=await(await stateCall(env,'/teacher-key-get')).json();value.teacherKeyConfigured=!!(key?await openCredential(key,env,'teacher-key-v1'):env.DEEPSEEK_API_KEY);value.lastSuccess=value.checkedAt}catch(error){value.errorCode=/^DRIVE_[A-Z_]+_[0-9]{3}$/.test(error.code||'')?error.code:'CLOUD_CONNECTION_FAILED'}
  await stateCall(env,'/system-check-put',{value});return value;
 }
-export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled([...(new Date(event.scheduledTime||Date.now()).getUTCHours()===1?[systemCheck(env)]:[]),scheduledSnapshotCleanup(env,{drive,stateCall})]))},async fetch(request,env,ctx){try{
+export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled([...(new Date(event.scheduledTime||Date.now()).getUTCHours()===1?[systemCheck(env),autoPauseStaleReplied(env,{head,document,storeSnapshot})]:[]),scheduledSnapshotCleanup(env,{drive,stateCall})]))},async fetch(request,env,ctx){try{
  const url=new URL(request.url),path=url.pathname,origin=request.headers.get('Origin');
  if(/^\/calligraphy-assets\/(?:sheng-[1-3]|lanting-[12]|shusu-[1-3]|hd-(?:sheng-[12]|lanting-[1-3]|shusu-[1-6]|(?:hanshi|jizhi)-[1-3])|full-(?:lanting|shusu|sheng-(?:0[1-9]|[12][0-9]|3[0-4]))|zi-(?:sheng-(?:0[1-9]|[12][0-9]|3[0-7])|lanting-(?:0[1-9]|[1-8][0-9]|9[0-8])|shusu-(?:0[1-9]|[1-8][0-9]|9[0-6])))\.jpg$/.test(path)&&['GET','HEAD'].includes(request.method)){
   const asset=await staticCode('https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+path,ctx);

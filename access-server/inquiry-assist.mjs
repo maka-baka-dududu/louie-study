@@ -503,6 +503,32 @@ export async function inquiryApplyRoute(request,env,identity,H){
  return H.json({ok:true,archived,translated,updated,odmAdded,myClientsAdded,kcAdded,dismissed,unhandled,odmTotal:(work.odmCustomers||[]).length,myClientsTotal:(work.myClients||[]).length,kcTotal:(work.knowledgeCards||[]).length,pending:work.inquiryInbox.length,customers:work.customers.length});
 }
 
+export async function autoPauseStaleReplied(env,H,nowMs=Date.now()){
+ try{
+  const current=await H.head(env);
+  const fullDoc=await H.document(env,current);
+  const customers=fullDoc?.data?.personal?.workSpace?.customers;
+  if(!Array.isArray(customers)||!customers.length)return {paused:0};
+  const cutoffMs=nowMs-180*86400000;
+  let paused=0;
+  const nextDoc=structuredClone(fullDoc);
+  for(const c of nextDoc.data.personal.workSpace.customers){
+   if(c?.stage!=='已回复')continue;
+   const latest=(c.history||[]).reduce((m,h)=>typeof h?.date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(h.date)&&h.date>m?h.date:m,'');
+   if(!latest)continue;
+   const ts=Date.parse(latest+'T12:00:00Z');
+   if(Number.isFinite(ts)&&ts<cutoffMs){
+    c.stage='暂停';
+    paused++;
+   }
+  }
+  if(paused){
+   await H.storeSnapshot(nextDoc,current,env,undefined,fullDoc);
+  }
+  return {paused};
+ }catch{return {paused:0}}
+}
+
 export function inquiryDraft(object,mail){
  if(!object||typeof object!=='object')throw Error('DRAFT');
  const draft=Object.fromEntries(Object.entries(limits).map(([field,limit])=>{
