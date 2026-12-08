@@ -823,7 +823,8 @@ function experienceView(){
  const hasUnassigned=state().notes.some(n=>!n.companyId)||db.materials.some(m=>m.trackId===project&&!m.companyId);
  const card=([id,label],editable=true)=>{
   const cnt=companyCounts(id),cudy=isCudyCompany(id),pending=cudy?inquiryInboxRows().length:0;
-  const meta=[editable?(companyPeriod(id)||'时间待补充'):'历史未归属记录',editable&&companyExperience(id)?.position?companyExperience(id).position:'',`${cnt.study} 笔记 · ${cnt.meeting} 会议 · ${cnt.files} 文件`,cudy?`${customerRows().length} 客户${pending?'（'+pending+' 待归档）':''}`:''].filter(Boolean).join(' · ');
+  const todoLeft=editable&&typeof window.LouieWorkTodoCount==='function'?window.LouieWorkTodoCount(id):0;
+  const meta=[editable?(companyPeriod(id)||'时间待补充'):'历史未归属记录',editable&&companyExperience(id)?.position?companyExperience(id).position:'',todoLeft?`${todoLeft} 项待办`:'',`${cnt.study} 笔记 · ${cnt.meeting} 会议 · ${cnt.files} 文件`,cudy?`${customerRows().length} 客户${pending?'（'+pending+' 待归档）':''}`:''].filter(Boolean).join(' · ');
   return `<div class="work-company-card card"><button type="button" class="work-company-enter" onclick="workOpenCompany('${id}')"><span><b>${esc(label)}</b><small>${esc(meta)}</small></span><span class="work-company-arrow" aria-hidden="true">进入 ↗</span></button>${editable?`<button type="button" class="work-company-edit-btn" onclick="workCompanyForm('${id}')">编辑经历</button>`:''}</div>`;
  };
  return `<section class="work-overview-experiences"><h2>选择公司进入工作空间</h2><div class="work-company-cards">${rows.map(r=>card(r,true)).join('')}${hasUnassigned?card(['_unassigned','未归属公司'],false):''}</div></section>`;
@@ -834,7 +835,8 @@ function companyHomeView(){
   const badge=s==='myClients'&&myClientRows().length?` · ${myClientRows().length} 家`:s==='customers'&&pending?` · ${pending} 待归档`:s==='odm'&&odmRows().length?` · ${odmRows().length} 家`:'';
   return `<button type="button" class="work-entrance" onclick="go('${key}')"><span aria-hidden="true">${glyph}</span><b>${label}${badge}</b><span aria-hidden="true">↗</span></button>`;
  }).join('');
- return `<section class="work-entrances" aria-label="公司功能入口">${entrances}</section>`;
+ const workTodos=typeof window.LouieWorkTodoPanel==='function'&&company&&company!=='all'&&company!=='_unassigned'?window.LouieWorkTodoPanel(company,companyName(company)):'';
+ return `<section class="work-entrances" aria-label="公司功能入口">${entrances}</section>${workTodos}`;
 }
 function myClientRoleTone(role){
  return {'主责负责':'mc-lead','跟随学习':'mc-shadow','协助支持':'mc-assist'}[role]||'mc-lead';
