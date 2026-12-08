@@ -36,9 +36,10 @@ const validCustomerStages=new Set([...customerStages,'样品验证','商务洽�
 const contactKinds=['客户来信','我方回复','电话／会议','跟进备注'];
 const odmStatuses=['已合作','跟进中','待开发'];
 const odmOwners=['Louie','Michael','Daniel'];
+const parseOdmOwners=v=>String(v||'').split(/[,，/、]+/).map(s=>s.trim()).filter(Boolean);
 const odmRows=()=>state().odmCustomers||[];
 const odmRowOK=r=>r&&workIdOK(r.id)&&workTextOK(r.region,40)&&workTextOK(r.country,60)&&workTextOK(r.name,120)&&r.name.trim()
- &&odmStatuses.includes(r.status)&&workTextOK(r.owner||'',40)&&workTextOK(r.type||'',60)&&workTextOK(r.progress||'',160)&&workTextOK(r.product||'',300)
+ &&odmStatuses.includes(r.status)&&workTextOK(r.owner||'',80)&&workTextOK(r.type||'',60)&&workTextOK(r.progress||'',160)&&workTextOK(r.product||'',300)
  &&workTextOK(r.models||'',600)&&workTextOK(r.opportunity||'',400)&&workTextOK(r.volume||'',80)&&workTextOK(r.shipment26||'',80)
  &&workTextOK(r.potential||'',80)&&workTextOK(r.contact||'',100)&&workTextOK(r.contactInfo||'',200)&&workTextOK(r.note||'',1000);
 const odmRowsOK=rows=>Array.isArray(rows)&&rows.length<=1000&&rows.every(odmRowOK)&&new Set(rows.map(r=>r.id)).size===rows.length;
@@ -1357,6 +1358,31 @@ window.workOdmInlineEdit=function(id,field,td,multiline=false){
   else if(e.key==='Enter'&&(!multiline||e.metaKey||e.ctrlKey)){e.preventDefault();el.blur()}
  });
 };
+window.workOdmInlineOwners=function(id,td){
+ if(!owner()||!td||td.querySelector('.work-owner-pop'))return;
+ const row=odmRows().find(x=>x.id===id);
+ if(!row)return;
+ const origArr=parseOdmOwners(row.owner);
+ const cur=new Set(origArr);
+ const origStr=origArr.join(', ');
+ const pop=document.createElement('div');
+ pop.className='work-owner-pop';
+ pop.onclick=e=>e.stopPropagation();
+ pop.innerHTML=`<div class="work-owner-pop-list">${odmOwners.map(o=>`<label><input type="checkbox" value="${o}" ${cur.has(o)?'checked':''}><span>${o}</span></label>`).join('')}</div><div class="work-owner-pop-foot"><button type="button" class="primary" data-save>确定</button></div>`;
+ td.innerHTML='';td.appendChild(pop);
+ let done=false;
+ const finish=save=>{
+  if(done)return;done=true;
+  document.removeEventListener('mousedown',onOutside,true);
+  const picked=[...pop.querySelectorAll('input:checked')].map(i=>i.value);
+  const nextVal=picked.join(', ');
+  if(!save||nextVal===origStr){render();return}
+  commitOptimistic(w=>{w.odmCustomers=(w.odmCustomers||[]).map(x=>x.id===id?{...x,owner:nextVal}:x)},'已更新负责人');
+ };
+ const onOutside=e=>{if(!pop.contains(e.target))finish(true)};
+ pop.querySelector('[data-save]').onclick=()=>finish(true);
+ setTimeout(()=>document.addEventListener('mousedown',onOutside,true),0);
+};
 window.workOdmInlineSelect=function(id,td,field='status'){
  if(!owner()||!td||td.querySelector('select'))return;
  const list=odmRows(),row=list.find(x=>x.id===id);
@@ -1382,24 +1408,24 @@ window.workOdmInlineSelect=function(id,td,field='status'){
 function odmView(){
  const all=odmRows(),term=query.trim().toLowerCase();
  const regions=[...new Set(all.map(r=>r.region).filter(Boolean))];
- const filtered=all.filter(r=>(odmRegion==='all'||r.region===odmRegion)&&(odmStatus==='all'||r.status===odmStatus)&&(odmOwner==='all'||(odmOwner==='_none'?!(r.owner||''):r.owner===odmOwner))&&(!term||[r.region,r.country,r.type,r.name,r.owner,r.status,r.progress,r.product,r.models,r.opportunity,r.volume,r.shipment26,r.potential,r.contact,r.contactInfo,r.note].filter(Boolean).join('\n').toLowerCase().includes(term)));
+ const filtered=all.filter(r=>(odmRegion==='all'||r.region===odmRegion)&&(odmStatus==='all'||r.status===odmStatus)&&(odmOwner==='all'||(odmOwner==='_none'?!parseOdmOwners(r.owner).length:parseOdmOwners(r.owner).includes(odmOwner)))&&(!term||[r.region,r.country,r.type,r.name,r.owner,r.status,r.progress,r.product,r.models,r.opportunity,r.volume,r.shipment26,r.potential,r.contact,r.contactInfo,r.note].filter(Boolean).join('\n').toLowerCase().includes(term)));
  const seg=`<div class="work-seg-group"><button type="button" class="work-seg-btn ${odmStatus==='all'?'is-active':''}" onclick="workOdmFilter('status','all')">全部 ${all.length}</button>${odmStatuses.map(st=>`<button type="button" class="work-seg-btn ${odmStatus===st?'is-active':''}" onclick="workOdmFilter('status','${st}')"><span class="work-seg-dot d-${st}"></span>${st} ${all.filter(r=>r.status===st).length}</button>`).join('')}</div>`;
  const regSel=`<select class="work-filter-select" aria-label="按大区筛选" onchange="workOdmFilter('region',this.value)"><option value="all" ${odmRegion==='all'?'selected':''}>全部大区 (${all.length})</option>${regions.map(rg=>`<option value="${esc(rg)}" ${odmRegion===rg?'selected':''}>${esc(rg)} (${all.filter(r=>r.region===rg).length})</option>`).join('')}</select>`;
- const ownSel=`<select class="work-filter-select" aria-label="按负责人筛选" onchange="workOdmFilter('owner',this.value)"><option value="all" ${odmOwner==='all'?'selected':''}>全部负责人 (${all.length})</option>${odmOwners.map(o=>`<option value="${esc(o)}" ${odmOwner===o?'selected':''}>${esc(o)} (${all.filter(r=>r.owner===o).length})</option>`).join('')}<option value="_none" ${odmOwner==='_none'?'selected':''}>未分配 (${all.filter(r=>!(r.owner||'')).length})</option></select>`;
+ const ownSel=`<select class="work-filter-select" aria-label="按负责人筛选" onchange="workOdmFilter('owner',this.value)"><option value="all" ${odmOwner==='all'?'selected':''}>全部负责人 (${all.length})</option>${odmOwners.map(o=>`<option value="${esc(o)}" ${odmOwner===o?'selected':''}>${esc(o)} (${all.filter(r=>parseOdmOwners(r.owner).includes(o)).length})</option>`).join('')}<option value="_none" ${odmOwner==='_none'?'selected':''}>未分配 (${all.filter(r=>!parseOdmOwners(r.owner).length).length})</option></select>`;
  const bar=`<div class="card work-filter-bar">${regSel}${ownSel}${seg}<span class="muted" style="margin-left:auto;font-size:12px">点格子直接编辑 · 显示 ${filtered.length}/${all.length}</span></div>`;
  if(!filtered.length)return `${bar}<section class="card empty">${all.length?'没有找到匹配的 ODM 客户。':'点击右上角“＋ 新增 ODM 客户”添加第一条记录。'}</section>`;
  const byRegion=new Map();
  for(const r of filtered){const rg=r.region||'其他';if(!byRegion.has(rg))byRegion.set(rg,[]);byRegion.get(rg).push(r)}
- const cols='<colgroup><col style="width:5%"><col style="width:4%"><col style="width:8%"><col style="width:5.5%"><col style="width:5.5%"><col style="width:6%"><col style="width:8%"><col style="width:8%"><col style="width:7.5%"><col style="width:4.5%"><col style="width:5.5%"><col style="width:4%"><col style="width:4.5%"><col style="width:5%"><col style="width:13.5%"><col style="width:5.5%"></colgroup>';
+ const cols='<colgroup><col style="width:5%"><col style="width:4%"><col style="width:8%"><col style="width:6.5%"><col style="width:5.5%"><col style="width:6%"><col style="width:8%"><col style="width:8%"><col style="width:7%"><col style="width:4.5%"><col style="width:5.5%"><col style="width:4%"><col style="width:4.5%"><col style="width:5%"><col style="width:13%"><col style="width:5.5%"></colgroup>';
  const cell=(r,f,v,ml=false,cls='',bold=false,full=false)=>`<td class="work-editable-cell ${cls}" title="点击直接编辑" onclick="event.stopPropagation();workOdmInlineEdit('${r.id}','${f}',this,${ml})">${full?`<div class="work-note-full">${esc(v||'—')}</div>`:ml?`<div class="work-clamp-3">${esc(v||'—')}</div>`:(bold?`<b>${esc(v||'—')}</b>`:esc(v||'—'))}</td>`;
- const ownPill=o=>o?`<span class="work-owner-pill own-${esc(o.toLowerCase())}">${esc(o)}</span>`:'<span class="muted">—</span>';
+ const ownPill=v=>{const arr=parseOdmOwners(v);return arr.length?`<div class="work-owner-pills">${arr.map(o=>`<span class="work-owner-pill own-${esc(o.toLowerCase())}">${esc(o)}</span>`).join('')}</div>`:'<span class="muted">—</span>'};
  const sections=[...byRegion.entries()].map(([rg,rows])=>`<section class="work-odm-group">
   <h2 class="work-odm-region">${esc(rg)} <small>${rows.length} 家</small></h2>
   <div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table work-odm-table">${cols}<thead><tr><th>国家/地区</th><th>类型</th><th>客户</th><th>负责人</th><th>合作状态</th><th>项目进展</th><th>产品/方向</th><th>合作型号</th><th>后续机会</th><th>订单总量</th><th>26年出货</th><th>潜力</th><th>联系人</th><th>联系方式</th><th>备注</th><th></th></tr></thead><tbody>${rows.map(r=>`<tr>
    ${cell(r,'country',r.country,false,'',true)}
    ${cell(r,'type',r.type,false)}
    ${cell(r,'name',r.name,false,'',true)}
-   <td class="work-editable-cell work-col-nowrap" title="点击分配负责人" onclick="event.stopPropagation();workOdmInlineSelect('${r.id}',this,'owner')">${ownPill(r.owner)}</td>
+   <td class="work-editable-cell" title="点击多选负责人" onclick="event.stopPropagation();workOdmInlineOwners('${r.id}',this)">${ownPill(r.owner)}</td>
    <td class="work-editable-cell" title="点击切换状态" onclick="event.stopPropagation();workOdmInlineSelect('${r.id}',this,'status')"><span class="work-odm-badge st-${r.status}">${esc(r.status)}</span></td>
    ${cell(r,'progress',r.progress,true)}
    ${cell(r,'product',r.product,true)}
@@ -1426,7 +1452,7 @@ window.workOdmForm=function(id=''){
    <label>大区<input name="region" maxlength="40" required value="${esc(r.region)}" placeholder="东亚 / 欧洲 / 北美…"></label>
    <label>国家/地区<input name="country" maxlength="60" required value="${esc(r.country)}"></label>
    <label>客户名称<input name="name" maxlength="120" required value="${esc(r.name)}"></label>
-   <label>负责人<select name="owner"><option value="" ${!r.owner?'selected':''}>未分配</option>${odmOwners.map(o=>`<option value="${o}" ${o===r.owner?'selected':''}>${o}</option>`).join('')}</select></label>
+   <div class="work-owner-field"><span>负责人（可多选）</span><div class="work-owner-checks">${odmOwners.map(o=>`<label><input type="checkbox" name="ownerCheck" value="${o}" ${parseOdmOwners(r.owner).includes(o)?'checked':''}><span>${o}</span></label>`).join('')}</div></div>
    <label>客户类型<input name="type" maxlength="60" value="${esc(r.type||'')}" placeholder="零售 / SI / 运营商 / SMB"></label>
    <label>合作状态<select name="status">${workOptions(odmStatuses,r.status)}</select></label>
    <label>项目进展<input name="progress" maxlength="160" value="${esc(r.progress||'')}"></label>
@@ -1443,12 +1469,13 @@ window.workOdmForm=function(id=''){
   <p role="status"></p>
   <div class="actions"><button type="submit" class="primary">保存</button>${old?`<button type="button" onclick="workOdmDelete('${r.id}')">删除</button>`:''}</div>
  </form>`);
- const form=document.querySelector('#workOdmEditor'),fields=['region','country','type','name','owner','status','progress','product','models','opportunity','volume','shipment26','potential','contact','contactInfo','note'];
+ const form=document.querySelector('#workOdmEditor'),fields=['region','country','type','name','status','progress','product','models','opportunity','volume','shipment26','potential','contact','contactInfo','note'];
  form.onsubmit=async e=>{
   e.preventDefault();
   const button=form.querySelector('[type=submit]'),status=form.querySelector('[role=status]');
   if(button.disabled||!owner())return;
-  const f=new FormData(form),value={...r,...Object.fromEntries(fields.map(k=>[k,workField(f,k)]))};
+  const f=new FormData(form),pickedOwners=f.getAll('ownerCheck').map(s=>String(s).trim()).filter(Boolean).join(', ');
+  const value={...r,...Object.fromEntries(fields.map(k=>[k,workField(f,k)])),owner:pickedOwners};
   if(!odmRowOK(value)){status.textContent='请检查大区、国家、客户名称与字段长度。';return}
   button.disabled=true;
   try{
@@ -2760,6 +2787,16 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-owner-pill.own-louie {background:#eef2ff;color:#4338ca}
 .work-owner-pill.own-michael {background:#ecfdf5;color:#047857}
 .work-owner-pill.own-daniel {background:#fffbeb;color:#b45309}
+.work-owner-pills {display:flex;flex-wrap:wrap;gap:3px}
+.work-owner-pop {display:grid;gap:6px;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:var(--paper,#fff);box-shadow:0 4px 12px rgba(15,23,42,.1);min-width:96px}
+.work-owner-pop-list {display:grid;gap:4px}
+.work-owner-pop-list label {display:flex;align-items:center;gap:5px;font-size:12px;margin:0;cursor:pointer;white-space:nowrap}
+.work-owner-pop-list input {width:14px;height:14px;margin:0}
+.work-owner-pop-foot button {width:100%;padding:3px 8px;font-size:11.5px}
+.work-owner-field > span {display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+.work-owner-checks {display:flex;flex-wrap:wrap;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg,#f8f9fb)}
+.work-owner-checks label {display:inline-flex;align-items:center;gap:5px;margin:0;font-size:13px;cursor:pointer}
+.work-owner-checks input {width:15px;height:15px;margin:0}
 .work-file-row {display:flex;align-items:center;justify-content:space-between;gap:20px}
 .work-file-info {flex:1 1 auto;min-width:0}
 .work-file-title {display:block;font-size:14.5px;line-height:1.45;word-break:break-word;overflow-wrap:anywhere}
