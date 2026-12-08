@@ -1,6 +1,6 @@
 /* Personal work notebook. Attachments use the existing authenticated Drive uploader. */
 (()=>{
-const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',myClientProj='all',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',catData=null,catLoading=false,catError='',catCategory='all',catWifi='all',catCell='all',catPort='all',catRam='all',catFlash='all',catCert='all',catOnlyNoted=false,catFeats=new Set(),catCompare=[],catLimit=60,triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,watchingInquiryTrigger=false,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
+const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',myClientProj='all',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',catData=null,catLoading=false,catError='',catCategory='all',catWifi='all',catCell='all',catPort='all',catRam='all',catFlash='all',catCert='all',catChip='all',catOnlyNoted=false,catFeats=new Set(),catCompare=[],catLimit=60,triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,watchingInquiryTrigger=false,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
 function setWorkSavePill(mode,text=''){
  if(typeof document==='undefined'||!document.body)return;
  if(optBadgeTimer){clearTimeout(optBadgeTimer);optBadgeTimer=null}
@@ -1506,9 +1506,10 @@ window.workCatalogFilter=function(key,val){
  else if(key==='ram')catRam=val;
  else if(key==='flash')catFlash=val;
  else if(key==='cert')catCert=val;
+ else if(key==='chip')catChip=val;
  else if(key==='noted')catOnlyNoted=!catOnlyNoted;
  else if(key==='feat'){if(catFeats.has(val))catFeats.delete(val);else catFeats.add(val)}
- else if(key==='reset'){catCategory='all';catWifi='all';catCell='all';catPort='all';catRam='all';catFlash='all';catCert='all';catOnlyNoted=false;catFeats=new Set();query=''}
+ else if(key==='reset'){catCategory='all';catWifi='all';catCell='all';catPort='all';catRam='all';catFlash='all';catCert='all';catChip='all';catOnlyNoted=false;catFeats=new Set();query=''}
  const results=document.querySelector('#workResults');
  if(results&&tab==='catalog'&&key!=='reset')results.innerHTML=catalogView();
  else render();
@@ -1626,6 +1627,32 @@ window.workCatalogImage=function(id,fromSpec=false){
  modalEl?.classList.add('work-preview-modal');
  modalEl?.addEventListener('close',()=>modalEl?.classList.remove('work-preview-modal'),{once:true});
 };
+function matchCatalogChip(p,val,noteText){
+ if(val==='all')return true;
+ const full=`${p.cpu||''} ${p.title||''} ${noteText||''}`.toLowerCase();
+ if(val==='mtk')return /\b(mtk|mediatek|filogic|mt\d{4}[a-z]?)\b|联发科/.test(full);
+ if(val==='qualcomm')return /\b(qualcomm|qca\d{4}|ipq\d{4}|sdx\d{2}|snapdragon)\b|高通/.test(full);
+ if(val==='broadcom')return /\b(broadcom|bcm\d{4}[a-z]?)\b|博通/.test(full);
+ if(val==='realtek')return /\b(realtek|rtl\d{4}[a-z]?)\b|瑞昱/.test(full);
+ if(val==='airoha')return /\b(airoha|econet|an75\d{2}|en75\d{2})\b|达发/.test(full);
+ if(val==='intel')return /\b(intel|ax200|ax210|be200)\b/.test(full);
+ if(val==='quad')return /quad[-\s]?core|四核/.test(full);
+ if(val==='dual')return /dual[-\s]?core|双核/.test(full);
+ if(val==='single')return /single[-\s]?core|单核/.test(full);
+ if(val==='a55')return /cortex-a55/.test(full);
+ if(val==='a53')return /cortex-a53/.test(full);
+ if(val==='a7a9')return /cortex-a(7|9)\b/.test(full);
+ if(val==='mips')return /\bmips/.test(full);
+ return true;
+}
+window.workCatalogAppendChip=function(elId,tag){
+ const ta=document.getElementById(elId);
+ if(!ta)return;
+ const cur=ta.value.trim();
+ ta.value=cur?`${cur} | ${tag}`:tag;
+ ta.focus();
+ ta.setSelectionRange(ta.value.length,ta.value.length);
+};
 window.workCatalogSaveNote=function(id,text,closeAfter=false){
  if(!owner()||!/^[\w-]{1,120}$/.test(id))return;
  const v=String(text??'').trim().slice(0,2000);
@@ -1648,7 +1675,8 @@ window.workCatalogNoteModal=function(id){
  show(`<h2>${esc(p.model)} · 内部备注</h2>
   <p class="muted" style="margin:-6px 0 12px;font-size:12.5px">${esc(p.title)}（仅私有云端可见，不会同步到公开页；支持在产品规格库直接搜索备注内容）</p>
   <form id="workCatNoteForm">
-   <label>型号备注 / 定制背景<textarea name="note" rows="5" maxlength="2000" placeholder="例如：专为 XX 客户开发、支持定制外壳/固件、已通过 XX 认证、参考底价、替代型号等…">${esc(cur)}</textarea></label>
+   <label>型号备注 / 定制背景<textarea id="workCatModalNote" name="note" rows="5" maxlength="2000" placeholder="例如：芯片 MT7981B，专为 XX 客户开发、支持定制外壳/固件、已通过 XX 认证、参考底价等…">${esc(cur)}</textarea></label>
+   <div class="work-cat-chip-quick"><span>快捷标芯片：</span>${['芯片：MTK ','芯片：高通 Qualcomm ','芯片：博通 Broadcom ','芯片：瑞昱 Realtek ','芯片：达发 Airoha ','芯片：Intel '].map(t=>`<button type="button" class="work-ghost-btn" onclick="workCatalogAppendChip('workCatModalNote',${esc(JSON.stringify(t))})">＋ ${esc(t.replace('芯片：','').trim())}</button>`).join('')}</div>
    <div class="actions" style="justify-content:space-between;margin-top:12px">
     <div>${cur?`<button type="button" onclick="workCatalogSaveNote(${esc(JSON.stringify(p.id))},'',true)">清空备注</button>`:''}</div>
     <div class="actions"><button type="button" onclick="closeModal()">取消</button><button type="submit" class="primary">保存备注</button></div>
@@ -1695,7 +1723,8 @@ window.workOpenCatalogProduct=function(id){
      <b>📝 内部备注 / 定制背景</b>
      <div class="actions"><span id="workCatNoteStatus" class="work-cat-note-status" role="status"></span><button type="button" id="workCatNoteClear" class="work-ghost-btn" ${curNote?'':'hidden'} onclick="const el=document.getElementById('workCatDetailNote');if(el)el.value='';workCatalogSaveNote(${esc(JSON.stringify(p.id))},'',false)">清空</button><button type="button" class="primary" onclick="workCatalogSaveNote(${esc(JSON.stringify(p.id))},document.getElementById('workCatDetailNote')?.value||'',false)">保存备注</button></div>
     </div>
-    <textarea id="workCatDetailNote" rows="2" maxlength="2000" placeholder="自己记录这个型号的专属信息，比如：专为哪家客户开发、客制化差异、底价区间、替代/停产说明…（Ctrl/⌘+Enter 保存）" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();workCatalogSaveNote(${esc(JSON.stringify(p.id))},this.value,false)}">${esc(curNote)}</textarea>
+    <textarea id="workCatDetailNote" rows="2" maxlength="2000" placeholder="自己记录这个型号的专属信息，比如：芯片 MT7981B、专为哪家客户开发、客制化差异、底价区间…（Ctrl/⌘+Enter 保存）" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();workCatalogSaveNote(${esc(JSON.stringify(p.id))},this.value,false)}">${esc(curNote)}</textarea>
+    <div class="work-cat-chip-quick"><span>快捷标芯片：</span>${['芯片：MTK ','芯片：高通 Qualcomm ','芯片：博通 Broadcom ','芯片：瑞昱 Realtek ','芯片：达发 Airoha ','芯片：Intel '].map(t=>`<button type="button" class="work-ghost-btn" onclick="workCatalogAppendChip('workCatDetailNote',${esc(JSON.stringify(t))})">＋ ${esc(t.replace('芯片：','').trim())}</button>`).join('')}</div>
    </div>
    <table class="work-kv-table" style="margin-bottom:16px"><tbody>${quick.map(([k,v])=>`<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table>
    <h3 style="margin:0 0 10px;font-size:15px">官网完整硬件与软件规格表</h3>
@@ -1774,6 +1803,7 @@ function catalogView(){
    if(catCert==='FCC+CE'&&!(/\bfcc\b/.test(cs)&&/\bce\b/.test(cs)))return false;
    else if(catCert!=='FCC+CE'&&!cs.includes(catCert.toLowerCase())&&!(p.features||[]).includes(catCert))return false;
   }
+  if(catChip!=='all'&&!matchCatalogChip(p,catChip,catalogNote(p.id)))return false;
   if(catOnlyNoted&&!catalogNote(p.id))return false;
   for(const f of catFeats)if(!(p.features||[]).includes(f))return false;
   if(terms.length){
@@ -1798,7 +1828,7 @@ function catalogView(){
  }
  const featOpts=['TR-069','PoE','室外防水','Mesh','VPN','OpenWrt','工业级'];
  const notedCount=Object.values(state().catalogNotes||{}).filter(Boolean).length;
- const hasFilter=catCategory!=='all'||catWifi!=='all'||catCell!=='all'||catPort!=='all'||catRam!=='all'||catFlash!=='all'||catCert!=='all'||catOnlyNoted||catFeats.size>0||!!query.trim();
+ const hasFilter=catCategory!=='all'||catWifi!=='all'||catCell!=='all'||catPort!=='all'||catRam!=='all'||catFlash!=='all'||catCert!=='all'||catChip!=='all'||catOnlyNoted||catFeats.size>0||!!query.trim();
  const catBusy=/官网/.test(triggerStatusText)&&/正在|将在 1 分钟内/.test(triggerStatusText);
  const catBanner=catBusy?`<div class="work-status-strip" role="status"><div class="work-trigger-dot"></div><span>${esc(triggerStatusText)}</span><button type="button" class="work-link-btn" onclick="workCheckInquiryTrigger()">刷新状态</button></div>`:'';
  const sel=(label,key,val,optsHtml)=>`<label class="work-cat-field"><span>${label}</span><select class="work-cat-sel ${val!=='all'?'is-selected':''}" aria-label="${label}" onchange="workCatalogFilter('${key}',this.value)">${optsHtml}</select></label>`;
@@ -1811,6 +1841,7 @@ function catalogView(){
    ${sel('内存 RAM','ram',catRam,`<option value="all" ${catRam==='all'?'selected':''}>不限</option><option value="512" ${catRam==='512'?'selected':''}>≥ 512 MB</option><option value="256" ${catRam==='256'?'selected':''}>≥ 256 MB</option><option value="128" ${catRam==='128'?'selected':''}>≥ 128 MB</option><option value="64" ${catRam==='64'?'selected':''}>≤ 64 MB</option>`)}
    ${sel('闪存 Flash','flash',catFlash,`<option value="all" ${catFlash==='all'?'selected':''}>不限</option><option value="128" ${catFlash==='128'?'selected':''}>≥ 128 MB</option><option value="32" ${catFlash==='32'?'selected':''}>≥ 32 MB</option><option value="16" ${catFlash==='16'?'selected':''}>≥ 16 MB</option><option value="NAND" ${catFlash==='NAND'?'selected':''}>NAND Flash</option><option value="NOR" ${catFlash==='NOR'?'selected':''}>NOR Flash</option>`)}
    ${sel('合规认证','cert',catCert,`<option value="all" ${catCert==='all'?'selected':''}>不限</option><option value="FCC+CE" ${catCert==='FCC+CE'?'selected':''}>FCC + CE 双认证</option><option value="CE" ${catCert==='CE'?'selected':''}>CE 认证</option><option value="FCC" ${catCert==='FCC'?'selected':''}>FCC 认证</option><option value="RoHS" ${catCert==='RoHS'?'selected':''}>RoHS</option><option value="REACH" ${catCert==='REACH'?'selected':''}>REACH</option><option value="CCC" ${catCert==='CCC'?'selected':''}>CCC</option><option value="VCCI" ${catCert==='VCCI'?'selected':''}>VCCI</option>`)}
+   ${sel('芯片 / CPU','chip',catChip,`<option value="all" ${catChip==='all'?'selected':''}>不限</option><optgroup label="芯片厂商（官网 + 备注）"><option value="mtk" ${catChip==='mtk'?'selected':''}>MTK / 联发科</option><option value="qualcomm" ${catChip==='qualcomm'?'selected':''}>Qualcomm / 高通</option><option value="broadcom" ${catChip==='broadcom'?'selected':''}>Broadcom / 博通</option><option value="realtek" ${catChip==='realtek'?'selected':''}>Realtek / 瑞昱</option><option value="airoha" ${catChip==='airoha'?'selected':''}>Airoha / 达发</option><option value="intel" ${catChip==='intel'?'selected':''}>Intel</option></optgroup><optgroup label="官网 CPU 架构与核数"><option value="quad" ${catChip==='quad'?'selected':''}>四核 (Quad-Core)</option><option value="dual" ${catChip==='dual'?'selected':''}>双核 (Dual-Core)</option><option value="single" ${catChip==='single'?'selected':''}>单核 (Single-Core)</option><option value="a55" ${catChip==='a55'?'selected':''}>ARM Cortex-A55</option><option value="a53" ${catChip==='a53'?'selected':''}>ARM Cortex-A53</option><option value="a7a9" ${catChip==='a7a9'?'selected':''}>ARM Cortex-A7 / A9</option><option value="mips" ${catChip==='mips'?'selected':''}>MIPS (1004Kc / 24KEC)</option></optgroup>`)}
   </div>
   <div class="work-cat-feats">
    <span class="work-cat-feats-label">特性筛选</span>
@@ -2591,6 +2622,8 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-cat-note-chip {display:inline-block;max-width:100%;margin-top:5px;padding:2px 8px;border:1px solid #e7d9b8;border-radius:6px;background:#fffbeb;color:#92400e;font-size:11.5px;line-height:1.45;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .work-cat-note-chip:hover {background:#fef3c7;border-color:#d97706}
 .work-ghost-btn.has-note {border-color:#d97706;background:#fffbeb;color:#92400e;font-weight:600}
+.work-cat-chip-quick {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:11.5px;color:var(--muted)}
+.work-cat-chip-quick button {font-size:11px;padding:3px 8px}
 .work-file-row {display:flex;align-items:center;justify-content:space-between;gap:20px}
 .work-file-info {flex:1 1 auto;min-width:0}
 .work-file-title {display:block;font-size:14.5px;line-height:1.45;word-break:break-word;overflow-wrap:anywhere}
