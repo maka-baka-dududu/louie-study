@@ -228,6 +228,13 @@ export async function inquiryApplyRoute(request,env,identity,H){
  work.customers=Array.isArray(work.customers)?work.customers:[];
  work.inquiryInbox=Array.isArray(work.inquiryInbox)?work.inquiryInbox:[];
  const handled=new Set(Array.isArray(work.inquiryHandledIds)?work.inquiryHandledIds:[]);
+ const stagedIds=new Set();
+ const cleanAtts=arr=>Array.isArray(arr)?arr.slice(0,40).map(a=>({
+  fileId:typeof a?.fileId==='string'&&/^[\w-]{1,100}$/.test(a.fileId)?a.fileId:'',
+  name:typeof a?.name==='string'?a.name.trim().slice(0,200):'',
+  size:Math.max(0,Number(a?.size)||0),
+  mime:typeof a?.mime==='string'?a.mime.trim().slice(0,120):'application/octet-stream'
+ })).filter(a=>a.fileId&&a.name):[];
  let archived=0,translated=0;
  if(Array.isArray(body?.translations)){
   for(const t of body.translations){
@@ -256,7 +263,9 @@ export async function inquiryApplyRoute(request,env,identity,H){
     if(msgId){handled.add(msgId);work.inquiryInbox=work.inquiryInbox.filter(x=>x.messageId!==msgId)}
    };
    if((fp&&work.customers.some(r=>(r.history||[]).some(e=>e.inquiryFingerprint===fp)))||(msgId&&handled.has(msgId))||isReceiptOrBounce({sender:c.email||'',subject,body:bodyText,summary})){clearPending();continue}
-   const entry={id:'h-'+crypto.randomUUID().slice(0,12),date,kind,subject,summary,...(questions?{questions}:{}),body:bodyText,source,...(fp?{inquiryFingerprint:fp}:{}),...(msgId?{messageId:msgId}:{})};
+   const hAtts=cleanAtts(h.attachments);
+   for(const att of hAtts)stagedIds.add(att.fileId);
+   const entry={id:'h-'+crypto.randomUUID().slice(0,12),date,kind,subject,summary,...(questions?{questions}:{}),body:bodyText,source,...(fp?{inquiryFingerprint:fp}:{}),...(msgId?{messageId:msgId}:{}),...(hAtts.length?{attachments:hAtts}:{})};
    const email=typeof c.email==='string'?c.email.trim().slice(0,200):'';
    const name=typeof c.name==='string'&&c.name.trim()?c.name.trim().slice(0,120):(email||'待确认客户');
    let row=a.targetId?work.customers.find(r=>r.id===a.targetId):null;
@@ -345,6 +354,11 @@ export async function inquiryApplyRoute(request,env,identity,H){
      if(typeof hu.questions==='string')item.questions=hu.questions.trim().slice(0,2000);
      if(typeof hu.summary==='string'&&hu.summary.trim())item.summary=hu.summary.trim().slice(0,4000);
      if(typeof hu.body==='string'&&hu.body.trim())item.body=hu.body.trim().slice(0,12000);
+     if(Array.isArray(hu.attachments)){
+      const atts=cleanAtts(hu.attachments);
+      for(const att of atts)stagedIds.add(att.fileId);
+      if(atts.length)item.attachments=atts;
+     }
     }
    }
    updated++;
@@ -383,13 +397,6 @@ export async function inquiryApplyRoute(request,env,identity,H){
   const validEvStatuses=['进行中','待客户确认','已完成','已暂停'];
   const validEmKinds=['客户来信','我方回复','内部协调'];
   const clean=(v,max)=>typeof v==='string'?v.trim().slice(0,max):'';
-  const cleanAtts=arr=>Array.isArray(arr)?arr.slice(0,40).map(a=>({
-   fileId:typeof a?.fileId==='string'&&/^[\w-]{1,100}$/.test(a.fileId)?a.fileId:'',
-   name:clean(a?.name,200),
-   size:Math.max(0,Number(a?.size)||0),
-   mime:clean(a?.mime,120)
-  })).filter(a=>a.fileId&&a.name):[];
-  const stagedIds=new Set();
   for(const raw of body.myClients){
    const name=clean(raw?.name,120);
    if(!name)continue;
@@ -447,25 +454,25 @@ export async function inquiryApplyRoute(request,env,identity,H){
    if(idx<0){if(work.myClients.length<200){work.myClients.push(entry);myClientsAdded++}}
    else work.myClients[idx]={...work.myClients[idx],...entry,id:work.myClients[idx].id,logs:entry.logs.length?entry.logs:(work.myClients[idx].logs||[]),...(events!==undefined?{events}:work.myClients[idx].events?{events:work.myClients[idx].events}:{})};
   }
-  if(stagedIds.size&&H.stateCall){
-   nextDoc.files=nextDoc.files&&typeof nextDoc.files==='object'?nextDoc.files:{};
-   nextDoc.data.materials=Array.isArray(nextDoc.data.materials)?nextDoc.data.materials:[];
-   const todayStr=new Date().toISOString().slice(0,10);
-   for(const fid of stagedIds){
-    if(!nextDoc.files[fid]){
-     const info=await(await H.stateCall(env,'/file-get',{id:fid})).json();
-     if(!info||info.encrypted)continue;
-     nextDoc.files[fid]=info;
-    }
-    if(!nextDoc.data.materials.some(m=>m.fileId===fid)){
-     const info=nextDoc.files[fid];
-     nextDoc.data.materials.push({
-      id:'mat-'+fid,trackId:'work',companyId:'cudy',title:(info.name||fid).slice(0,160),
-      note:'客户邮件附件（自动归档）',subject:'重要文件',tags:'客户附件',
-      fileId:fid,fileName:(info.name||fid).slice(0,160),mime:info.mime||'application/octet-stream',
-      size:Number(info.size)||0,current:0,total:0,unit:'份',status:'已完成',created:todayStr
-     });
-    }
+ }
+ if(stagedIds.size&&H.stateCall){
+  nextDoc.files=nextDoc.files&&typeof nextDoc.files==='object'?nextDoc.files:{};
+  nextDoc.data.materials=Array.isArray(nextDoc.data.materials)?nextDoc.data.materials:[];
+  const todayStr=new Date().toISOString().slice(0,10);
+  for(const fid of stagedIds){
+   if(!nextDoc.files[fid]){
+    const info=await(await H.stateCall(env,'/file-get',{id:fid})).json();
+    if(!info||info.encrypted)continue;
+    nextDoc.files[fid]=info;
+   }
+   if(!nextDoc.data.materials.some(m=>m.fileId===fid)){
+    const info=nextDoc.files[fid];
+    nextDoc.data.materials.push({
+     id:'mat-'+fid,trackId:'work',companyId:'cudy',title:(info.name||fid).slice(0,160),
+     note:'客户邮件附件（自动归档）',subject:'重要文件',tags:'客户附件',
+     fileId:fid,fileName:(info.name||fid).slice(0,160),mime:info.mime||'application/octet-stream',
+     size:Number(info.size)||0,current:0,total:0,unit:'份',status:'已完成',created:todayStr
+    });
    }
   }
  }

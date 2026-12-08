@@ -74,7 +74,8 @@ function contactOK(entry){
   &&workTextOK(entry.subject,160)&&entry.subject.trim()&&workTextOK(entry.summary,4000)
   &&(entry.questions===undefined||workTextOK(entry.questions,2000))
   &&workTextOK(entry.body,12000)&&sourceLinkOK(entry.source)
-  &&(entry.inquiryFingerprint===undefined||inquiryFingerprintOK(entry.inquiryFingerprint));
+  &&(entry.inquiryFingerprint===undefined||inquiryFingerprintOK(entry.inquiryFingerprint))
+  &&(entry.attachments===undefined||myClientAttsOK(entry.attachments));
 }
 function customerOK(row){
  return row&&workIdOK(row.id)&&workTextOK(row.name,120)&&row.name.trim()
@@ -301,12 +302,13 @@ function customerView(){
    </tbody></table>
   </section>
   <section class="work-customer-history"><div class="work-customer-head"><h2>沟通记录 <small>${history.length} 条</small></h2></div>
-   ${history.map((entry,idx)=>`<details class="card work-comm-clean"><summary><div class="work-comm-summary"><span class="work-kind-pill ${entry.kind==='我方回复'?'is-out':'is-in'}">${esc(entry.kind)}</span><b>${esc(entry.subject)}</b></div><time class="work-comm-date">${entry.date}</time></summary>
+   ${history.map((entry,idx)=>`<details class="card work-comm-clean"><summary><div class="work-comm-summary"><span class="work-kind-pill ${entry.kind==='我方回复'?'is-out':'is-in'}">${esc(entry.kind)}</span><b>${esc(entry.subject)}</b></div><div class="work-ev-meta">${entry.attachments?.length?`<span>📎 ${entry.attachments.length}</span>`:''}<time class="work-comm-date">${entry.date}</time></div></summary>
     <div class="work-comm-content">
      ${entry.questions?renderQuestionsBlock(entry.questions):''}
      ${entry.summary?`<div class="work-comm-lead">${linkifyMailLine(entry.summary).replace(/\n/g,'<br>')}</div>`:''}
+     ${entry.attachments?.length?`<div class="work-ev-atts"><span class="work-sec-label">邮件附件 · ${entry.attachments.length} 份（点击预览）</span>${renderAttachmentChips(entry.attachments)}</div>`:''}
      ${entry.body?`<details class="work-mail-fold"><summary>查看邮件正文（双语对照）</summary>${formatRichMail(entry.body,entry.id)}</details>`:''}
-     <div class="actions work-comm-actions">${externalWorkLink(entry.source,'打开原邮件 ↗')}<button class="work-ghost-btn" onclick="workContactForm('${entry.id}')">编辑记录</button></div>
+     <div class="actions work-comm-actions">${externalWorkLink(entry.source,'打开原邮件 ↗')}<button class="work-ghost-btn" onclick="workContactForm('${entry.id}')">编辑 / 传附件</button></div>
     </div>
    </details>`).join('')||'<p class="muted">暂无沟通记录。</p>'}
   </section>`;
@@ -468,7 +470,16 @@ window.workContactForm=function(id=''){
  if(!selected)return;
  const old=selected.history.find(entry=>entry.id===id);
  if(id&&!old)return;
- const entry=old||{id:uid(),date:today(),kind:contactKinds[0],subject:'',summary:'',questions:'',source:'',body:''};
+ const entry=old||{id:uid(),date:today(),kind:contactKinds[0],subject:'',summary:'',questions:'',source:'',body:'',attachments:[]};
+ let curAtts=Array.isArray(entry.attachments)?entry.attachments.map(a=>({...a})):[];
+ const renderFormAtts=()=>{
+  const box=document.querySelector('#workContactAttList');
+  if(!box)return;
+  box.innerHTML=curAtts.length
+   ?curAtts.map((a,i)=>`<span class="work-att-chip work-att-edit"><span>📎</span><b>${esc(a.name)}</b><button type="button" class="work-att-rm" data-idx="${i}" title="移除此附件">×</button></span>`).join('')
+   :'<small class="muted">暂无已关联附件</small>';
+  box.querySelectorAll('.work-att-rm').forEach(b=>b.onclick=()=>{curAtts.splice(Number(b.dataset.idx),1);renderFormAtts()});
+ };
  show(`<h2>${old?'编辑沟通':'记录沟通'}</h2><form id="workCustomerEditor">
   <div class="formgrid"><label>日期<input type="date" name="date" required value="${entry.date}"></label>
   <label>沟通类型<select name="kind">${workOptions(contactKinds,entry.kind)}</select></label></div>
@@ -476,17 +487,54 @@ window.workContactForm=function(id=''){
   <label>要点<textarea name="summary" rows="3" maxlength="4000" placeholder="客户需求、已回复事项或约定">${esc(entry.summary)}</textarea></label>
   <label>客户核心问题（每行一条，选填）<textarea name="questions" rows="4" maxlength="2000" placeholder="1. 推荐型号与规格书&#10;2. MOQ 与阶梯报价">${esc(entry.questions||'')}</textarea></label>
   <label>原邮件链接（选填）<input type="url" name="source" maxlength="1000" value="${esc(entry.source)}"></label>
+  <div class="work-att-field">
+   <span class="work-sec-label">相关附件（规格书 / 报价单 / 测试报告等，选填）</span>
+   <div id="workContactAttList" class="work-att-list"></div>
+   <input type="file" name="attFiles" multiple>
+  </div>
   <details ${entry.body?'open':''}><summary>粘贴邮件正文（选填）</summary><label>邮件正文<textarea name="body" rows="6" maxlength="12000">${esc(entry.body)}</textarea></label></details>
   <p role="status"></p><button type="submit" class="primary">保存沟通</button>
  </form>`);
+ renderFormAtts();
+ const form=document.querySelector('#workCustomerEditor');
  const fields=['date','kind','subject','summary','questions','source','body'];
- bindCustomerForm(form=>({...entry,...Object.fromEntries(fields.map(key=>[key,workField(form,key)]))}),contactOK,(rows,value)=>{
-  const row=rows.find(row=>row.id===selected.id);
-  if(!row)throw Error('客户档案已变化，请重新打开。');
-  const index=row.history.findIndex(entry=>entry.id===value.id);
-  if(index<0)row.history.push(value);
-  else row.history[index]=value;
- });
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  const button=form.querySelector('[type=submit]'),status=form.querySelector('[role=status]');
+  if(button.disabled)return;
+  const f=new FormData(form);
+  const picked=[...(form.elements?.attFiles?.files||[])].filter(x=>x&&x.size>0);
+  const newMaterials=[];
+  button.disabled=true;
+  try{
+   const uploadedAtts=[];
+   for(const file of picked){
+    status.textContent=`正在上传附件：${file.name}…`;
+    const fid='att-'+uid().slice(0,12);
+    await fileOp('put',fid,file);
+    const mime=file.type||'application/octet-stream';
+    uploadedAtts.push({fileId:fid,name:file.name.slice(0,200),mime:mime.slice(0,120),size:file.size});
+    newMaterials.push({id:'mat-'+fid,trackId:project,companyId:'cudy',title:file.name.slice(0,160),note:`客户邮件附件 · ${selected.name}`,subject:'重要文件',tags:'客户附件',fileId:fid,fileName:file.name.slice(0,160),mime,size:file.size,current:0,total:0,unit:'份',status:'已完成',created:today()});
+   }
+   const allAtts=[...curAtts,...uploadedAtts];
+   const value={...entry,...Object.fromEntries(fields.map(key=>[key,workField(f,key)])),...(allAtts.length?{attachments:allAtts}:{})};
+   if(!allAtts.length)delete value.attachments;
+   if(!contactOK(value)){status.textContent='请检查必填内容、日期和 HTTPS 链接。';return}
+   status.textContent='正在保存…';
+   const saved=await commit((work,materials)=>{
+    work.customers??=[];
+    const row=work.customers.find(r=>r.id===selected.id);
+    if(!row)throw Error('客户档案已变化，请重新打开。');
+    const idx=row.history.findIndex(e=>e.id===value.id);
+    if(idx<0)row.history.push(value);else row.history[idx]=value;
+    if(!customersOK(work.customers))throw Error('客户记录超出上限。');
+    for(const mat of newMaterials)if(!materials.some(m=>m.fileId===mat.fileId))materials.push(mat);
+   });
+   if(!saved){status.textContent=saveFailMsg();return}
+   closeModal();render();
+  }catch(error){status.textContent=error.message||saveFailMsg()}
+  finally{button.disabled=false}
+ };
 };
 
 const inquiryFingerprintOK=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
@@ -805,8 +853,193 @@ function fmtFileSize(bytes){
 }
 function renderAttachmentChips(atts){
  if(!Array.isArray(atts)||!atts.length)return '';
- return `<div class="work-att-list">${atts.map(a=>`<a class="work-att-chip" href="/api/files/${encodeURIComponent(a.fileId)}" target="_blank" rel="noopener noreferrer" title="点击预览或下载 ${esc(a.name)}"><span aria-hidden="true">📎</span><b>${esc(a.name)}</b>${a.size?`<small>${fmtFileSize(a.size)}</small>`:''}</a>`).join('')}</div>`;
+ return `<div class="work-att-list">${atts.map(a=>`<span class="work-att-wrap"><button type="button" class="work-att-chip" onclick="event.stopPropagation();workPreviewFile(${esc(JSON.stringify(a.fileId))},${esc(JSON.stringify(a.name||''))},${esc(JSON.stringify(a.mime||''))},${Number(a.size)||0})" title="点击在线预览 ${esc(a.name)}"><span aria-hidden="true">📎</span><b>${esc(a.name)}</b>${a.size?`<small>${fmtFileSize(a.size)}</small>`:''}</button><a class="work-att-dl" href="/api/files/${encodeURIComponent(a.fileId)}" download="${esc(a.name||'attachment')}" onclick="event.stopPropagation()" title="直接下载">↓</a></span>`).join('')}</div>`;
 }
+let workPreviewBlobUrl=null;
+function revokeWorkPreviewUrl(){if(workPreviewBlobUrl){URL.revokeObjectURL(workPreviewBlobUrl);workPreviewBlobUrl=null}}
+async function parseZipClient(buf){
+ const bytes=new Uint8Array(buf);
+ const dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+ let eocd=-1;
+ for(let i=bytes.length-22;i>=Math.max(0,bytes.length-65558);i--){if(dv.getUint32(i,true)===0x06054b50){eocd=i;break}}
+ if(eocd<0)throw Error('文件不是标准压缩包格式');
+ const cdSize=dv.getUint32(eocd+12,true),cdOff=dv.getUint32(eocd+16,true),dec=new TextDecoder(),entries=[];
+ let p=cdOff;const end=Math.min(bytes.length,cdOff+cdSize);
+ while(p+46<=end&&dv.getUint32(p,true)===0x02014b50){
+  const method=dv.getUint16(p+10,true),compSize=dv.getUint32(p+20,true),uncompSize=dv.getUint32(p+24,true),nl=dv.getUint16(p+28,true),el=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),localOff=dv.getUint32(p+42,true);
+  entries.push({name:dec.decode(bytes.subarray(p+46,p+46+nl)),method,compSize,uncompSize,localOff});
+  p+=46+nl+el+cl;
+ }
+ async function readText(target){
+  const ent=entries.find(x=>x.name===target||x.name.toLowerCase()===target.toLowerCase());
+  if(!ent)return '';
+  const lh=ent.localOff,nl=dv.getUint16(lh+26,true),el=dv.getUint16(lh+28,true),start=lh+30+nl+el,slice=bytes.subarray(start,start+ent.compSize);
+  if(ent.method===0)return dec.decode(slice);
+  if(ent.method===8&&typeof DecompressionStream==='function'){
+   const ds=new DecompressionStream('deflate-raw'),w=ds.writable.getWriter();
+   w.write(slice);w.close();
+   return dec.decode(new Uint8Array(await new Response(ds.readable).arrayBuffer()));
+  }
+  throw Error('浏览器暂不支持此压缩算法');
+ }
+ return {entries,readText};
+}
+function xlsxColIndex(ref){
+ const m=/^([A-Z]+)/i.exec(ref||'');if(!m)return -1;
+ let n=0;for(const ch of m[1].toUpperCase())n=n*26+(ch.charCodeAt(0)-64);return n-1;
+}
+function xlsxColLabel(idx){let s='',n=idx+1;while(n>0){const r=(n-1)%26;s=String.fromCharCode(65+r)+s;n=Math.floor((n-1)/26)}return s}
+async function renderXlsxPreview(buf,host){
+ const zip=await parseZipClient(buf),dp=new DOMParser();
+ const ssXml=await zip.readText('xl/sharedStrings.xml');
+ const shared=[];
+ if(ssXml){
+  const doc=dp.parseFromString(ssXml,'application/xml');
+  for(const si of doc.getElementsByTagName('si')){
+   let txt='';for(const t of si.getElementsByTagName('t'))txt+=t.textContent||'';
+   shared.push(txt);
+  }
+ }
+ const wbXml=await zip.readText('xl/workbook.xml'),relsXml=await zip.readText('xl/_rels/workbook.xml.rels');
+ const relMap=new Map();
+ if(relsXml){
+  const rdoc=dp.parseFromString(relsXml,'application/xml');
+  for(const rel of rdoc.getElementsByTagName('Relationship')){
+   const id=rel.getAttribute('Id'),tgt=rel.getAttribute('Target')||'';
+   if(id&&tgt)relMap.set(id,tgt.startsWith('/')?tgt.slice(1):(tgt.startsWith('xl/')?tgt:'xl/'+tgt));
+  }
+ }
+ const sheets=[];
+ if(wbXml){
+  const wdoc=dp.parseFromString(wbXml,'application/xml');
+  for(const sh of wdoc.getElementsByTagName('sheet')){
+   const name=sh.getAttribute('name')||'Sheet',rid=sh.getAttribute('r:id')||sh.getAttribute('id')||'';
+   const path=relMap.get(rid)||`xl/worksheets/sheet${sheets.length+1}.xml`;
+   sheets.push({name,path});
+  }
+ }
+ if(!sheets.length){
+  for(const e of zip.entries)if(/^xl\/worksheets\/sheet\d+\.xml$/i.test(e.name))sheets.push({name:e.name.split('/').pop(),path:e.name});
+ }
+ if(!sheets.length)throw Error('未在 Excel 文件中找到工作表');
+ async function showSheet(idx){
+  host.querySelectorAll('.work-xlsx-tab').forEach((b,i)=>b.classList.toggle('is-active',i===idx));
+  const pane=host.querySelector('.work-xlsx-pane');
+  pane.innerHTML='<p class="muted" style="padding:16px">正在解析工作表…</p>';
+  const xml=await zip.readText(sheets[idx].path);
+  if(!xml){pane.innerHTML='<p class="muted" style="padding:16px">工作表内容为空</p>';return}
+  const sdoc=dp.parseFromString(xml,'application/xml');
+  const rowNodes=[...sdoc.getElementsByTagName('row')];
+  const maxRows=300;let maxCol=0;
+  const grid=[];
+  for(const rn of rowNodes.slice(0,maxRows)){
+   const cells=[];let lastC=-1;
+   for(const cn of rn.getElementsByTagName('c')){
+    let ci=xlsxColIndex(cn.getAttribute('r'));if(ci<0)ci=lastC+1;lastC=ci;
+    const t=cn.getAttribute('t')||'';
+    let val='';
+    if(t==='s'){const v=cn.getElementsByTagName('v')[0]?.textContent;val=shared[Number(v)]??''}
+    else if(t==='inlineStr'){for(const tn of cn.getElementsByTagName('t'))val+=tn.textContent||''}
+    else{val=cn.getElementsByTagName('v')[0]?.textContent??''}
+    if(val!=='')maxCol=Math.max(maxCol,ci);
+    cells[ci]=val;
+   }
+   grid.push(cells);
+  }
+  const cols=Math.min(Math.max(maxCol+1,1),40);
+  const head=`<thead><tr><th>#</th>${Array.from({length:cols},(_,i)=>`<th>${xlsxColLabel(i)}</th>`).join('')}</tr></thead>`;
+  const body=`<tbody>${grid.map((r,ri)=>`<tr><td class="work-xlsx-rn">${ri+1}</td>${Array.from({length:cols},(_,ci)=>`<td>${esc(r[ci]??'')}</td>`).join('')}</tr>`).join('')}</tbody>`;
+  pane.innerHTML=`<table class="work-xlsx-table">${head}${body}</table>${rowNodes.length>maxRows?`<p class="muted" style="padding:10px 14px;font-size:12px">仅预览前 ${maxRows} 行（共 ${rowNodes.length} 行），完整表格请点击右上角「下载原文件」。</p>`:''}`;
+ }
+ host.innerHTML=`<div class="work-xlsx-tabs">${sheets.map((s,i)=>`<button type="button" class="work-xlsx-tab ${i===0?'is-active':''}" data-si="${i}">${esc(s.name)}</button>`).join('')}</div><div class="work-xlsx-pane"></div>`;
+ host.querySelectorAll('.work-xlsx-tab').forEach(b=>b.onclick=()=>void showSheet(Number(b.dataset.si)));
+ await showSheet(0);
+}
+async function renderDocxPreview(buf,host){
+ const zip=await parseZipClient(buf),xml=await zip.readText('word/document.xml');
+ if(!xml)throw Error('未找到 Word 正文内容');
+ const doc=new DOMParser().parseFromString(xml,'application/xml');
+ const body=doc.getElementsByTagName('w:body')[0]||doc.documentElement;
+ const blocks=[];
+ for(const child of [...body.childNodes]){
+  const tag=child.localName||child.nodeName;
+  if(tag==='p'){
+   let txt='';for(const t of child.getElementsByTagName('w:t'))txt+=t.textContent||'';
+   if(txt.trim())blocks.push(`<p>${esc(txt)}</p>`);
+  }else if(tag==='tbl'){
+   const rows=[];
+   for(const tr of child.getElementsByTagName('w:tr')){
+    const cells=[];
+    for(const tc of tr.getElementsByTagName('w:tc')){
+     let txt='';for(const t of tc.getElementsByTagName('w:t'))txt+=t.textContent||'';
+     cells.push(`<td>${esc(txt.trim())}</td>`);
+    }
+    if(cells.length)rows.push(`<tr>${cells.join('')}</tr>`);
+   }
+   if(rows.length)blocks.push(`<div class="work-docx-tbl-wrap"><table class="work-xlsx-table"><tbody>${rows.join('')}</tbody></table></div>`);
+  }
+ }
+ host.innerHTML=`<div class="work-docx-body">${blocks.join('')||'<p class="muted">文档正文为空</p>'}</div>`;
+}
+window.workPreviewFile=async function(fileId,name='',mime='',size=0){
+ if(!owner()||!fileId)return;
+ revokeWorkPreviewUrl();
+ const ext=(name.split('.').pop()||'').toLowerCase();
+ const dlUrl='/api/files/'+encodeURIComponent(fileId);
+ const modalEl=document.querySelector('#modal');
+ show(`<div class="work-preview-head">
+   <div style="min-width:0"><h2>${esc(name||fileId)}</h2><small class="muted">${[ext?ext.toUpperCase():'',size?fmtFileSize(size):'',mime].filter(Boolean).join(' · ')}</small></div>
+   <div class="actions"><button type="button" id="workPreviewNewTab" hidden>新标签页打开 ↗</button><a class="button primary" href="${dlUrl}" download="${esc(name||fileId)}">下载原文件</a></div>
+  </div>
+  <div id="workPreviewBody" class="work-preview-body"><p class="muted" style="padding:32px;text-align:center">正在从私人云盘加载预览…</p></div>`);
+ modalEl?.classList.add('work-preview-modal');
+ const onClose=()=>{revokeWorkPreviewUrl();modalEl?.classList.remove('work-preview-modal')};
+ modalEl?.addEventListener('close',onClose,{once:true});
+ const bodyEl=document.querySelector('#workPreviewBody');
+ const newTabBtn=document.querySelector('#workPreviewNewTab');
+ try{
+  const res=await fetch(dlUrl,{credentials:'same-origin',cache:'no-store'});
+  if(!res.ok)throw Error('文件读取失败（HTTP '+res.status+'）');
+  const buf=await res.arrayBuffer();
+  if(!bodyEl?.isConnected)return;
+  const isPdf=ext==='pdf'||mime==='application/pdf';
+  const isImg=/^(png|jpe?g|webp|gif|bmp|svg)$/.test(ext)||/^image\//.test(mime);
+  const isXlsx=ext==='xlsx'||mime.includes('spreadsheetml');
+  const isDocx=ext==='docx'||mime.includes('wordprocessingml');
+  const isZip=ext==='zip'||mime==='application/zip'||mime==='application/x-zip-compressed';
+  const isText=/^(txt|md|csv|json|xml|log|eml|yaml|yml|ini|conf|sh|js|ts|py|c|h|html|css)$/.test(ext)||/^text\//.test(mime);
+  if(isPdf){
+   workPreviewBlobUrl=URL.createObjectURL(new Blob([buf],{type:'application/pdf'}));
+   if(newTabBtn){newTabBtn.hidden=false;newTabBtn.onclick=()=>window.open(workPreviewBlobUrl,'_blank','noopener')}
+   bodyEl.innerHTML=`<iframe class="work-pdf-frame" src="${workPreviewBlobUrl}" title="${esc(name)}"></iframe>`;
+  }else if(isImg){
+   workPreviewBlobUrl=URL.createObjectURL(new Blob([buf],{type:mime||'image/'+ext}));
+   if(newTabBtn){newTabBtn.hidden=false;newTabBtn.onclick=()=>window.open(workPreviewBlobUrl,'_blank','noopener')}
+   bodyEl.innerHTML=`<div class="work-img-wrap"><img src="${workPreviewBlobUrl}" alt="${esc(name)}"></div>`;
+  }else if(isXlsx){
+   await renderXlsxPreview(buf,bodyEl);
+  }else if(isDocx){
+   await renderDocxPreview(buf,bodyEl);
+  }else if(isZip){
+   const zip=await parseZipClient(buf);
+   bodyEl.innerHTML=`<div class="work-zip-list"><p class="muted" style="margin:0 0 10px">压缩包内共 <b>${zip.entries.length}</b> 个条目：</p><table class="work-xlsx-table"><thead><tr><th>文件路径</th><th>原始大小</th></tr></thead><tbody>${zip.entries.map(e=>`<tr><td>${esc(e.name)}</td><td>${fmtFileSize(e.uncompSize)}</td></tr>`).join('')}</tbody></table></div>`;
+  }else if(isText){
+   const txt=new TextDecoder('utf-8',{fatal:false}).decode(new Uint8Array(buf));
+   bodyEl.innerHTML=`<pre class="work-text-preview">${esc(txt.slice(0,200000))}${txt.length>200000?'\n\n…（文件较长，已截断预览，请点击右上角下载完整文件）':''}</pre>`;
+  }else{
+   bodyEl.innerHTML=`<div class="work-preview-fallback"><p><b>暂不支持在浏览器内直接渲染 .${esc(ext||'未知')} 格式</b></p><p class="muted">旧版二进制 Office（如 .doc / .xls）或专有工程文件无法在浏览器本地解析；为保护隐私本网站不会将你的私有文件发给第三方在线预览服务。请点击右上角「下载原文件」用本机软件打开。</p></div>`;
+  }
+ }catch(e){
+  if(bodyEl?.isConnected)bodyEl.innerHTML=`<div class="work-preview-fallback"><p><b>预览未能加载</b></p><p class="muted">${esc(e?.message||'请点击右上角下载原文件查看')}</p></div>`;
+ }
+};
+window.workPreviewMaterial=function(id){
+ if(!owner())return;
+ const m=files().find(x=>x.id===id);
+ if(!m)return;
+ if(m.url&&!m.fileId){window.open(m.url,'_blank','noopener,noreferrer');return}
+ if(m.fileId)void window.workPreviewFile(m.fileId,m.fileName||m.title,m.mime||'',m.size||0);
+};
 window.workOpenMyClient=function(id=''){
  if(!owner()||id&&!myClientRows().some(r=>r.id===id))return;
  myClientId=id;myClientProj='all';render();
@@ -1326,7 +1559,7 @@ function recordCard(n){return `<details class="card work-note" id="work-note-${e
 const matchesQuery=n=>!query||[n.title,n.content,n.actions,n.fileName,n.note].filter(Boolean).join('\n').toLowerCase().includes(query.toLowerCase());
 function recordList(){const rows=sorted(notes().filter(n=>n.kind===tab&&matchesQuery(n)));return rows.map(recordCard).join('')+(rows.length?'':'<section class="card empty">'+(query?'没有找到匹配记录。':'还没有'+kinds[tab]+'。')+'</section>')}
 function trashList(){const rows=sorted(state().notes.filter(n=>n.archived&&matchesCompany(n)&&matchesQuery(n)));return `<section class="card work-trash">${rows.map(n=>`<div class="row"><div><b>${esc(n.title)}</b><small>${esc(n.date)} · ${kinds[n.kind]} · ${esc(companyName(n.companyId))}</small></div><button onclick="archiveWorkNote('${n.id}',false)">恢复</button></div>`).join('')||'<p class="empty">'+(query?'没有找到匹配记录。':'回收站为空。')+'</p>'}</section>`}
-function fileList(){return `<section class="card">${files().filter(matchesQuery).slice().reverse().map(m=>`<div class="row"><div><b>${esc(m.title)}</b><small>${esc(m.fileName||m.subject||'')} · ${esc(m.created||'')} · ${esc(companyName(m.companyId))}</small>${m.note?`<p class="session-note">${esc(m.note)}</p>`:''}</div><div class="actions"><button onclick="openMaterial(${esc(JSON.stringify(m.id))})">查看</button><button onclick="workDownloadFile(${esc(JSON.stringify(m.id))})">下载</button><button onclick="workFileForm(${esc(JSON.stringify(m.id))})">编辑资料</button></div></div>`).join('')||'<p class="empty">上传重要文件，保留原格式并同步到私人云盘。</p>'}</section>`}
+function fileList(){return `<section class="card">${files().filter(matchesQuery).slice().reverse().map(m=>`<div class="row"><div><b>${esc(m.title)}</b><small>${esc(m.fileName||m.subject||'')} · ${m.size?fmtFileSize(m.size)+' · ':''}${esc(m.created||'')} · ${esc(companyName(m.companyId))}</small>${m.note?`<p class="session-note">${esc(m.note)}</p>`:''}</div><div class="actions"><button class="primary" onclick="workPreviewMaterial(${esc(JSON.stringify(m.id))})">预览</button><button onclick="workDownloadFile(${esc(JSON.stringify(m.id))})">下载</button><button onclick="workFileForm(${esc(JSON.stringify(m.id))})">编辑资料</button></div></div>`).join('')||'<p class="empty">上传重要文件，保留原格式并同步到私人云盘。</p>'}</section>`}
 window.workDownloadFile=async function(id){if(!owner())return;try{const m=files().find(m=>m.id===id);if(!m)return;if(m.fileId&&m.size>128*1024*1024){const a=document.createElement('a');a.href='/api/files/'+encodeURIComponent(m.fileId);a.download=m.fileName||m.title;a.click();return}if(!m.fileId){openMaterial(id);return}const blob=await fileOp('get',m.fileId);if(!blob)throw Error('文件未找到');const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=m.fileName||m.title;a.click();setTimeout(()=>URL.revokeObjectURL(url),60000)}catch(e){toast(e.message||'下载未完成，请重试。')}};
 async function flushOptimisticNow(){
  if(optTimer){clearTimeout(optTimer);optTimer=null}
@@ -1865,10 +2098,41 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-ev-meta {display:flex;align-items:center;gap:10px;flex:none;font-size:12px;color:var(--muted)}
 .work-ev-summary,.work-ev-atts,.work-ev-emails {display:grid;gap:8px}
 .work-att-list {display:flex;flex-wrap:wrap;gap:8px}
-.work-att-chip {display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:9px;border:1px solid var(--line);background:var(--bg,#f8f9fb);color:var(--ink);text-decoration:none;font-size:12.5px;transition:border-color .14s,background .14s}
-.work-att-chip:hover {border-color:var(--green,#2563eb);background:var(--accent-soft,#eef2ff);color:var(--green,#2563eb)}
+.work-att-wrap {display:inline-flex;align-items:stretch;border-radius:9px;border:1px solid var(--line);background:var(--bg,#f8f9fb);overflow:hidden;transition:border-color .14s}
+.work-att-wrap:hover {border-color:var(--green,#2563eb)}
+.work-att-chip {display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:0;background:transparent;color:var(--ink);text-decoration:none;font-size:12.5px;cursor:pointer;font-family:inherit}
+.work-att-chip:hover {background:var(--accent-soft,#eef2ff);color:var(--green,#2563eb)}
+.work-att-chip.work-att-edit {border:1px solid var(--line);border-radius:9px;background:var(--bg,#f8f9fb);cursor:default}
+.work-att-rm {border:0;background:transparent;color:var(--muted);cursor:pointer;font-size:15px;padding:0 2px;line-height:1}
+.work-att-rm:hover {color:#dc2626}
+.work-att-dl {display:inline-flex;align-items:center;padding:0 8px;border-left:1px solid var(--line);color:var(--muted);text-decoration:none;font-size:12px}
+.work-att-dl:hover {background:var(--accent-soft,#eef2ff);color:var(--green,#2563eb)}
 .work-att-chip b {font-weight:500;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .work-att-chip small {color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
+.work-att-field {display:grid;gap:8px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;background:var(--bg,#f9fafb)}
+#modal.work-preview-modal {width:min(1080px,95vw);max-width:95vw;max-height:90vh;padding:18px 20px}
+.work-preview-head {display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:12px}
+.work-preview-head h2 {margin:0;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.work-preview-head .actions {flex:none;display:flex;gap:8px;align-items:center}
+.work-preview-head a.button {display:inline-flex;align-items:center;padding:7px 13px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:500}
+.work-preview-body {min-height:240px;max-height:74vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--paper,#fff)}
+.work-pdf-frame {width:100%;height:72vh;border:0;display:block;background:#f3f4f6}
+.work-img-wrap {display:flex;justify-content:center;align-items:center;padding:16px;background:#f3f4f6;min-height:300px}
+.work-img-wrap img {max-width:100%;max-height:70vh;object-fit:contain;border-radius:6px}
+.work-xlsx-tabs {display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);background:var(--bg,#f8f9fb);position:sticky;top:0;z-index:2}
+.work-xlsx-tab {padding:4px 10px;border-radius:7px;border:1px solid var(--line);background:var(--paper,#fff);color:var(--ink);font-size:12px;cursor:pointer}
+.work-xlsx-tab.is-active {background:var(--green,#2563eb);color:#fff;border-color:var(--green,#2563eb)}
+.work-xlsx-pane {overflow:auto;max-height:66vh}
+.work-xlsx-table {width:max-content;min-width:100%;border-collapse:collapse;font-size:12.5px}
+.work-xlsx-table th,.work-xlsx-table td {border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top;max-width:340px;overflow-wrap:anywhere;white-space:pre-wrap}
+.work-xlsx-table th {background:var(--bg,#f3f4f6);font-weight:600;position:sticky;top:0;z-index:1}
+.work-xlsx-rn {background:var(--bg,#f8f9fb);color:var(--muted);text-align:center!important;width:36px;font-variant-numeric:tabular-nums}
+.work-docx-body {padding:20px 24px;line-height:1.75;font-size:14px}
+.work-docx-body p {margin:0 0 10px}
+.work-docx-tbl-wrap {overflow:auto;margin:12px 0}
+.work-zip-list {padding:14px}
+.work-text-preview {margin:0;padding:16px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.work-preview-fallback {padding:36px 24px;text-align:center;line-height:1.7}
 .work-sub-mail {border:1px solid var(--line);border-radius:11px;background:var(--bg,#f9fafb);overflow:hidden}
 .work-sub-mail > summary {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;cursor:pointer;list-style:none;font-size:13px}
 .work-sub-mail > summary:hover {background:rgba(15,23,42,.03)}
