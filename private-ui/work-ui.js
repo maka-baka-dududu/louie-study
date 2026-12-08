@@ -1,6 +1,6 @@
 /* Personal work notebook. Attachments use the existing authenticated Drive uploader. */
 (()=>{
-const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',myClientProj='all',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',catData=null,catLoading=false,catError='',catCategory='all',catWifi='all',catCell='all',catPort='all',catRam='all',catFlash='all',catCert='all',catFeats=new Set(),catCompare=[],catLimit=60,triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,watchingInquiryTrigger=false,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
+const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',myClientProj='all',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',catData=null,catLoading=false,catError='',catCategory='all',catWifi='all',catCell='all',catPort='all',catRam='all',catFlash='all',catCert='all',catOnlyNoted=false,catFeats=new Set(),catCompare=[],catLimit=60,triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,watchingInquiryTrigger=false,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
 function setWorkSavePill(mode,text=''){
  if(typeof document==='undefined'||!document.body)return;
  if(optBadgeTimer){clearTimeout(optBadgeTimer);optBadgeTimer=null}
@@ -797,7 +797,9 @@ function showInquiryDraft({draft,fingerprint},target,inboxItem=null){
  };
 }
 
-const valid=validData;validData=function(data){if(!valid(data))return false;const w=data.personal?.workSpace;if(w?.knowledgeCards!==undefined&&(!Array.isArray(w.knowledgeCards)||w.knowledgeCards.length>2000||!w.knowledgeCards.every(card=>knowledgeCardOK(card,data))||new Set(w.knowledgeCards.map(card=>card.id)).size!==w.knowledgeCards.length))return false;if(w?.customers!==undefined&&!customersOK(w.customers))return false;if(w?.odmCustomers!==undefined&&!odmRowsOK(w.odmCustomers))return false;if(w?.myClients!==undefined&&!myClientsOK(w.myClients))return false;if(w?.inquiryInbox!==undefined&&!inquiryInboxOK(w.inquiryInbox))return false;if(w?.inquiryHandledIds!==undefined&&!inquiryHandledOK(w.inquiryHandledIds))return false;if(w?.notebooks!==undefined&&(!Array.isArray(w.notebooks)||w.notebooks.length>200||!w.notebooks.every(b=>b&&typeof b.id==='string'&&/^[\w-]{1,100}$/.test(b.id)&&b.id!=='_unfiled'&&typeof b.title==='string'&&b.title.trim().length>0&&b.title.length<=80)||new Set(w.notebooks.map(b=>b.id)).size!==w.notebooks.length))return false;if(w?.companies!==undefined&&(!Array.isArray(w.companies)||w.companies.length>50||!w.companies.every(c=>c&&typeof c.id==='string'&&/^[\w-]{1,100}$/.test(c.id)&&!['all','_unassigned'].includes(c.id)&&(typeof c.name==='string'&&c.name.trim().length>0&&c.name.length<=100||c.name===undefined&&companyDefaults.some(([id])=>id===c.id))&&monthOK(c.startMonth)&&(c.endMonth===''||monthOK(c.endMonth)&&c.endMonth>=c.startMonth)&&typeof c.role==='string'&&c.role.length<=20&&(c.position===undefined||typeof c.position==='string'&&c.position.length<=80))||new Set(w.companies.map(c=>c.id)).size!==w.companies.length))return false;if((data.materials||[]).some(m=>m.trackId===project&&!companyOK(m.companyId,data)))return false;return w===undefined||w&&Array.isArray(w.notes)&&w.notes.length<=5000&&w.notes.every(n=>noteOK(n,data))&&new Set(w.notes.map(n=>n.id)).size===w.notes.length};
+const catalogNotesOK=m=>m&&typeof m==='object'&&!Array.isArray(m)&&Object.keys(m).length<=2000&&Object.entries(m).every(([k,v])=>/^[\w-]{1,120}$/.test(k)&&typeof v==='string'&&v.length<=2000);
+const catalogNote=id=>String((state().catalogNotes||{})[id]||'');
+const valid=validData;validData=function(data){if(!valid(data))return false;const w=data.personal?.workSpace;if(w?.catalogNotes!==undefined&&!catalogNotesOK(w.catalogNotes))return false;if(w?.knowledgeCards!==undefined&&(!Array.isArray(w.knowledgeCards)||w.knowledgeCards.length>2000||!w.knowledgeCards.every(card=>knowledgeCardOK(card,data))||new Set(w.knowledgeCards.map(card=>card.id)).size!==w.knowledgeCards.length))return false;if(w?.customers!==undefined&&!customersOK(w.customers))return false;if(w?.odmCustomers!==undefined&&!odmRowsOK(w.odmCustomers))return false;if(w?.myClients!==undefined&&!myClientsOK(w.myClients))return false;if(w?.inquiryInbox!==undefined&&!inquiryInboxOK(w.inquiryInbox))return false;if(w?.inquiryHandledIds!==undefined&&!inquiryHandledOK(w.inquiryHandledIds))return false;if(w?.notebooks!==undefined&&(!Array.isArray(w.notebooks)||w.notebooks.length>200||!w.notebooks.every(b=>b&&typeof b.id==='string'&&/^[\w-]{1,100}$/.test(b.id)&&b.id!=='_unfiled'&&typeof b.title==='string'&&b.title.trim().length>0&&b.title.length<=80)||new Set(w.notebooks.map(b=>b.id)).size!==w.notebooks.length))return false;if(w?.companies!==undefined&&(!Array.isArray(w.companies)||w.companies.length>50||!w.companies.every(c=>c&&typeof c.id==='string'&&/^[\w-]{1,100}$/.test(c.id)&&!['all','_unassigned'].includes(c.id)&&(typeof c.name==='string'&&c.name.trim().length>0&&c.name.length<=100||c.name===undefined&&companyDefaults.some(([id])=>id===c.id))&&monthOK(c.startMonth)&&(c.endMonth===''||monthOK(c.endMonth)&&c.endMonth>=c.startMonth)&&typeof c.role==='string'&&c.role.length<=20&&(c.position===undefined||typeof c.position==='string'&&c.position.length<=80))||new Set(w.companies.map(c=>c.id)).size!==w.companies.length))return false;if((data.materials||[]).some(m=>m.trackId===project&&!companyOK(m.companyId,data)))return false;return w===undefined||w&&Array.isArray(w.notes)&&w.notes.length<=5000&&w.notes.every(n=>noteOK(n,data))&&new Set(w.notes.map(n=>n.id)).size===w.notes.length};
 
 const isCudyCompany=id=>id==='cudy'||companyName(id).toLowerCase().includes('cudy');
 let odmQuestionId='';
@@ -1504,8 +1506,9 @@ window.workCatalogFilter=function(key,val){
  else if(key==='ram')catRam=val;
  else if(key==='flash')catFlash=val;
  else if(key==='cert')catCert=val;
+ else if(key==='noted')catOnlyNoted=!catOnlyNoted;
  else if(key==='feat'){if(catFeats.has(val))catFeats.delete(val);else catFeats.add(val)}
- else if(key==='reset'){catCategory='all';catWifi='all';catCell='all';catPort='all';catRam='all';catFlash='all';catCert='all';catFeats=new Set();query=''}
+ else if(key==='reset'){catCategory='all';catWifi='all';catCell='all';catPort='all';catRam='all';catFlash='all';catCert='all';catOnlyNoted=false;catFeats=new Set();query=''}
  const results=document.querySelector('#workResults');
  if(results&&tab==='catalog'&&key!=='reset')results.innerHTML=catalogView();
  else render();
@@ -1623,11 +1626,46 @@ window.workCatalogImage=function(id,fromSpec=false){
  modalEl?.classList.add('work-preview-modal');
  modalEl?.addEventListener('close',()=>modalEl?.classList.remove('work-preview-modal'),{once:true});
 };
+window.workCatalogSaveNote=function(id,text,closeAfter=false){
+ if(!owner()||!/^[\w-]{1,120}$/.test(id))return;
+ const v=String(text??'').trim().slice(0,2000);
+ commitOptimistic(w=>{
+  w.catalogNotes=(w.catalogNotes&&typeof w.catalogNotes==='object'&&!Array.isArray(w.catalogNotes))?{...w.catalogNotes}:{};
+  if(v)w.catalogNotes[id]=v;
+  else delete w.catalogNotes[id];
+ },v?'已保存型号备注':'已清空型号备注');
+ if(closeAfter)closeModal();
+ const st=document.getElementById('workCatNoteStatus');
+ if(st){st.textContent=v?'已保存至云端 ✓':'已清空';setTimeout(()=>{if(st)st.textContent=''},2200)}
+ const clearBtn=document.getElementById('workCatNoteClear');
+ if(clearBtn)clearBtn.hidden=!v;
+};
+window.workCatalogNoteModal=function(id){
+ if(!owner())return;
+ const p=(catData?.products||[]).find(x=>x.id===id);
+ if(!p)return;
+ const cur=catalogNote(p.id);
+ show(`<h2>${esc(p.model)} · 内部备注</h2>
+  <p class="muted" style="margin:-6px 0 12px;font-size:12.5px">${esc(p.title)}（仅私有云端可见，不会同步到公开页；支持在产品规格库直接搜索备注内容）</p>
+  <form id="workCatNoteForm">
+   <label>型号备注 / 定制背景<textarea name="note" rows="5" maxlength="2000" placeholder="例如：专为 XX 客户开发、支持定制外壳/固件、已通过 XX 认证、参考底价、替代型号等…">${esc(cur)}</textarea></label>
+   <div class="actions" style="justify-content:space-between;margin-top:12px">
+    <div>${cur?`<button type="button" onclick="workCatalogSaveNote(${esc(JSON.stringify(p.id))},'',true)">清空备注</button>`:''}</div>
+    <div class="actions"><button type="button" onclick="closeModal()">取消</button><button type="submit" class="primary">保存备注</button></div>
+   </div>
+  </form>`);
+ const form=document.getElementById('workCatNoteForm');
+ const ta=form?.querySelector('textarea');
+ ta?.focus();
+ ta?.addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter'){e.preventDefault();form.requestSubmit()}});
+ if(form)form.onsubmit=e=>{e.preventDefault();workCatalogSaveNote(p.id,ta?.value||'',true)};
+};
 window.workOpenCatalogProduct=function(id){
  if(!owner())return;
  const p=(catData?.products||[]).find(x=>x.id===id);
  if(!p)return;
  const dsUrl=catalogDatasheetUrl(p);
+ const curNote=catalogNote(p.id);
  const quick=[
   ['产品大类',p.cat],
   ['处理器 CPU',p.cpu||'官网未单列'],
@@ -1652,6 +1690,13 @@ window.workOpenCatalogProduct=function(id){
   </div>
   <div class="work-cat-detail-body">
    ${p.features?.length?`<div class="work-cat-tags" style="margin-bottom:12px">${p.features.map(f=>`<span class="work-model-chip">${esc(f)}</span>`).join('')}</div>`:''}
+   <div class="work-cat-note-box">
+    <div class="work-cat-note-head">
+     <b>📝 内部备注 / 定制背景</b>
+     <div class="actions"><span id="workCatNoteStatus" class="work-cat-note-status" role="status"></span><button type="button" id="workCatNoteClear" class="work-ghost-btn" ${curNote?'':'hidden'} onclick="const el=document.getElementById('workCatDetailNote');if(el)el.value='';workCatalogSaveNote(${esc(JSON.stringify(p.id))},'',false)">清空</button><button type="button" class="primary" onclick="workCatalogSaveNote(${esc(JSON.stringify(p.id))},document.getElementById('workCatDetailNote')?.value||'',false)">保存备注</button></div>
+    </div>
+    <textarea id="workCatDetailNote" rows="2" maxlength="2000" placeholder="自己记录这个型号的专属信息，比如：专为哪家客户开发、客制化差异、底价区间、替代/停产说明…（Ctrl/⌘+Enter 保存）" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();workCatalogSaveNote(${esc(JSON.stringify(p.id))},this.value,false)}">${esc(curNote)}</textarea>
+   </div>
    <table class="work-kv-table" style="margin-bottom:16px"><tbody>${quick.map(([k,v])=>`<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table>
    <h3 style="margin:0 0 10px;font-size:15px">官网完整硬件与软件规格表</h3>
    ${secHtml}
@@ -1729,16 +1774,21 @@ function catalogView(){
    if(catCert==='FCC+CE'&&!(/\bfcc\b/.test(cs)&&/\bce\b/.test(cs)))return false;
    else if(catCert!=='FCC+CE'&&!cs.includes(catCert.toLowerCase())&&!(p.features||[]).includes(catCert))return false;
   }
+  if(catOnlyNoted&&!catalogNote(p.id))return false;
   for(const f of catFeats)if(!(p.features||[]).includes(f))return false;
-  if(terms.length&&!terms.every(t=>p._search.includes(t)))return false;
+  if(terms.length){
+   const hay=p._search+(catalogNote(p.id)?' '+catalogNote(p.id).toLowerCase():'');
+   if(!terms.every(t=>hay.includes(t)))return false;
+  }
   return true;
  });
  if(terms.length){
   const score=p=>{
-   let s=0;const m=(p.model||'').toLowerCase(),id=(p.id||'').toLowerCase(),tl=(p.title||'').toLowerCase();
+   let s=0;const m=(p.model||'').toLowerCase(),id=(p.id||'').toLowerCase(),tl=(p.title||'').toLowerCase(),nt=catalogNote(p.id).toLowerCase();
    for(const t of terms){
     if(m===t||id===t||m.startsWith(t+' ')||id.startsWith(t+'-'))s+=120;
     else if(m.includes(t)||id.includes(t))s+=80;
+    else if(nt&&nt.includes(t))s+=60;
     else if(tl.includes(t))s+=40;
     else s+=10;
    }
@@ -1747,7 +1797,8 @@ function catalogView(){
   filtered.sort((a,b)=>score(b)-score(a));
  }
  const featOpts=['TR-069','PoE','室外防水','Mesh','VPN','OpenWrt','工业级'];
- const hasFilter=catCategory!=='all'||catWifi!=='all'||catCell!=='all'||catPort!=='all'||catRam!=='all'||catFlash!=='all'||catCert!=='all'||catFeats.size>0||!!query.trim();
+ const notedCount=Object.values(state().catalogNotes||{}).filter(Boolean).length;
+ const hasFilter=catCategory!=='all'||catWifi!=='all'||catCell!=='all'||catPort!=='all'||catRam!=='all'||catFlash!=='all'||catCert!=='all'||catOnlyNoted||catFeats.size>0||!!query.trim();
  const catBusy=/官网/.test(triggerStatusText)&&/正在|将在 1 分钟内/.test(triggerStatusText);
  const catBanner=catBusy?`<div class="work-status-strip" role="status"><div class="work-trigger-dot"></div><span>${esc(triggerStatusText)}</span><button type="button" class="work-link-btn" onclick="workCheckInquiryTrigger()">刷新状态</button></div>`:'';
  const sel=(label,key,val,optsHtml)=>`<label class="work-cat-field"><span>${label}</span><select class="work-cat-sel ${val!=='all'?'is-selected':''}" aria-label="${label}" onchange="workCatalogFilter('${key}',this.value)">${optsHtml}</select></label>`;
@@ -1764,6 +1815,7 @@ function catalogView(){
   <div class="work-cat-feats">
    <span class="work-cat-feats-label">特性筛选</span>
    ${featOpts.map(f=>{const on=catFeats.has(f);return `<button type="button" class="work-cat-pill ${on?'is-active':''}" onclick="workCatalogFilter('feat','${f}')">${on?'✓ ':''}${f}</button>`}).join('')}
+   <button type="button" class="work-cat-pill ${catOnlyNoted?'is-active':''}" onclick="workCatalogFilter('noted','')">${catOnlyNoted?'✓ ':''}📝 有备注${notedCount?` (${notedCount})`:''}</button>
    ${hasFilter?`<button type="button" class="work-cat-reset" onclick="workCatalogFilter('reset','')">✕ 重置全部</button>`:''}
   </div>
   <div class="work-cat-meta-bar">
@@ -1775,16 +1827,17 @@ function catalogView(){
  const shown=filtered.slice(0,catLimit);
  const table=`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table work-cat-table"><colgroup><col style="width:4%"><col style="width:20%"><col style="width:14%"><col style="width:13%"><col style="width:16%"><col style="width:15%"><col style="width:18%"></colgroup><thead><tr><th>对比</th><th>型号 / 分类</th><th>CPU</th><th>RAM / Flash</th><th>无线 / 蜂窝</th><th>网口与特性</th><th>操作</th></tr></thead><tbody>${shown.map(p=>{
   const checked=catCompare.includes(p.id);
+  const note=catalogNote(p.id);
   const mem=[p.ram?`RAM: ${p.ram.replace(/\s*\([^)]*\)/,'')}`:'',p.flash?`Flash: ${p.flash.replace(/\s*\([^)]*\)/,'')}`:''].filter(Boolean).join('\n')||'—';
   const radio=[p.cellular,p.wifiGen,p.wifiSpeeds].filter(Boolean).join('\n')||'—';
   return `<tr class="work-cat-row" onclick="workOpenCatalogProduct(${esc(JSON.stringify(p.id))})">
    <td onclick="event.stopPropagation()" style="text-align:center"><input type="checkbox" aria-label="对比 ${esc(p.model)}" ${checked?'checked':''} onchange="workCatalogToggleCompare(${esc(JSON.stringify(p.id))})"></td>
-   <td><div class="work-cat-prod">${catalogThumbHtml(p.img,'work-cat-thumb',p.id,false)}<div style="min-width:0"><b>${esc(p.model)}</b><small>${esc(p.cat)}</small><div class="work-cat-sub" title="${esc(p.title)}">${esc(p.title)}</div></div></div></td>
+   <td><div class="work-cat-prod">${catalogThumbHtml(p.img,'work-cat-thumb',p.id,false)}<div style="min-width:0"><b>${esc(p.model)}</b><small>${esc(p.cat)}</small><div class="work-cat-sub" title="${esc(p.title)}">${esc(p.title)}</div>${note?`<button type="button" class="work-cat-note-chip" onclick="event.stopPropagation();workCatalogNoteModal(${esc(JSON.stringify(p.id))})" title="${esc(note)}">📝 ${esc(note)}</button>`:''}</div></div></td>
    <td><div class="work-clamp-3">${esc(p.cpu||'—')}</div></td>
    <td><div class="work-cat-mem">${esc(mem)}</div></td>
    <td><div class="work-cat-mem">${esc(radio)}</div></td>
    <td><div class="work-cat-mem">${esc(p.ports||'—')}</div>${p.features?.length?`<div class="work-cat-tags">${p.features.slice(0,5).map(f=>`<span class="work-model-chip">${esc(f)}</span>`).join('')}</div>`:''}</td>
-   <td onclick="event.stopPropagation()"><div class="actions" style="flex-wrap:wrap;gap:5px"><button type="button" class="work-ghost-btn" onclick="workOpenCatalogProduct(${esc(JSON.stringify(p.id))})">规格</button><a class="work-ghost-btn" href="${esc(catalogDatasheetUrl(p))}" target="_blank" rel="noopener noreferrer" title="跳转官网下载 ${esc(p.model)} 规格书">规格书↓</a><button type="button" class="work-ghost-btn" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')" title="复制英文参数贴给客户">复制EN</button><a class="work-ghost-btn" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网↗</a></div></td>
+   <td onclick="event.stopPropagation()"><div class="actions" style="flex-wrap:wrap;gap:5px"><button type="button" class="work-ghost-btn" onclick="workOpenCatalogProduct(${esc(JSON.stringify(p.id))})">规格</button><button type="button" class="work-ghost-btn ${note?'has-note':''}" onclick="workCatalogNoteModal(${esc(JSON.stringify(p.id))})" title="${note?'查看或修改内部备注':'给该型号添加内部备注'}">${note?'✎ 备注':'备注'}</button><a class="work-ghost-btn" href="${esc(catalogDatasheetUrl(p))}" target="_blank" rel="noopener noreferrer" title="跳转官网下载 ${esc(p.model)} 规格书">规格书↓</a><button type="button" class="work-ghost-btn" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')" title="复制英文参数贴给客户">复制EN</button><a class="work-ghost-btn" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网↗</a></div></td>
   </tr>`;
  }).join('')}</tbody></table></div>`;
  const moreBtn=filtered.length>catLimit?`<div style="text-align:center;margin-top:14px"><button type="button" onclick="workCatalogMore()">加载更多（已显示 ${shown.length} / ${filtered.length} 款）</button></div>`:'';
@@ -2530,6 +2583,14 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-cat-doc-foot b {display:block;font-size:13.5px;color:var(--ink)}
 .work-cat-doc-foot small {display:block;font-size:12px;color:var(--muted);margin-top:3px}
 .work-cat-doc-foot a.button {display:inline-flex;align-items:center;padding:8px 14px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:500}
+.work-cat-note-box {margin-bottom:14px;padding:12px 14px;border:1px solid #e7d9b8;border-radius:12px;background:#fffbf0}
+.work-cat-note-head {display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;flex-wrap:wrap}
+.work-cat-note-head b {font-size:13px;color:#854d0e}
+.work-cat-note-status {font-size:12px;color:#15803d;font-weight:500}
+.work-cat-note-box textarea {width:100%;margin:0;padding:8px 10px;border:1px solid #e7d9b8;border-radius:8px;background:#fff;font-size:13px;line-height:1.55;resize:vertical;box-sizing:border-box}
+.work-cat-note-chip {display:inline-block;max-width:100%;margin-top:5px;padding:2px 8px;border:1px solid #e7d9b8;border-radius:6px;background:#fffbeb;color:#92400e;font-size:11.5px;line-height:1.45;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.work-cat-note-chip:hover {background:#fef3c7;border-color:#d97706}
+.work-ghost-btn.has-note {border-color:#d97706;background:#fffbeb;color:#92400e;font-weight:600}
 .work-file-row {display:flex;align-items:center;justify-content:space-between;gap:20px}
 .work-file-info {flex:1 1 auto;min-width:0}
 .work-file-title {display:block;font-size:14.5px;line-height:1.45;word-break:break-word;overflow-wrap:anywhere}
