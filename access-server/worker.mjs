@@ -1,3 +1,4 @@
+import {teamAttachmentRoute} from './team-attachment.mjs';
 import {pendingUploads} from './pending-uploads.mjs';
 import {privateFileIndexCache} from './private-file-index.mjs';
 import {passkeyRoute} from './passkeys.mjs';
@@ -216,6 +217,7 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled(
   ?await staticCode('https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+path,ctx)
   :await fetch(env.SITE_ORIGIN+env.SITE_PREFIX+path.slice(1)+url.search,{redirect:'manual'});
  const h=new Headers(r.headers);if(path==='/travel-assets/frame.html'){h.set('Content-Type','text/html; charset=utf-8');h.set('Cache-Control','no-cache')}h.set('Access-Control-Allow-Origin','*');h.set('Cross-Origin-Resource-Policy','cross-origin');h.delete('Set-Cookie');return new Response(request.method==='HEAD'?null:r.body,{status:r.status,headers:h})}
+ if(path==='/api/team-mail-attachments/ticket'||path==='/team-mail-attachment')return await teamAttachmentRoute(request,env,{head,document,drive,readJSON});
  if(origin&&origin!==url.origin)return fail('不允许此来源',403);
  if(path==='/passkey-ui.js'&&request.method==='GET'){const r=await staticCode('https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+'/private-ui/passkey-ui.js',ctx);return new Response(r.body,{status:r.status,headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})}
  if(path==='/privacy.html'&&request.method==='GET')return privacyPage();
