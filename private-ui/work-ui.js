@@ -2239,7 +2239,7 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-dot-sep {margin:0 8px;opacity:.45}
 .work-kv-table {width:100%;border-collapse:separate;border-spacing:0;margin-top:18px;border:1px solid var(--line);border-radius:12px;overflow:hidden;table-layout:fixed}
 .work-kv-table tr:not(:last-child) th,.work-kv-table tr:not(:last-child) td {border-bottom:1px solid var(--line)}
-.work-kv-table th {width:112px;padding:12px 16px;text-align:left;vertical-align:top;font-size:12.5px;font-weight:600;color:var(--muted);background:var(--bg,#f8f9fb);border-right:1px solid var(--line);white-space:nowrap}
+.work-kv-table th {width:112px;padding:12px 16px;text-align:left;vertical-align:top;font-size:12.5px;font-weight:600;color:var(--muted);background:var(--bg,#f8f9fb);border-right:1px solid var(--line);white-space:normal;word-break:break-word;overflow-wrap:anywhere;line-height:1.55}
 .work-kv-table td {padding:12px 16px;vertical-align:top;font-size:13.5px;line-height:1.75;color:var(--ink);overflow-wrap:anywhere}
 .work-model-list {list-style:none;margin:0;padding:0;display:grid;gap:8px}
 .work-model-list li {display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px;align-items:baseline;font-size:13.5px;line-height:1.65}
@@ -2462,6 +2462,10 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-cat-tags {display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
 .work-cat-tags .work-model-chip {font-size:10.5px;padding:1px 6px}
 .work-cat-detail-body {max-height:74vh;overflow:auto;padding-right:4px}
+.work-cat-detail-body .work-kv-table {margin-top:8px;width:100%;box-sizing:border-box}
+.work-cat-detail-body .work-kv-table th {width:220px;padding:10px 14px;white-space:normal;word-break:break-word;overflow-wrap:anywhere;line-height:1.5}
+.work-cat-detail-body .work-kv-table td {padding:10px 14px;line-height:1.65;white-space:normal;word-break:break-word;overflow-wrap:anywhere}
+@media(max-width:640px){.work-cat-detail-body .work-kv-table th{width:38%;padding:9px 10px}.work-cat-detail-body .work-kv-table td{padding:9px 10px}}
 .work-cat-sec {margin-bottom:14px}
 .work-cat-sec h4 {margin:0 0 6px;font-size:13px;color:var(--green,#2563eb);padding-left:8px;border-left:3px solid var(--green,#2563eb)}
 .work-cat-cmp-h {display:grid;gap:4px;justify-items:start}
