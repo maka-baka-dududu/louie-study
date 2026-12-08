@@ -1,6 +1,6 @@
 /* Personal work notebook. Attachments use the existing authenticated Drive uploader. */
 (()=>{
-const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',myClientProj='all',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
+const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',myClientProj='all',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,watchingInquiryTrigger=false,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
 function setWorkSavePill(mode,text=''){
  if(typeof document==='undefined'||!document.body)return;
  if(optBadgeTimer){clearTimeout(optBadgeTimer);optBadgeTimer=null}
@@ -524,12 +524,12 @@ window.workOpenInboxMail=function(id=''){
  if(!owner()||id&&!inquiryInboxRows().some(x=>x.id===id))return;
  inboxViewId=id;customerId='';render();
 };
-function stopInquiryPoll(){if(triggerPollTimer){if(typeof clearTimeout==='function')clearTimeout(triggerPollTimer);triggerPollTimer=null}triggerPollCount=0}
+function stopInquiryPoll(clearWatch=true){if(triggerPollTimer){if(typeof clearTimeout==='function')clearTimeout(triggerPollTimer);triggerPollTimer=null}triggerPollCount=0;if(clearWatch)watchingInquiryTrigger=false}
 function scheduleInquiryPoll(){
- if(typeof setTimeout!=='function'||!owner()||tab!=='customers'||triggerPollCount>=36)return;
+ if(typeof setTimeout!=='function'||!owner()||triggerPollCount>=60)return;
  if(triggerPollTimer)clearTimeout(triggerPollTimer);
  triggerPollCount++;
- triggerPollTimer=setTimeout(()=>{triggerPollTimer=null;if(owner()&&tab==='customers')void window.workCheckInquiryTrigger?.(true,true)},5000);
+ triggerPollTimer=setTimeout(()=>{triggerPollTimer=null;if(owner()&&(watchingInquiryTrigger||tab==='customers'))void window.workCheckInquiryTrigger?.(true,true)},5000);
 }
 async function refreshWorkFromCloud(){
  if(!owner()||typeof fetch!=='function')return false;
@@ -560,12 +560,13 @@ window.workCheckInquiryTrigger=async function(silent=false,watching=false){
   const v=await r.json().catch(()=>({}));
   const completed=typeof v?.completedAt==='string'?v.completedAt:'';
   const busy=!!v?.pending||/正在/.test(v?.note||'');
-  const newlyCompleted=completed&&((lastTriggerCompletedAt&&completed>lastTriggerCompletedAt)||(watching&&!busy&&completed!==lastTriggerCompletedAt));
+  const isWatching=watching||watchingInquiryTrigger;
+  const newlyCompleted=completed&&((lastTriggerCompletedAt&&completed>lastTriggerCompletedAt)||(isWatching&&!busy&&completed!==lastTriggerCompletedAt));
   if(completed)lastTriggerCompletedAt=completed;
   if(v?.followupReport)lastFollowupReport=v.followupReport;
-  if(v?.note&&v.note!==triggerStatusText){triggerStatusText=v.note;render()}
+  if(v?.note&&v.note!==triggerStatusText){triggerStatusText=v.note;if(tab==='customers')render()}
   if(newlyCompleted){
-   stopInquiryPoll();
+   stopInquiryPoll(true);
    const refreshed=await refreshWorkFromCloud();
    if(v?.mode==='followup'&&v?.followupReport){
     workShowFollowupReport(v.followupReport);
@@ -575,12 +576,12 @@ window.workCheckInquiryTrigger=async function(silent=false,watching=false){
    return;
   }
   if(busy){scheduleInquiryPoll();return}
-  stopInquiryPoll();
+  stopInquiryPoll(true);
   if(!silent){await refreshWorkFromCloud();toast('已刷新最新客户档案与桥接状态')}
  }catch{}
 };
 if(typeof document.addEventListener==='function'){
- document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&owner()&&tab==='customers')void window.workCheckInquiryTrigger?.(true)});
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&owner()&&(tab==='customers'||watchingInquiryTrigger))void window.workCheckInquiryTrigger?.(true,watchingInquiryTrigger)});
 }
 window.workCopyBridgeHint=async function(){
  const text='刷新 Cudy 桥接';
@@ -594,7 +595,7 @@ window.workShowFollowupReport=function(rep=lastFollowupReport){
  const listHtml=items.length
   ?`<div class="work-followup-list">${items.map(it=>`<div class="work-followup-row">
     <div class="work-followup-main">
-     <button type="button" class="work-followup-name" onclick="closeModal();workOpenCustomer('${esc(it.id)}')">${esc(it.name)}</button>
+     <button type="button" class="work-followup-name" onclick="closeModal();if(typeof go==='function')go('work');workOpenCompany('cudy');workTab('customers');workOpenCustomer('${esc(it.id)}')">${esc(it.name)}</button>
      <div class="work-followup-sub"><span class="work-kind-pill ${it.latestKind==='我方回复'?'is-out':'is-in'}">${esc(it.latestKind)}</span><span>${esc(it.latestDate)}</span><span>新增 ${it.newCount} 封</span>${it.newQuestionsCount?`<span class="work-model-chip">新问题 ${it.newQuestionsCount} 项</span>`:''}${it.matchReason?`<span class="muted">${esc(it.matchReason)}</span>`:''}</div>
      <div class="work-followup-subj">${esc(it.latestSubject||'')}</div>
     </div>
@@ -621,6 +622,7 @@ window.workTriggerFollowupScan=async function(targetId=''){
   if(!r.ok)throw Error(v.error||'发送排查指令失败');
   triggerStatusText=v.note||'已发出邮箱跟进排查指令，本机桥接将在 1 分钟内自动搜索并刷新结果。';
   toast(single?'已开始搜索该客户的邮箱跟进，完成后自动刷新':'已开始批量搜索活跃客户的邮箱跟进（已跳过暂停），1 分钟内自动刷新');
+  watchingInquiryTrigger=true;
   triggerPollCount=0;
   scheduleInquiryPoll();
  }catch(e){triggerStatusText='跟进排查指令发送失败：'+(e.message||'请稍后重试')}
@@ -636,6 +638,7 @@ window.workTriggerAntigravityInquiries=async function(){
   if(!r.ok)throw Error(v.error||'发送指令失败');
   triggerStatusText=v.note||'已发出整理指令，本机 Antigravity 会在 1 分钟内自动处理并刷新页面。';
   toast('已通知 Antigravity 整理新邮件，完成后页面会自动刷新');
+  watchingInquiryTrigger=true;
   triggerPollCount=0;
   scheduleInquiryPoll();
  }catch(e){triggerStatusText='指令发送失败：'+(e.message||'请稍后重试')}
