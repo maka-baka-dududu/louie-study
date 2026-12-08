@@ -800,16 +800,16 @@ const isCudyCompany=id=>id==='cudy'||companyName(id).toLowerCase().includes('cud
 const cudyOnlyTabs=new Set(['myClients','customers','odm']);
 function activeWorkSections(){
  if(tab==='overview')return [['workOverview','overview','全部公司','◫']];
- return workSections.filter(([,s])=>(s!=='overview'||company==='all')&&(!cudyOnlyTabs.has(s)||company==='all'||isCudyCompany(company)));
+ return workSections.filter(([,s])=>(s!=='overview'||company==='all')&&(s!=='company'||company!=='all')&&(!cudyOnlyTabs.has(s)||company==='all'||isCudyCompany(company)));
 }
 const previous=trackView;trackView=function(){return personalTrackId===project?view():previous()};const nav=projectNavItems;projectNavItems=function(){return navigationProject===project?activeWorkSections().map(s=>s[0]):nav()};
 const files=()=>db.materials.filter(m=>m.trackId===project&&matchesCompany(m)),notes=()=>state().notes.filter(n=>!n.archived&&matchesCompany(n)),sorted=rows=>rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.updatedAt.localeCompare(a.updatedAt));
 window.workOpenCompany=function(id=''){if(!owner())return;if(!id){company='all';tab='overview';query='';notebook='';customerId='';myClientId='';inboxViewId='';render();return}if(!companyOK(id))return;company=id;tab='company';query='';notebook='';customerId='';myClientId='';inboxViewId='';render()};
 window.workTab=function(value){if(!owner()||!['overview','company','files','trash','myClients','customers','odm','knowledgeCards',...Object.keys(kinds)].includes(value))return;if(value==='overview')company='all';tab=value;query='';notebook='';customerId='';myClientId='';inboxViewId='';render()};
 window.workSearch=function(value){query=String(value).slice(0,200);const results=document.querySelector('#workResults');if(results)results.innerHTML=tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():recordList()};
-const workSections=[['workOverview','overview','全部公司','◫'],['workMyClients','myClients','我负责的客户','★'],['workCustomers','customers','Cudy 询盘客户','◎'],['workOdm','odm','ODM 客户表','▦'],['workStudy','study','学习笔记','▤'],['workKnowledge','knowledgeCards','知识卡片','◇'],['workFiles','files','重要文件','▣'],['workMeetings','meeting','会议记录','◷'],['workTrash','trash','回收站','♲']];
+const workSections=[['workOverview','overview','全部公司','◫'],['workCompanyHome','company','公司主页','⌂'],['workMyClients','myClients','我负责的客户','★'],['workCustomers','customers','Cudy 询盘客户','◎'],['workOdm','odm','ODM 客户表','▦'],['workStudy','study','学习笔记','▤'],['workKnowledge','knowledgeCards','知识卡片','◇'],['workFiles','files','重要文件','▣'],['workMeetings','meeting','会议记录','◷'],['workTrash','trash','回收站','♲']];
 for(const [key,,label,glyph]of workSections){labels[key]=label;navGlyph[key]=glyph}
-const previousWorkLabel=projectNavLabel;projectNavLabel=function(key){return navigationProject===project?(workSections.find(s=>s[0]===key)?.[2]||previousWorkLabel(key)):previousWorkLabel(key)};
+const previousWorkLabel=projectNavLabel;projectNavLabel=function(key){if(navigationProject===project&&key==='workCompanyHome'&&company&&company!=='all')return companyName(company)+' 主页';return navigationProject===project?(workSections.find(s=>s[0]===key)?.[2]||previousWorkLabel(key)):previousWorkLabel(key)};
 const previousWorkActive=activeNavigationPage;activeNavigationPage=function(){return navigationProject===project&&page==='track'?(workSections.find(s=>s[1]===tab)?.[0]||'workOverview'):previousWorkActive()};
 const previousWorkGo=go;go=function(target){const section=workSections.find(s=>s[0]===target);if(navigationProject===project&&section){if(!owner())return;page='track';window.workTab(section[1]);return}previousWorkGo(target)};
 function companyCounts(id){
@@ -831,7 +831,7 @@ function experienceView(){
 }
 function companyHomeView(){
  const cudy=company==='all'||isCudyCompany(company),pending=inquiryInboxRows().length;
- const entrances=workSections.filter(([,s])=>s!=='overview'&&(!cudyOnlyTabs.has(s)||cudy)).map(([key,s,label,glyph])=>{
+ const entrances=workSections.filter(([,s])=>s!=='overview'&&s!=='company'&&(!cudyOnlyTabs.has(s)||cudy)).map(([key,s,label,glyph])=>{
   const badge=s==='myClients'&&myClientRows().length?` · ${myClientRows().length} 家`:s==='customers'&&pending?` · ${pending} 待归档`:s==='odm'&&odmRows().length?` · ${odmRows().length} 家`:'';
   return `<button type="button" class="work-entrance" onclick="go('${key}')"><span aria-hidden="true">${glyph}</span><b>${label}${badge}</b><span aria-hidden="true">↗</span></button>`;
  }).join('');
