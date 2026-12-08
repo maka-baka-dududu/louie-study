@@ -1,8 +1,8 @@
 /* Silent website companion. Uses the current project's existing private tutor records. */
 (function(){
 const owner=()=>window.LouieAccessRole==='edit';
-const project=()=>window.LouieProjectScope?.project?.()||null;
-const track=id=>db.personal.tracks.find(t=>t.id===id);
+const project=()=>window.LouieWorkTeacherContext?.()?.id||window.LouieProjectScope?.project?.()||null;
+const track=id=>{const customer=window.LouieWorkTeacherContext?.();return customer?.id===id?customer:db.personal.tracks.find(t=>t.id===id)};
 let opened=false,scope=null,history=null,loading=false,failure='',epoch=0,clickTimer=null;
 let folded=false;try{folded=localStorage.getItem('louie-naiwa-folded')==='true'}catch{}
 const root=document.createElement('div');root.id='naiwaCompanion';root.setAttribute('aria-label','奶蛙');root.setAttribute('role','complementary');document.body.append(root);

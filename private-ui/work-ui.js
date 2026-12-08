@@ -797,6 +797,27 @@ function showInquiryDraft({draft,fingerprint},target,inboxItem=null){
 const valid=validData;validData=function(data){if(!valid(data))return false;const w=data.personal?.workSpace;if(w?.knowledgeCards!==undefined&&(!Array.isArray(w.knowledgeCards)||w.knowledgeCards.length>2000||!w.knowledgeCards.every(card=>knowledgeCardOK(card,data))||new Set(w.knowledgeCards.map(card=>card.id)).size!==w.knowledgeCards.length))return false;if(w?.customers!==undefined&&!customersOK(w.customers))return false;if(w?.odmCustomers!==undefined&&!odmRowsOK(w.odmCustomers))return false;if(w?.myClients!==undefined&&!myClientsOK(w.myClients))return false;if(w?.inquiryInbox!==undefined&&!inquiryInboxOK(w.inquiryInbox))return false;if(w?.inquiryHandledIds!==undefined&&!inquiryHandledOK(w.inquiryHandledIds))return false;if(w?.notebooks!==undefined&&(!Array.isArray(w.notebooks)||w.notebooks.length>200||!w.notebooks.every(b=>b&&typeof b.id==='string'&&/^[\w-]{1,100}$/.test(b.id)&&b.id!=='_unfiled'&&typeof b.title==='string'&&b.title.trim().length>0&&b.title.length<=80)||new Set(w.notebooks.map(b=>b.id)).size!==w.notebooks.length))return false;if(w?.companies!==undefined&&(!Array.isArray(w.companies)||w.companies.length>50||!w.companies.every(c=>c&&typeof c.id==='string'&&/^[\w-]{1,100}$/.test(c.id)&&!['all','_unassigned'].includes(c.id)&&(typeof c.name==='string'&&c.name.trim().length>0&&c.name.length<=100||c.name===undefined&&companyDefaults.some(([id])=>id===c.id))&&monthOK(c.startMonth)&&(c.endMonth===''||monthOK(c.endMonth)&&c.endMonth>=c.startMonth)&&typeof c.role==='string'&&c.role.length<=20&&(c.position===undefined||typeof c.position==='string'&&c.position.length<=80))||new Set(w.companies.map(c=>c.id)).size!==w.companies.length))return false;if((data.materials||[]).some(m=>m.trackId===project&&!companyOK(m.companyId,data)))return false;return w===undefined||w&&Array.isArray(w.notes)&&w.notes.length<=5000&&w.notes.every(n=>noteOK(n,data))&&new Set(w.notes.map(n=>n.id)).size===w.notes.length};
 
 const isCudyCompany=id=>id==='cudy'||companyName(id).toLowerCase().includes('cudy');
+let odmQuestionId='';
+window.LouieWorkTeacherContext=function(){
+ if(!owner()||navigationProject!=='work')return null;
+ const row=tab==='customers'&&!inboxViewId?customerRows().find(item=>item.id===customerId):
+  tab==='myClients'?myClientRows().find(item=>item.id===myClientId):
+  tab==='odm'&&page==='teacher'?odmRows().find(item=>item.id===odmQuestionId):null;
+ if(!row)return null;
+ const kind=tab==='customers'?'inquiry':tab==='myClients'?'assigned':'odm';
+ return {id:'work-'+kind+'-'+row.id,name:row.name};
+};
+window.workCustomerQuestion=function(odmId=''){
+ if(!owner()||navigationProject!=='work')return;
+ if(odmId&&(!odmRows().some(row=>row.id===odmId)||tab!=='odm'))return;
+ odmQuestionId=odmId;
+ go('teacher');
+};
+window.backFromWorkQuestion=function(){
+ if(navigationProject!=='work')return;
+ odmQuestionId='';
+ go('track');
+};
 const cudyOnlyTabs=new Set(['myClients','customers','odm']);
 function activeWorkSections(){
  if(tab==='overview')return [['workOverview','overview','全部公司','◫']];
@@ -804,8 +825,8 @@ function activeWorkSections(){
 }
 const previous=trackView;trackView=function(){return personalTrackId===project?view():previous()};const nav=projectNavItems;projectNavItems=function(){return navigationProject===project?activeWorkSections().map(s=>s[0]):nav()};
 const files=()=>db.materials.filter(m=>m.trackId===project&&matchesCompany(m)),notes=()=>state().notes.filter(n=>!n.archived&&matchesCompany(n)),sorted=rows=>rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.updatedAt.localeCompare(a.updatedAt));
-window.workOpenCompany=function(id=''){if(!owner())return;if(!id){company='all';tab='overview';query='';notebook='';customerId='';myClientId='';inboxViewId='';render();return}if(!companyOK(id))return;company=id;tab='company';query='';notebook='';customerId='';myClientId='';inboxViewId='';render()};
-window.workTab=function(value){if(!owner()||!['overview','company','files','trash','myClients','customers','odm','knowledgeCards',...Object.keys(kinds)].includes(value))return;if(value==='overview')company='all';tab=value;query='';notebook='';customerId='';myClientId='';inboxViewId='';render()};
+window.workOpenCompany=function(id=''){if(!owner())return;odmQuestionId='';if(!id){company='all';tab='overview';query='';notebook='';customerId='';myClientId='';inboxViewId='';render();return}if(!companyOK(id))return;company=id;tab='company';query='';notebook='';customerId='';myClientId='';inboxViewId='';render()};
+window.workTab=function(value){if(!owner()||!['overview','company','files','trash','myClients','customers','odm','knowledgeCards',...Object.keys(kinds)].includes(value))return;odmQuestionId='';if(value==='overview')company='all';tab=value;query='';notebook='';customerId='';myClientId='';inboxViewId='';render()};
 window.workSearch=function(value){query=String(value).slice(0,200);const results=document.querySelector('#workResults');if(results)results.innerHTML=tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():recordList()};
 const workSections=[['workOverview','overview','全部公司','◫'],['workCompanyHome','company','公司主页','⌂'],['workMyClients','myClients','我负责的客户','★'],['workCustomers','customers','Cudy 询盘客户','◎'],['workOdm','odm','ODM 客户表','▦'],['workStudy','study','学习笔记','▤'],['workKnowledge','knowledgeCards','知识卡片','◇'],['workFiles','files','重要文件','▣'],['workMeetings','meeting','会议记录','◷'],['workTrash','trash','回收站','♲']];
 for(const [key,,label,glyph]of workSections){labels[key]=label;navGlyph[key]=glyph}
@@ -1388,7 +1409,7 @@ window.workOdmForm=function(id=''){
  const old=odmRows().find(r=>r.id===id);
  if(id&&!old)return;
  const r=old||{id:uid(),region:odmRegion!=='all'?odmRegion:'东亚',country:'',type:'',name:'',status:'待开发',progress:'',product:'',models:'',opportunity:'',volume:'',shipment26:'',potential:'',contact:'',contactInfo:'',note:''};
- show(`<h2>${old?'编辑 ODM 客户':'新增 ODM 客户'}</h2><form id="workOdmEditor">
+ show(`<h2>${old?'编辑 ODM 客户':'新增 ODM 客户'}</h2>${old?`<button type="button" onclick="closeModal();workCustomerQuestion('${old.id}')">奶蛙问答</button>`:''}<form id="workOdmEditor">
   <div class="formgrid">
    <label>大区<input name="region" maxlength="40" required value="${esc(r.region)}" placeholder="东亚 / 欧洲 / 北美…"></label>
    <label>国家/地区<input name="country" maxlength="60" required value="${esc(r.country)}"></label>
@@ -1441,12 +1462,12 @@ function view(){
  const customerActions=inboxViewId
   ?`<button onclick="workOpenInboxMail('')">← 返回列表</button>${agyButton}`
   :customerId
-   ?`<button onclick="workOpenCustomer()">← 返回列表</button><button type="button" onclick="workCustomerForm('${customerId}')">编辑客户</button><button type="button" class="primary" onclick="workContactForm()">＋ 记录沟通</button>`
+   ?`<button onclick="workOpenCustomer()">← 返回列表</button><button type="button" onclick="workCustomerQuestion()">奶蛙问答</button><button type="button" onclick="workCustomerForm('${customerId}')">编辑客户</button><button type="button" class="primary" onclick="workContactForm()">＋ 记录沟通</button>`
    :`<button type="button" onclick="workCustomerForm()">＋ 新增客户</button><details class="work-more-menu"><summary>更多 ▾</summary><div class="work-more-pop"><button type="button" onclick="this.closest('details').open=false;workTriggerAntigravityInquiries()">让 Antigravity 整理新邮件</button><button type="button" onclick="this.closest('details').open=false;workTriggerFollowupScan()">查邮箱跟进（批量）</button><button type="button" onclick="this.closest('details').open=false;workShowFollowupReport()">查看上次跟进排查</button><button type="button" onclick="this.closest('details').open=false;workInquiryForm()">粘贴单封整理</button><button type="button" onclick="this.closest('details').open=false;workOpenDueDiligence()">客户背调 SOP</button><button type="button" onclick="this.closest('details').open=false;workCheckInquiryTrigger()">检查桥接状态</button><button type="button" onclick="this.closest('details').open=false;workCopyBridgeHint()">复制桥接刷新指令</button></div></details>`;
  const myClientActions=myClientId
-  ?`<button type="button" onclick="workOpenMyClient()">← 返回列表</button><button type="button" onclick="workMyClientForm('${myClientId}')">编辑客户</button><button type="button" onclick="workMyClientEventForm()">＋ 新建项目事件</button><button type="button" class="primary" onclick="workMyClientLogForm()">＋ 记录进展 / 心得</button>`
+  ?`<button type="button" onclick="workOpenMyClient()">← 返回列表</button><button type="button" onclick="workCustomerQuestion()">奶蛙问答</button><button type="button" onclick="workMyClientForm('${myClientId}')">编辑客户</button><button type="button" onclick="workMyClientEventForm()">＋ 新建项目事件</button><button type="button" class="primary" onclick="workMyClientLogForm()">＋ 记录进展 / 心得</button>`
   :`<button type="button" class="primary" onclick="workMyClientForm()">＋ 新增客户</button>`;
- const action=tab==='company'?backBtn:tab==='myClients'?(myClientId?myClientActions:backBtn+myClientActions):tab==='customers'?(customerId||inboxViewId?customerActions:backBtn+customerActions):tab==='odm'?backBtn+'<button type="button" class="primary" onclick="workOdmForm()">＋ 新增 ODM 客户</button>':tab==='trash'?backBtn:tab==='knowledgeCards'?backBtn+'<button class="primary" onclick="workKnowledgeForm()">＋ 知识卡片</button>':tab==='study'?backBtn+'<button type="button" onclick="workTab(\'knowledgeCards\')">知识卡片</button>'+(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?backBtn+'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':backBtn+`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
+ const action=tab==='overview'||tab==='company'?backBtn+'<button type="button" onclick="workCustomerQuestion()">工作问答</button>':tab==='myClients'?(myClientId?myClientActions:backBtn+myClientActions):tab==='customers'?(customerId||inboxViewId?customerActions:backBtn+customerActions):tab==='odm'?backBtn+'<button type="button" class="primary" onclick="workOdmForm()">＋ 新增 ODM 客户</button>':tab==='trash'?backBtn:tab==='knowledgeCards'?backBtn+'<button class="primary" onclick="workKnowledgeForm()">＋ 知识卡片</button>':tab==='study'?backBtn+'<button type="button" onclick="workTab(\'knowledgeCards\')">知识卡片</button>'+(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?backBtn+'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':backBtn+`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
  const filter=tab==='overview'||tab==='company'?'':tab==='myClients'?(myClientId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索我负责的客户" placeholder="搜索客户名、型号、进展、对接人或学习记录" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='customers'?(customerId||inboxViewId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、地区、联系人或询盘主题" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='odm'?`<div class="work-customer-search"><input type="search" aria-label="搜索 ODM 客户" placeholder="搜索国家、客户、型号、联系人或备注" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':tab==='knowledgeCards'?'搜索术语、解释或例子':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
  const headingHtml=tab==='customers'
   ?'<div><h1>Cudy 询盘客户</h1></div>'
