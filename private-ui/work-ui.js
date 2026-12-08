@@ -1467,7 +1467,8 @@ async function ensureCatalogLoaded(){
   const d=await r.json();
   if(!Array.isArray(d?.products))throw Error('产品规格库格式无效');
   for(const p of d.products){
-   p._search=[p.model,p.title,p.type,p.cat,p.cpu,p.ram,p.flash,p.wifiGen,p.wifiSpeeds,p.cellular,p.cellBands,p.ports,p.antennas,p.poeBudget,p.certs,...(p.tags||[]),...(p.features||[]),...(p.specs||[]).flatMap(s=>s.rows.map(([k,v])=>k+' '+v))].join(' ').toLowerCase();
+   p._primary=[p.model,p.id,p.title,p.type,p.cat].join(' ').toLowerCase();
+   p._search=[p.model,p.id,p.title,p.type,p.cat,p.cpu,p.ram,p.flash,p.wifiGen,p.wifiSpeeds,p.cellular,p.cellBands,p.ports,p.antennas,p.poeBudget,p.certs,...(p.tags||[]),...(p.features||[]),...(p.specs||[]).filter(s=>!/compatib|recommend/i.test(s.s||'')).flatMap(s=>s.rows.filter(([k])=>!/compatible\s*product|recommended\s*(?:router|model|product)/i.test(k||'')).map(([k,v])=>k+' '+v))].join(' ').toLowerCase();
   }
   catData=d;
  }catch(e){catError=e?.message||'产品规格库暂未加载'}
@@ -1668,6 +1669,19 @@ function catalogView(){
   if(terms.length&&!terms.every(t=>p._search.includes(t)))return false;
   return true;
  });
+ if(terms.length){
+  const score=p=>{
+   let s=0;const m=(p.model||'').toLowerCase(),id=(p.id||'').toLowerCase(),tl=(p.title||'').toLowerCase();
+   for(const t of terms){
+    if(m===t||id===t||m.startsWith(t+' ')||id.startsWith(t+'-'))s+=120;
+    else if(m.includes(t)||id.includes(t))s+=80;
+    else if(tl.includes(t))s+=40;
+    else s+=10;
+   }
+   return s;
+  };
+  filtered.sort((a,b)=>score(b)-score(a));
+ }
  const featOpts=['TR-069','PoE','室外防水','Mesh','VPN','OpenWrt','工业级'];
  const hasFilter=catCategory!=='all'||catWifi!=='all'||catCell!=='all'||catPort!=='all'||catRam!=='all'||catFlash!=='all'||catCert!=='all'||catFeats.size>0||!!query.trim();
  const catBusy=/官网/.test(triggerStatusText)&&/正在|将在 1 分钟内/.test(triggerStatusText);
