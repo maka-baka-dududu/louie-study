@@ -1,6 +1,6 @@
 /* Personal work notebook. Attachments use the existing authenticated Drive uploader. */
 (()=>{
-const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',myClientProj='all',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,watchingInquiryTrigger=false,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
+const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',myClientProj='all',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',catData=null,catLoading=false,catError='',catCategory='all',catWifi='all',catCell='all',catPort='all',catRam='all',catFlash='all',catFeats=new Set(),catCompare=[],catLimit=60,triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,watchingInquiryTrigger=false,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
 function setWorkSavePill(mode,text=''){
  if(typeof document==='undefined'||!document.body)return;
  if(optBadgeTimer){clearTimeout(optBadgeTimer);optBadgeTimer=null}
@@ -818,7 +818,7 @@ window.backFromWorkQuestion=function(){
  odmQuestionId='';
  go('track');
 };
-const cudyOnlyTabs=new Set(['myClients','customers','odm']);
+const cudyOnlyTabs=new Set(['myClients','customers','odm','catalog']);
 function activeWorkSections(){
  if(tab==='overview')return [['workOverview','overview','全部公司','◫']];
  return workSections.filter(([,s])=>(s!=='overview'||company==='all')&&(s!=='company'||company!=='all')&&(!cudyOnlyTabs.has(s)||company==='all'||isCudyCompany(company)));
@@ -826,9 +826,9 @@ function activeWorkSections(){
 const previous=trackView;trackView=function(){return personalTrackId===project?view():previous()};const nav=projectNavItems;projectNavItems=function(){return navigationProject===project?activeWorkSections().map(s=>s[0]):nav()};
 const files=()=>db.materials.filter(m=>m.trackId===project&&matchesCompany(m)),notes=()=>state().notes.filter(n=>!n.archived&&matchesCompany(n)),sorted=rows=>rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.updatedAt.localeCompare(a.updatedAt));
 window.workOpenCompany=function(id=''){if(!owner())return;odmQuestionId='';if(!id){company='all';tab='overview';query='';notebook='';customerId='';myClientId='';inboxViewId='';render();return}if(!companyOK(id))return;company=id;tab='company';query='';notebook='';customerId='';myClientId='';inboxViewId='';render()};
-window.workTab=function(value){if(!owner()||!['overview','company','files','trash','myClients','customers','odm','knowledgeCards',...Object.keys(kinds)].includes(value))return;odmQuestionId='';if(value==='overview')company='all';tab=value;query='';notebook='';customerId='';myClientId='';inboxViewId='';render()};
-window.workSearch=function(value){query=String(value).slice(0,200);const results=document.querySelector('#workResults');if(results)results.innerHTML=tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():recordList()};
-const workSections=[['workOverview','overview','全部公司','◫'],['workCompanyHome','company','公司主页','⌂'],['workMyClients','myClients','我负责的客户','★'],['workCustomers','customers','Cudy 询盘客户','◎'],['workOdm','odm','ODM 客户表','▦'],['workStudy','study','学习笔记','▤'],['workKnowledge','knowledgeCards','知识卡片','◇'],['workFiles','files','重要文件','▣'],['workMeetings','meeting','会议记录','◷'],['workTrash','trash','回收站','♲']];
+window.workTab=function(value){if(!owner()||!['overview','company','files','trash','myClients','customers','odm','catalog','knowledgeCards',...Object.keys(kinds)].includes(value))return;odmQuestionId='';if(value==='overview')company='all';tab=value;query='';notebook='';customerId='';myClientId='';inboxViewId='';if(value==='catalog')void ensureCatalogLoaded();render()};
+window.workSearch=function(value){query=String(value).slice(0,200);const results=document.querySelector('#workResults');if(results)results.innerHTML=tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():tab==='catalog'?catalogView():recordList()};
+const workSections=[['workOverview','overview','全部公司','◫'],['workCompanyHome','company','公司主页','⌂'],['workMyClients','myClients','我负责的客户','★'],['workCustomers','customers','Cudy 询盘客户','◎'],['workOdm','odm','ODM 客户表','▦'],['workCatalog','catalog','产品规格库','⊞'],['workStudy','study','学习笔记','▤'],['workKnowledge','knowledgeCards','知识卡片','◇'],['workFiles','files','重要文件','▣'],['workMeetings','meeting','会议记录','◷'],['workTrash','trash','回收站','♲']];
 for(const [key,,label,glyph]of workSections){labels[key]=label;navGlyph[key]=glyph}
 const previousWorkLabel=projectNavLabel;projectNavLabel=function(key){if(navigationProject===project&&key==='workCompanyHome'&&company&&company!=='all')return companyName(company)+' 主页';return navigationProject===project?(workSections.find(s=>s[0]===key)?.[2]||previousWorkLabel(key)):previousWorkLabel(key)};
 const previousWorkActive=activeNavigationPage;activeNavigationPage=function(){return navigationProject===project&&page==='track'?(workSections.find(s=>s[1]===tab)?.[0]||'workOverview'):previousWorkActive()};
@@ -853,7 +853,7 @@ function experienceView(){
 function companyHomeView(){
  const cudy=company==='all'||isCudyCompany(company),pending=inquiryInboxRows().length;
  const entrances=workSections.filter(([,s])=>s!=='overview'&&s!=='company'&&(!cudyOnlyTabs.has(s)||cudy)).map(([key,s,label,glyph])=>{
-  const badge=s==='myClients'&&myClientRows().length?` · ${myClientRows().length} 家`:s==='customers'&&pending?` · ${pending} 待归档`:s==='odm'&&odmRows().length?` · ${odmRows().length} 家`:'';
+  const badge=s==='myClients'&&myClientRows().length?` · ${myClientRows().length} 家`:s==='customers'&&pending?` · ${pending} 待归档`:s==='odm'&&odmRows().length?` · ${odmRows().length} 家`:s==='catalog'&&catData?.total?` · ${catData.total} 款`:'';
   return `<button type="button" class="work-entrance" onclick="go('${key}')"><span aria-hidden="true">${glyph}</span><b>${label}${badge}</b><span aria-hidden="true">↗</span></button>`;
  }).join('');
  const workTodos=typeof window.LouieWorkTodoPanel==='function'&&company&&company!=='all'&&company!=='_unassigned'?window.LouieWorkTodoPanel(company,companyName(company)):'';
@@ -1452,6 +1452,228 @@ window.workOdmDelete=async function(id){
   else toast(saveFailMsg());
  }catch(e){toast(e?.message||saveFailMsg())}
 };
+
+async function ensureCatalogLoaded(){
+ if(catData||catLoading||typeof fetch!=='function')return;
+ catLoading=true;catError='';
+ try{
+  const tag=window.LouieAssetCommit||'';
+  const url='/cudy-catalog.json'+(tag?'?v='+encodeURIComponent(tag):'');
+  const r=await fetch(url,{credentials:'same-origin'});
+  if(!r.ok)throw Error('产品规格库加载失败（HTTP '+r.status+'）');
+  const d=await r.json();
+  if(!Array.isArray(d?.products))throw Error('产品规格库格式无效');
+  for(const p of d.products){
+   p._search=[p.model,p.title,p.type,p.cat,p.cpu,p.ram,p.flash,p.wifiGen,p.wifiSpeeds,p.cellular,p.cellBands,p.ports,p.antennas,p.poeBudget,p.certs,...(p.tags||[]),...(p.features||[]),...(p.specs||[]).flatMap(s=>s.rows.map(([k,v])=>k+' '+v))].join(' ').toLowerCase();
+  }
+  catData=d;
+ }catch(e){catError=e?.message||'产品规格库暂未加载'}
+ finally{catLoading=false;if(tab==='catalog')render()}
+}
+window.workCatalogFilter=function(key,val){
+ if(!owner())return;
+ catLimit=60;
+ if(key==='cat')catCategory=val;
+ else if(key==='wifi')catWifi=val;
+ else if(key==='cell')catCell=val;
+ else if(key==='port')catPort=val;
+ else if(key==='ram')catRam=val;
+ else if(key==='flash')catFlash=val;
+ else if(key==='feat'){if(catFeats.has(val))catFeats.delete(val);else catFeats.add(val)}
+ else if(key==='reset'){catCategory='all';catWifi='all';catCell='all';catPort='all';catRam='all';catFlash='all';catFeats=new Set();query=''}
+ const results=document.querySelector('#workResults');
+ if(results&&tab==='catalog'&&key!=='reset')results.innerHTML=catalogView();
+ else render();
+};
+window.workCatalogMore=function(){catLimit+=80;const results=document.querySelector('#workResults');if(results&&tab==='catalog')results.innerHTML=catalogView()};
+window.workCatalogToggleCompare=function(id){
+ if(!owner()||!id)return;
+ const idx=catCompare.indexOf(id);
+ if(idx>=0)catCompare.splice(idx,1);
+ else{
+  if(catCompare.length>=4){toast('最多同时对比 4 款产品');return}
+  catCompare.push(id);
+ }
+ const results=document.querySelector('#workResults');
+ if(results&&tab==='catalog')results.innerHTML=catalogView();
+};
+window.workCatalogClearCompare=function(){catCompare=[];const results=document.querySelector('#workResults');if(results&&tab==='catalog')results.innerHTML=catalogView()};
+function formatProductCopyText(p,lang='en'){
+ const lines=lang==='en'
+  ?[
+    `Model: ${p.model} (${p.title})`,
+    p.cpu?`- CPU: ${p.cpu}`:'',
+    (p.ram||p.flash)?`- Memory / Storage: ${[p.ram?p.ram+' RAM':'',p.flash?p.flash+' Flash':''].filter(Boolean).join(' / ')}`:'',
+    (p.wifiGen||p.wifiSpeeds)?`- Wireless: ${[p.wifiGen,p.wifiSpeeds].filter(Boolean).join(' · ')}`:'',
+    p.cellular?`- Cellular: ${p.cellular}${p.cellBands?' ('+p.cellBands.slice(0,180)+')':''}`:'',
+    p.ports?`- Interfaces: ${p.ports}`:'',
+    p.antennas?`- Antennas: ${p.antennas}`:'',
+    p.poeBudget?`- PoE Budget: ${p.poeBudget}`:'',
+    p.certs?`- Certifications: ${p.certs}`:'',
+    p.features?.length?`- Highlights: ${p.features.join(', ')}`:'',
+    `Product Page: ${p.url}`
+   ]
+  :[
+    `型号：${p.model}（${p.title}）`,
+    p.cpu?`- 处理器：${p.cpu}`:'',
+    (p.ram||p.flash)?`- 内存 / 闪存：${[p.ram?p.ram+' RAM':'',p.flash?p.flash+' Flash':''].filter(Boolean).join(' / ')}`:'',
+    (p.wifiGen||p.wifiSpeeds)?`- 无线规格：${[p.wifiGen,p.wifiSpeeds].filter(Boolean).join(' · ')}`:'',
+    p.cellular?`- 蜂窝制式：${p.cellular}${p.cellBands?'（'+p.cellBands.slice(0,180)+'）':''}`:'',
+    p.ports?`- 网口/接口：${p.ports}`:'',
+    p.antennas?`- 天线：${p.antennas}`:'',
+    p.poeBudget?`- PoE 功率：${p.poeBudget}`:'',
+    p.certs?`- 认证：${p.certs}`:'',
+    p.carton?`- 装箱规格：${p.carton}`:'',
+    p.features?.length?`- 特性：${p.features.join(' / ')}`:'',
+    `官网链接：${p.url}`
+   ];
+ return lines.filter(Boolean).join('\n');
+}
+window.workCatalogCopy=async function(id,lang='zh'){
+ const p=(catData?.products||[]).find(x=>x.id===id);
+ if(!p)return;
+ try{await navigator.clipboard.writeText(formatProductCopyText(p,lang));toast(lang==='en'?'已复制英文规格摘要，可直接贴进回复邮件':'已复制中文规格摘要')}
+ catch{toast('复制失败，请进入详情手动复制')}
+};
+window.workOpenCatalogProduct=function(id){
+ if(!owner())return;
+ const p=(catData?.products||[]).find(x=>x.id===id);
+ if(!p)return;
+ const quick=[
+  ['产品大类',p.cat],
+  ['处理器 CPU',p.cpu||'官网未单列'],
+  ['内存 RAM',p.ram||'官网未单列'],
+  ['闪存 Flash',p.flash||'官网未单列'],
+  ['无线规格',[p.wifiGen,p.wifiSpeeds].filter(Boolean).join(' · ')||'—'],
+  ['蜂窝制式',p.cellular||'—'],
+  ['蜂窝频段',p.cellBands||'—'],
+  ['网口与接口',p.ports||'—'],
+  ['天线',p.antennas||'—'],
+  ['PoE 预算',p.poeBudget||'—'],
+  ['认证',p.certs||'—'],
+  ['装箱数',p.carton||'—']
+ ].filter(([,v])=>v&&v!=='—');
+ const secHtml=(p.specs||[]).length
+  ?(p.specs||[]).map(sec=>`<div class="work-cat-sec"><h4>${esc(sec.s)}</h4><table class="work-kv-table"><tbody>${sec.rows.map(([k,v])=>`<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>`).join('')
+  :'<p class="muted">该产品官网页面暂无详细参数表，可点击右上角打开官网原页查看。</p>';
+ const modalEl=document.querySelector('#modal');
+ show(`<div class="work-preview-head">
+   <div style="display:flex;align-items:center;gap:12px;min-width:0">${p.img?`<img class="work-cat-thumb-lg" src="${esc(p.img)}" alt="">`:''}<div style="min-width:0"><h2>${esc(p.model)}</h2><small class="muted">${esc(p.title)}</small></div></div>
+   <div class="actions"><button type="button" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')">复制英文参数</button><button type="button" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'zh')">复制中文参数</button><a class="button primary" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网原页 ↗</a></div>
+  </div>
+  <div class="work-cat-detail-body">
+   ${p.features?.length?`<div class="work-cat-tags" style="margin-bottom:12px">${p.features.map(f=>`<span class="work-model-chip">${esc(f)}</span>`).join('')}</div>`:''}
+   <table class="work-kv-table" style="margin-bottom:16px"><tbody>${quick.map(([k,v])=>`<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table>
+   <h3 style="margin:0 0 10px;font-size:15px">官网完整硬件与软件规格表</h3>
+   ${secHtml}
+  </div>`);
+ modalEl?.classList.add('work-preview-modal');
+ modalEl?.addEventListener('close',()=>modalEl?.classList.remove('work-preview-modal'),{once:true});
+};
+window.workCompareCatalog=function(){
+ if(!owner()||catCompare.length<2){toast('请先勾选至少 2 款产品再对比');return}
+ const items=catCompare.map(id=>(catData?.products||[]).find(x=>x.id===id)).filter(Boolean);
+ if(items.length<2)return;
+ const rows=[
+  ['产品大类',p=>p.cat||'—'],
+  ['处理器 CPU',p=>p.cpu||'—'],
+  ['内存 RAM',p=>p.ram||'—'],
+  ['闪存 Flash',p=>p.flash||'—'],
+  ['Wi-Fi 代际',p=>p.wifiGen||'—'],
+  ['无线速率',p=>p.wifiSpeeds||'—'],
+  ['蜂窝制式',p=>p.cellular||'—'],
+  ['蜂窝频段',p=>p.cellBands||'—'],
+  ['网口/接口',p=>p.ports||'—'],
+  ['天线',p=>p.antennas||'—'],
+  ['PoE 预算',p=>p.poeBudget||'—'],
+  ['认证',p=>p.certs||'—'],
+  ['装箱规格',p=>p.carton||'—'],
+  ['特性标签',p=>(p.features||[]).join(' · ')||'—'],
+ ];
+ const modalEl=document.querySelector('#modal');
+ show(`<div class="work-preview-head"><div><h2>Cudy 型号规格并排对比（${items.length} 款）</h2><small class="muted">快速核对硬件差异，选出最匹配客户的方案</small></div><div class="actions"><button type="button" onclick="closeModal();workCatalogClearCompare()">清空已选</button></div></div>
+  <div class="work-preview-body"><table class="work-xlsx-table work-cat-cmp"><thead><tr><th>规格项</th>${items.map(p=>`<th><div class="work-cat-cmp-h">${p.img?`<img src="${esc(p.img)}" alt="">`:''}<b>${esc(p.model)}</b><small>${esc(p.title)}</small></div></th>`).join('')}</tr></thead><tbody>${rows.map(([label,fn])=>{const vals=items.map(fn);const diff=new Set(vals).size>1;return `<tr class="${diff?'is-diff':''}"><th>${label}</th>${vals.map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>`);
+ modalEl?.classList.add('work-preview-modal');
+ modalEl?.addEventListener('close',()=>modalEl?.classList.remove('work-preview-modal'),{once:true});
+};
+function catalogView(){
+ if(!catData&&!catLoading&&!catError)void ensureCatalogLoaded();
+ if(catLoading)return '<section class="card empty">正在加载 Cudy 官网全系产品规格库…</section>';
+ if(catError)return `<section class="card empty"><p>${esc(catError)}</p><button type="button" class="primary" onclick="catError='';void ensureCatalogLoaded()">重试加载</button></section>`;
+ const all=catData?.products||[];
+ const cats=[...Object.entries(catData?.categories||{})].sort((a,b)=>b[1]-a[1]);
+ const terms=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+ const filtered=all.filter(p=>{
+  if(catCategory!=='all'&&p.cat!==catCategory)return false;
+  if(catWifi!=='all'){
+   if(catWifi==='none'&&p.wifiGen)return false;
+   if(catWifi!=='none'&&p.wifiGen!==catWifi)return false;
+  }
+  if(catCell!=='all'){
+   const cl=(p.cellular||'').toLowerCase();
+   if(catCell==='any'&&!cl)return false;
+   if(catCell==='5g'&&!cl.includes('5g'))return false;
+   if(catCell==='cat12'&&!/cat\.?\s*(12|16|18|19)/i.test(cl))return false;
+   if(catCell==='cat6'&&!/cat\.?\s*6\b/i.test(cl))return false;
+   if(catCell==='cat4'&&!/cat\.?\s*4\b/i.test(cl))return false;
+  }
+  if(catPort!=='all'&&!(p.portSpeeds||[]).includes(catPort))return false;
+  if(catRam!=='all'){
+   if(catRam==='512'&&p.ramMb<512)return false;
+   if(catRam==='256'&&p.ramMb<256)return false;
+   if(catRam==='128'&&p.ramMb<128)return false;
+   if(catRam==='64'&&(!p.ramMb||p.ramMb>64))return false;
+  }
+  if(catFlash!=='all'){
+   if(catFlash==='128'&&p.flashMb<128)return false;
+   if(catFlash==='32'&&p.flashMb<32)return false;
+   if(catFlash==='16'&&p.flashMb<16)return false;
+   if(catFlash==='NAND'&&p.flashType!=='NAND')return false;
+   if(catFlash==='NOR'&&p.flashType!=='NOR')return false;
+  }
+  for(const f of catFeats)if(!(p.features||[]).includes(f))return false;
+  if(terms.length&&!terms.every(t=>p._search.includes(t)))return false;
+  return true;
+ });
+ const featOpts=['TR-069','PoE','室外防水','Mesh','VPN','FCC','CE','VCCI','OpenWrt','工业级'];
+ const hasFilter=catCategory!=='all'||catWifi!=='all'||catCell!=='all'||catPort!=='all'||catRam!=='all'||catFlash!=='all'||catFeats.size>0||!!query.trim();
+ const filterBar=`<section class="card work-cat-filters">
+  <div class="work-cat-selects">
+   <select class="work-filter-select" aria-label="产品大类" onchange="workCatalogFilter('cat',this.value)"><option value="all">全部分类 (${all.length})</option>${cats.map(([k,n])=>`<option value="${esc(k)}" ${catCategory===k?'selected':''}>${esc(k)} (${n})</option>`).join('')}</select>
+   <select class="work-filter-select" aria-label="Wi-Fi 代际" onchange="workCatalogFilter('wifi',this.value)"><option value="all" ${catWifi==='all'?'selected':''}>Wi-Fi：不限</option><option value="Wi-Fi 7" ${catWifi==='Wi-Fi 7'?'selected':''}>Wi-Fi 7</option><option value="Wi-Fi 6" ${catWifi==='Wi-Fi 6'?'selected':''}>Wi-Fi 6</option><option value="Wi-Fi 5" ${catWifi==='Wi-Fi 5'?'selected':''}>Wi-Fi 5</option><option value="Wi-Fi 4" ${catWifi==='Wi-Fi 4'?'selected':''}>Wi-Fi 4</option><option value="none" ${catWifi==='none'?'selected':''}>无 Wi-Fi（有线/交换机等）</option></select>
+   <select class="work-filter-select" aria-label="蜂窝制式" onchange="workCatalogFilter('cell',this.value)"><option value="all" ${catCell==='all'?'selected':''}>蜂窝：不限</option><option value="any" ${catCell==='any'?'selected':''}>所有 4G/5G 机型</option><option value="5g" ${catCell==='5g'?'selected':''}>5G</option><option value="cat12" ${catCell==='cat12'?'selected':''}>4G Cat.12+</option><option value="cat6" ${catCell==='cat6'?'selected':''}>4G Cat.6</option><option value="cat4" ${catCell==='cat4'?'selected':''}>4G Cat.4</option></select>
+   <select class="work-filter-select" aria-label="网口速率" onchange="workCatalogFilter('port',this.value)"><option value="all" ${catPort==='all'?'selected':''}>网口：不限</option><option value="10G" ${catPort==='10G'?'selected':''}>含 10G 网口/光口</option><option value="2.5G" ${catPort==='2.5G'?'selected':''}>含 2.5G 网口</option><option value="1G" ${catPort==='1G'?'selected':''}>含千兆 1G</option><option value="100M" ${catPort==='100M'?'selected':''}>百兆 10/100M</option><option value="SFP" ${catPort==='SFP'?'selected':''}>含 SFP 光口</option></select>
+   <select class="work-filter-select" aria-label="RAM 内存" onchange="workCatalogFilter('ram',this.value)"><option value="all" ${catRam==='all'?'selected':''}>RAM：不限</option><option value="512" ${catRam==='512'?'selected':''}>RAM ≥ 512 MB</option><option value="256" ${catRam==='256'?'selected':''}>RAM ≥ 256 MB</option><option value="128" ${catRam==='128'?'selected':''}>RAM ≥ 128 MB</option><option value="64" ${catRam==='64'?'selected':''}>RAM ≤ 64 MB</option></select>
+   <select class="work-filter-select" aria-label="Flash 闪存" onchange="workCatalogFilter('flash',this.value)"><option value="all" ${catFlash==='all'?'selected':''}>Flash：不限</option><option value="128" ${catFlash==='128'?'selected':''}>Flash ≥ 128 MB</option><option value="32" ${catFlash==='32'?'selected':''}>Flash ≥ 32 MB</option><option value="16" ${catFlash==='16'?'selected':''}>Flash ≥ 16 MB</option><option value="NAND" ${catFlash==='NAND'?'selected':''}>NAND Flash</option><option value="NOR" ${catFlash==='NOR'?'selected':''}>NOR Flash</option></select>
+  </div>
+  <div class="work-cat-feats">
+   ${featOpts.map(f=>`<button type="button" class="work-seg-btn ${catFeats.has(f)?'is-active':''}" onclick="workCatalogFilter('feat','${f}')">${f}</button>`).join('')}
+   ${hasFilter?`<button type="button" class="work-link-btn" onclick="workCatalogFilter('reset','')">重置筛选</button>`:''}
+  </div>
+  <div class="work-cat-meta-bar">
+   <span class="muted">匹配 <b>${filtered.length}</b> / ${all.length} 款 · 数据来源 cudy.com（${esc((catData?.syncedAt||'').slice(0,10))}）· 支持多关键词空格同时检索（如 <code>2.5G TR-069 B20</code>）</span>
+   ${catCompare.length?`<div class="actions"><button type="button" class="primary" onclick="workCompareCatalog()">并排对比 (${catCompare.length})</button><button type="button" class="work-ghost-btn" onclick="workCatalogClearCompare()">清空</button></div>`:''}
+  </div>
+ </section>`;
+ if(!filtered.length)return `${filterBar}<section class="card empty">没有符合当前硬件规格条件的产品，可以放宽筛选条件或点「重置筛选」。</section>`;
+ const shown=filtered.slice(0,catLimit);
+ const table=`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table work-cat-table"><colgroup><col style="width:4%"><col style="width:20%"><col style="width:14%"><col style="width:13%"><col style="width:16%"><col style="width:15%"><col style="width:18%"></colgroup><thead><tr><th>对比</th><th>型号 / 分类</th><th>CPU</th><th>RAM / Flash</th><th>无线 / 蜂窝</th><th>网口与特性</th><th>操作</th></tr></thead><tbody>${shown.map(p=>{
+  const checked=catCompare.includes(p.id);
+  const mem=[p.ram?`RAM: ${p.ram.replace(/\s*\([^)]*\)/,'')}`:'',p.flash?`Flash: ${p.flash.replace(/\s*\([^)]*\)/,'')}`:''].filter(Boolean).join('\n')||'—';
+  const radio=[p.cellular,p.wifiGen,p.wifiSpeeds].filter(Boolean).join('\n')||'—';
+  return `<tr class="work-cat-row" onclick="workOpenCatalogProduct(${esc(JSON.stringify(p.id))})">
+   <td onclick="event.stopPropagation()" style="text-align:center"><input type="checkbox" aria-label="对比 ${esc(p.model)}" ${checked?'checked':''} onchange="workCatalogToggleCompare(${esc(JSON.stringify(p.id))})"></td>
+   <td><div class="work-cat-prod">${p.img?`<img class="work-cat-thumb" src="${esc(p.img)}" loading="lazy" alt="">`:''}<div style="min-width:0"><b>${esc(p.model)}</b><small>${esc(p.cat)}</small><div class="work-cat-sub" title="${esc(p.title)}">${esc(p.title)}</div></div></div></td>
+   <td><div class="work-clamp-3">${esc(p.cpu||'—')}</div></td>
+   <td><div class="work-cat-mem">${esc(mem)}</div></td>
+   <td><div class="work-cat-mem">${esc(radio)}</div></td>
+   <td><div class="work-cat-mem">${esc(p.ports||'—')}</div>${p.features?.length?`<div class="work-cat-tags">${p.features.slice(0,5).map(f=>`<span class="work-model-chip">${esc(f)}</span>`).join('')}</div>`:''}</td>
+   <td onclick="event.stopPropagation()"><div class="actions" style="flex-wrap:wrap;gap:5px"><button type="button" class="work-ghost-btn" onclick="workOpenCatalogProduct(${esc(JSON.stringify(p.id))})">规格</button><button type="button" class="work-ghost-btn" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')" title="复制英文参数贴给客户">复制EN</button><a class="work-ghost-btn" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网↗</a></div></td>
+  </tr>`;
+ }).join('')}</tbody></table></div>`;
+ const moreBtn=filtered.length>catLimit?`<div style="text-align:center;margin-top:14px"><button type="button" onclick="workCatalogMore()">加载更多（已显示 ${shown.length} / ${filtered.length} 款）</button></div>`:'';
+ return `${filterBar}${table}${moreBtn}`;
+}
 function view(){
  if(!owner())return '<section class="card empty">仅个人模式可查看。</section>';
  const inCompany=company!=='all';
@@ -1467,14 +1689,16 @@ function view(){
  const myClientActions=myClientId
   ?`<button type="button" onclick="workOpenMyClient()">← 返回列表</button><button type="button" onclick="workCustomerQuestion()">奶蛙问答</button><button type="button" onclick="workMyClientForm('${myClientId}')">编辑客户</button><button type="button" onclick="workMyClientEventForm()">＋ 新建项目事件</button><button type="button" class="primary" onclick="workMyClientLogForm()">＋ 记录进展 / 心得</button>`
   :`<button type="button" class="primary" onclick="workMyClientForm()">＋ 新增客户</button>`;
- const action=tab==='overview'||tab==='company'?backBtn+'<button type="button" onclick="workCustomerQuestion()">工作问答</button>':tab==='myClients'?(myClientId?myClientActions:backBtn+myClientActions):tab==='customers'?(customerId||inboxViewId?customerActions:backBtn+customerActions):tab==='odm'?backBtn+'<button type="button" class="primary" onclick="workOdmForm()">＋ 新增 ODM 客户</button>':tab==='trash'?backBtn:tab==='knowledgeCards'?backBtn+'<button class="primary" onclick="workKnowledgeForm()">＋ 知识卡片</button>':tab==='study'?backBtn+'<button type="button" onclick="workTab(\'knowledgeCards\')">知识卡片</button>'+(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?backBtn+'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':backBtn+`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
- const filter=tab==='overview'||tab==='company'?'':tab==='myClients'?(myClientId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索我负责的客户" placeholder="搜索客户名、型号、进展、对接人或学习记录" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='customers'?(customerId||inboxViewId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、地区、联系人或询盘主题" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='odm'?`<div class="work-customer-search"><input type="search" aria-label="搜索 ODM 客户" placeholder="搜索国家、客户、型号、联系人或备注" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':tab==='knowledgeCards'?'搜索术语、解释或例子':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
+ const action=tab==='overview'||tab==='company'?backBtn+'<button type="button" onclick="workCustomerQuestion()">工作问答</button>':tab==='myClients'?(myClientId?myClientActions:backBtn+myClientActions):tab==='customers'?(customerId||inboxViewId?customerActions:backBtn+customerActions):tab==='odm'?backBtn+'<button type="button" class="primary" onclick="workOdmForm()">＋ 新增 ODM 客户</button>':tab==='catalog'?backBtn+(catCompare.length>=2?`<button type="button" class="primary" onclick="workCompareCatalog()">并排对比 (${catCompare.length})</button>`:'')+'<a class="button" href="https://www.cudy.com" target="_blank" rel="noopener noreferrer">Cudy 官网 ↗</a>':tab==='trash'?backBtn:tab==='knowledgeCards'?backBtn+'<button class="primary" onclick="workKnowledgeForm()">＋ 知识卡片</button>':tab==='study'?backBtn+'<button type="button" onclick="workTab(\'knowledgeCards\')">知识卡片</button>'+(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?backBtn+'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':backBtn+`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
+ const filter=tab==='overview'||tab==='company'?'':tab==='myClients'?(myClientId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索我负责的客户" placeholder="搜索客户名、型号、进展、对接人或学习记录" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='customers'?(customerId||inboxViewId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、地区、联系人或询盘主题" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='odm'?`<div class="work-customer-search"><input type="search" aria-label="搜索 ODM 客户" placeholder="搜索国家、客户、型号、联系人或备注" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:tab==='catalog'?`<div class="work-customer-search"><input type="search" aria-label="搜索 Cudy 产品规格" placeholder="搜型号、芯片、RAM/Flash、频段（如 B20 / n78）、TR-069、2.5G、IP65… 支持空格多词组合" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':tab==='knowledgeCards'?'搜索术语、解释或例子':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
  const headingHtml=tab==='customers'
   ?'<div><h1>Cudy 询盘客户</h1></div>'
   :tab==='myClients'
    ?'<div><h1>我负责的客户</h1></div>'
-   :`<div><span class="eyebrow">WORKSPACE</span><h1>工作 <span>/ ${esc(section)}</span></h1></div>`;
- return `<section class="work-shell"><div class="work-heading">${headingHtml}<div class="actions">${action}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():recordList()}</div>`}</section>`;
+   :tab==='catalog'
+    ?'<div><h1>Cudy 产品规格库</h1></div>'
+    :`<div><span class="eyebrow">WORKSPACE</span><h1>工作 <span>/ ${esc(section)}</span></h1></div>`;
+ return `<section class="work-shell"><div class="work-heading">${headingHtml}<div class="actions">${action}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():tab==='catalog'?catalogView():recordList()}</div>`}</section>`;
 }
 function overview(){
  return experienceView();
@@ -2156,6 +2380,29 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-zip-list {padding:14px}
 .work-text-preview {margin:0;padding:16px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
 .work-preview-fallback {padding:36px 24px;text-align:center;line-height:1.7}
+.work-cat-filters {display:grid;gap:10px;padding:14px 16px;margin-bottom:14px}
+.work-cat-selects {display:flex;flex-wrap:wrap;gap:8px}
+.work-cat-feats {display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.work-cat-meta-bar {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;font-size:12px;padding-top:6px;border-top:1px solid var(--line)}
+.work-cat-table {table-layout:fixed;width:100%;min-width:960px;font-size:12.5px}
+.work-cat-table th,.work-cat-table td {padding:10px 8px;vertical-align:top;overflow-wrap:anywhere}
+.work-cat-row {cursor:pointer}
+.work-cat-row:hover td {background:var(--accent-soft,#f8fafc)}
+.work-cat-prod {display:flex;gap:10px;align-items:flex-start}
+.work-cat-thumb {width:44px;height:44px;object-fit:contain;border-radius:8px;border:1px solid var(--line);background:#fff;flex:none;padding:2px}
+.work-cat-thumb-lg {width:56px;height:56px;object-fit:contain;border-radius:10px;border:1px solid var(--line);background:#fff;flex:none;padding:4px}
+.work-cat-prod small {display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:var(--bg,#f3f4f6);color:var(--muted);font-size:11px}
+.work-cat-sub {font-size:11.5px;color:var(--muted);margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.work-cat-mem {white-space:pre-line;line-height:1.45;font-size:12px}
+.work-cat-tags {display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
+.work-cat-tags .work-model-chip {font-size:10.5px;padding:1px 6px}
+.work-cat-detail-body {max-height:74vh;overflow:auto;padding-right:4px}
+.work-cat-sec {margin-bottom:14px}
+.work-cat-sec h4 {margin:0 0 6px;font-size:13px;color:var(--green,#2563eb);padding-left:8px;border-left:3px solid var(--green,#2563eb)}
+.work-cat-cmp-h {display:grid;gap:4px;justify-items:start}
+.work-cat-cmp-h img {width:44px;height:44px;object-fit:contain;background:#fff;border-radius:6px;border:1px solid var(--line);padding:2px}
+.work-cat-cmp-h small {font-weight:400;color:var(--muted);font-size:11px}
+.work-cat-cmp tr.is-diff td {background:#fffbeb}
 .work-sub-mail {border:1px solid var(--line);border-radius:11px;background:var(--bg,#f9fafb);overflow:hidden}
 .work-sub-mail > summary {display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;cursor:pointer;list-style:none;font-size:13px}
 .work-sub-mail > summary:hover {background:rgba(15,23,42,.03)}
