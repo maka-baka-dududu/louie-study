@@ -1560,14 +1560,74 @@ window.workCatalogCopy=async function(id,lang='zh'){
  try{await navigator.clipboard.writeText(formatProductCopyText(p,lang));toast(lang==='en'?'已复制英文规格摘要，可直接贴进回复邮件':'已复制中文规格摘要')}
  catch{toast('复制失败，请进入详情手动复制')}
 };
-function catalogThumbHtml(src,cls='work-cat-thumb'){
+function catalogFullImgUrl(src){return src?String(src).replace(/_360x(?=\.[a-z0-9]+(\?|$))/i,''):''}
+function catalogDatasheetUrl(p){return `https://www.cudy.com/pages/download-center/${encodeURIComponent(p.id)}`}
+function catalogThumbHtml(src,cls='work-cat-thumb',productId='',fromSpec=false){
  if(!src)return `<span class="${cls} work-cat-thumb-empty" aria-hidden="true"></span>`;
+ if(productId)return `<button type="button" class="${cls} work-cat-thumb-box is-zoomable" onclick="event.stopPropagation();workCatalogImage(${esc(JSON.stringify(productId))},${fromSpec?'true':'false'})" title="点击放大查看 / 下载高清原图"><img src="${esc(src)}" loading="lazy" alt="" onerror="this.parentNode?.classList.add('work-cat-thumb-empty');this.parentNode?.classList.remove('is-zoomable');this.remove()"></button>`;
  return `<span class="${cls} work-cat-thumb-box"><img src="${esc(src)}" loading="lazy" alt="" onerror="this.parentNode?.classList.add('work-cat-thumb-empty');this.remove()"></span>`;
 }
+let catImgZoom=1;
+window.workCatalogImgZoom=function(mode){
+ const img=document.getElementById('workCatZoomImg'),lbl=document.getElementById('workCatZoomLbl');
+ if(!img)return;
+ if(mode==='toggle')catImgZoom=catImgZoom===1?1.8:1;
+ else if(mode==='in')catImgZoom=Math.min(3,+(catImgZoom+0.4).toFixed(2));
+ else if(mode==='out')catImgZoom=Math.max(1,+(catImgZoom-0.4).toFixed(2));
+ else catImgZoom=1;
+ img.style.width=catImgZoom===1?'auto':`${Math.round(catImgZoom*100)}%`;
+ img.style.maxHeight=catImgZoom===1?'68vh':'none';
+ img.style.maxWidth=catImgZoom===1?'100%':'none';
+ img.classList.toggle('is-zoomed',catImgZoom>1);
+ if(lbl)lbl.textContent=catImgZoom===1?'适合窗口':`${Math.round(catImgZoom*100)}%`;
+};
+window.workCatalogDownloadImg=async function(id){
+ const p=(catData?.products||[]).find(x=>x.id===id);
+ if(!p?.img){toast('该型号暂无官网产品图');return}
+ const full=catalogFullImgUrl(p.img);
+ const ext=(full.match(/\.([a-z0-9]+)(?:\?|$)/i)?.[1]||'png').toLowerCase();
+ const fname=`${String(p.model||p.id).replace(/[^a-zA-Z0-9._-]+/g,'_')}.${ext}`;
+ try{
+  const res=await fetch(full);
+  if(!res.ok)throw Error('http');
+  const blob=await res.blob();
+  const obj=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=obj;a.download=fname;document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(obj),4000);
+  toast(`已开始下载 ${p.model} 产品图`);
+ }catch{
+  window.open(full,'_blank','noopener,noreferrer');
+  toast('已在新标签打开高清原图，可直接右键保存');
+ }
+};
+window.workCatalogImage=function(id,fromSpec=false){
+ if(!owner())return;
+ const p=(catData?.products||[]).find(x=>x.id===id);
+ if(!p?.img){toast('该型号暂无官网产品图');return}
+ catImgZoom=1;
+ const full=catalogFullImgUrl(p.img);
+ const modalEl=document.querySelector('#modal');
+ show(`<div class="work-preview-head">
+   <div style="min-width:0"><h2>${esc(p.model)} · 产品高清图</h2><small class="muted">${esc(p.title)}（点击图片可放大 / 还原）</small></div>
+   <div class="actions">
+    ${fromSpec?`<button type="button" onclick="workOpenCatalogProduct(${esc(JSON.stringify(p.id))})">← 返回规格</button>`:''}
+    <button type="button" onclick="workCatalogImgZoom('out')" title="缩小">－</button>
+    <button type="button" id="workCatZoomLbl" onclick="workCatalogImgZoom('reset')" title="重置缩放">适合窗口</button>
+    <button type="button" onclick="workCatalogImgZoom('in')" title="放大">＋</button>
+    <button type="button" class="primary" onclick="workCatalogDownloadImg(${esc(JSON.stringify(p.id))})">↓ 下载原图</button>
+   </div>
+  </div>
+  <div class="work-cat-img-stage">
+   <img id="workCatZoomImg" src="${esc(full)}" alt="${esc(p.model)}" onclick="workCatalogImgZoom('toggle')" title="点击放大 / 还原">
+  </div>`);
+ modalEl?.classList.add('work-preview-modal');
+ modalEl?.addEventListener('close',()=>modalEl?.classList.remove('work-preview-modal'),{once:true});
+};
 window.workOpenCatalogProduct=function(id){
  if(!owner())return;
  const p=(catData?.products||[]).find(x=>x.id===id);
  if(!p)return;
+ const dsUrl=catalogDatasheetUrl(p);
  const quick=[
   ['产品大类',p.cat],
   ['处理器 CPU',p.cpu||'官网未单列'],
@@ -1587,14 +1647,18 @@ window.workOpenCatalogProduct=function(id){
   :'<p class="muted">该产品官网页面暂无详细参数表，可点击右上角打开官网原页查看。</p>';
  const modalEl=document.querySelector('#modal');
  show(`<div class="work-preview-head">
-   <div style="display:flex;align-items:center;gap:12px;min-width:0">${catalogThumbHtml(p.img,'work-cat-thumb-lg')}<div style="min-width:0"><h2>${esc(p.model)}</h2><small class="muted">${esc(p.title)}</small></div></div>
-   <div class="actions"><button type="button" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')">复制英文参数</button><button type="button" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'zh')">复制中文参数</button><a class="button primary" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网原页 ↗</a></div>
+   <div style="display:flex;align-items:center;gap:12px;min-width:0">${catalogThumbHtml(p.img,'work-cat-thumb-lg',p.id,true)}<div style="min-width:0"><h2>${esc(p.model)}</h2><small class="muted">${esc(p.title)}${p.img?' · 点击左侧图片可放大/下载':''}</small></div></div>
+   <div class="actions">${p.img?`<button type="button" onclick="workCatalogImage(${esc(JSON.stringify(p.id))},true)">放大 / 下载图</button>`:''}<button type="button" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')">复制英文</button><button type="button" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'zh')">复制中文</button><a class="button primary" href="${esc(dsUrl)}" target="_blank" rel="noopener noreferrer" title="打开 Cudy 官网下载中心下载规格书">规格书↓</a><a class="button" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网原页 ↗</a></div>
   </div>
   <div class="work-cat-detail-body">
    ${p.features?.length?`<div class="work-cat-tags" style="margin-bottom:12px">${p.features.map(f=>`<span class="work-model-chip">${esc(f)}</span>`).join('')}</div>`:''}
    <table class="work-kv-table" style="margin-bottom:16px"><tbody>${quick.map(([k,v])=>`<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table>
    <h3 style="margin:0 0 10px;font-size:15px">官网完整硬件与软件规格表</h3>
    ${secHtml}
+   <div class="work-cat-doc-foot">
+    <div><b>📄 ${esc(p.model)} 官方规格书下载（Datasheet）</b><small>自动跳转至 Cudy 官网下载中心对应型号页，可直接下载 PDF 规格书、快速指南与认证文件</small></div>
+    <div class="actions">${p.img?`<button type="button" onclick="workCatalogDownloadImg(${esc(JSON.stringify(p.id))})">↓ 下载高清产品图</button>`:''}<a class="button primary" href="${esc(dsUrl)}" target="_blank" rel="noopener noreferrer">↓ 下载对应规格书（官网）↗</a></div>
+   </div>
   </div>`);
  modalEl?.classList.add('work-preview-modal');
  modalEl?.addEventListener('close',()=>modalEl?.classList.remove('work-preview-modal'),{once:true});
@@ -1715,12 +1779,12 @@ function catalogView(){
   const radio=[p.cellular,p.wifiGen,p.wifiSpeeds].filter(Boolean).join('\n')||'—';
   return `<tr class="work-cat-row" onclick="workOpenCatalogProduct(${esc(JSON.stringify(p.id))})">
    <td onclick="event.stopPropagation()" style="text-align:center"><input type="checkbox" aria-label="对比 ${esc(p.model)}" ${checked?'checked':''} onchange="workCatalogToggleCompare(${esc(JSON.stringify(p.id))})"></td>
-   <td><div class="work-cat-prod">${catalogThumbHtml(p.img,'work-cat-thumb')}<div style="min-width:0"><b>${esc(p.model)}</b><small>${esc(p.cat)}</small><div class="work-cat-sub" title="${esc(p.title)}">${esc(p.title)}</div></div></div></td>
+   <td><div class="work-cat-prod">${catalogThumbHtml(p.img,'work-cat-thumb',p.id,false)}<div style="min-width:0"><b>${esc(p.model)}</b><small>${esc(p.cat)}</small><div class="work-cat-sub" title="${esc(p.title)}">${esc(p.title)}</div></div></div></td>
    <td><div class="work-clamp-3">${esc(p.cpu||'—')}</div></td>
    <td><div class="work-cat-mem">${esc(mem)}</div></td>
    <td><div class="work-cat-mem">${esc(radio)}</div></td>
    <td><div class="work-cat-mem">${esc(p.ports||'—')}</div>${p.features?.length?`<div class="work-cat-tags">${p.features.slice(0,5).map(f=>`<span class="work-model-chip">${esc(f)}</span>`).join('')}</div>`:''}</td>
-   <td onclick="event.stopPropagation()"><div class="actions" style="flex-wrap:wrap;gap:5px"><button type="button" class="work-ghost-btn" onclick="workOpenCatalogProduct(${esc(JSON.stringify(p.id))})">规格</button><button type="button" class="work-ghost-btn" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')" title="复制英文参数贴给客户">复制EN</button><a class="work-ghost-btn" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网↗</a></div></td>
+   <td onclick="event.stopPropagation()"><div class="actions" style="flex-wrap:wrap;gap:5px"><button type="button" class="work-ghost-btn" onclick="workOpenCatalogProduct(${esc(JSON.stringify(p.id))})">规格</button><a class="work-ghost-btn" href="${esc(catalogDatasheetUrl(p))}" target="_blank" rel="noopener noreferrer" title="跳转官网下载 ${esc(p.model)} 规格书">规格书↓</a><button type="button" class="work-ghost-btn" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')" title="复制英文参数贴给客户">复制EN</button><a class="work-ghost-btn" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网↗</a></div></td>
   </tr>`;
  }).join('')}</tbody></table></div>`;
  const moreBtn=filtered.length>catLimit?`<div style="text-align:center;margin-top:14px"><button type="button" onclick="workCatalogMore()">加载更多（已显示 ${shown.length} / ${filtered.length} 款）</button></div>`:'';
@@ -2412,8 +2476,9 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 #modal.work-preview-modal {width:min(1080px,95vw);max-width:95vw;max-height:90vh;padding:18px 20px}
 .work-preview-head {display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:12px}
 .work-preview-head h2 {margin:0;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.work-preview-head .actions {flex:none;display:flex;gap:8px;align-items:center}
-.work-preview-head a.button {display:inline-flex;align-items:center;padding:7px 13px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:500}
+.work-preview-head .actions {flex:none;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.work-preview-head a.button {display:inline-flex;align-items:center;padding:7px 13px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:500;border:1px solid var(--line);background:var(--paper,#fff);color:var(--ink)}
+.work-preview-head a.button.primary,.work-cat-doc-foot a.button.primary {border-color:var(--green,#456e58);background:var(--green,#456e58);color:#fff}
 .work-preview-body {min-height:240px;max-height:74vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--paper,#fff)}
 .work-pdf-frame {width:100%;height:72vh;border:0;display:block;background:#f3f4f6}
 .work-img-wrap {display:flex;justify-content:center;align-items:center;padding:16px;background:#f3f4f6;min-height:300px}
@@ -2455,7 +2520,16 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-cat-thumb {width:44px;height:44px;border-radius:8px;border:1px solid var(--line);background:#fff;flex:none;padding:2px;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box}
 .work-cat-thumb-lg {width:56px;height:56px;border-radius:10px;border:1px solid var(--line);background:#fff;flex:none;padding:4px;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box}
 .work-cat-thumb-box img {width:100%;height:100%;object-fit:contain;display:block}
+.work-cat-thumb-box.is-zoomable {cursor:zoom-in;transition:border-color .14s,transform .14s,box-shadow .14s}
+.work-cat-thumb-box.is-zoomable:hover {border-color:var(--green,#456e58);box-shadow:0 2px 8px rgba(15,23,42,.12);transform:scale(1.04)}
 .work-cat-thumb-empty {background:var(--bg,#f8fafc);border-style:dashed}
+.work-cat-img-stage {display:flex;justify-content:center;align-items:center;min-height:360px;max-height:74vh;overflow:auto;padding:24px;border:1px solid var(--line);border-radius:12px;background:repeating-conic-gradient(#f8fafc 0% 25%,#ffffff 0% 50%) 50%/20px 20px}
+.work-cat-img-stage img {max-width:100%;max-height:68vh;object-fit:contain;cursor:zoom-in;border-radius:6px;transition:width .15s ease}
+.work-cat-img-stage img.is-zoomed {cursor:zoom-out;align-self:flex-start}
+.work-cat-doc-foot {margin-top:18px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--bg,#f8fafc);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.work-cat-doc-foot b {display:block;font-size:13.5px;color:var(--ink)}
+.work-cat-doc-foot small {display:block;font-size:12px;color:var(--muted);margin-top:3px}
+.work-cat-doc-foot a.button {display:inline-flex;align-items:center;padding:8px 14px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:500}
 .work-cat-prod small {display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:var(--bg,#f3f4f6);color:var(--muted);font-size:11px}
 .work-cat-sub {font-size:11.5px;color:var(--muted);margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .work-cat-mem {white-space:pre-line;line-height:1.45;font-size:12px}
