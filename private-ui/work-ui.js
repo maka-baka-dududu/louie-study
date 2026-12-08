@@ -1535,6 +1535,10 @@ window.workCatalogCopy=async function(id,lang='zh'){
  try{await navigator.clipboard.writeText(formatProductCopyText(p,lang));toast(lang==='en'?'已复制英文规格摘要，可直接贴进回复邮件':'已复制中文规格摘要')}
  catch{toast('复制失败，请进入详情手动复制')}
 };
+function catalogThumbHtml(src,cls='work-cat-thumb'){
+ if(!src)return `<span class="${cls} work-cat-thumb-empty" aria-hidden="true"></span>`;
+ return `<span class="${cls} work-cat-thumb-box"><img src="${esc(src)}" loading="lazy" alt="" onerror="this.parentNode?.classList.add('work-cat-thumb-empty');this.remove()"></span>`;
+}
 window.workOpenCatalogProduct=function(id){
  if(!owner())return;
  const p=(catData?.products||[]).find(x=>x.id===id);
@@ -1558,7 +1562,7 @@ window.workOpenCatalogProduct=function(id){
   :'<p class="muted">该产品官网页面暂无详细参数表，可点击右上角打开官网原页查看。</p>';
  const modalEl=document.querySelector('#modal');
  show(`<div class="work-preview-head">
-   <div style="display:flex;align-items:center;gap:12px;min-width:0">${p.img?`<img class="work-cat-thumb-lg" src="${esc(p.img)}" alt="">`:''}<div style="min-width:0"><h2>${esc(p.model)}</h2><small class="muted">${esc(p.title)}</small></div></div>
+   <div style="display:flex;align-items:center;gap:12px;min-width:0">${catalogThumbHtml(p.img,'work-cat-thumb-lg')}<div style="min-width:0"><h2>${esc(p.model)}</h2><small class="muted">${esc(p.title)}</small></div></div>
    <div class="actions"><button type="button" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')">复制英文参数</button><button type="button" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'zh')">复制中文参数</button><a class="button primary" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网原页 ↗</a></div>
   </div>
   <div class="work-cat-detail-body">
@@ -1592,7 +1596,7 @@ window.workCompareCatalog=function(){
  ];
  const modalEl=document.querySelector('#modal');
  show(`<div class="work-preview-head"><div><h2>Cudy 型号规格并排对比（${items.length} 款）</h2><small class="muted">快速核对硬件差异，选出最匹配客户的方案</small></div><div class="actions"><button type="button" onclick="closeModal();workCatalogClearCompare()">清空已选</button></div></div>
-  <div class="work-preview-body"><table class="work-xlsx-table work-cat-cmp"><thead><tr><th>规格项</th>${items.map(p=>`<th><div class="work-cat-cmp-h">${p.img?`<img src="${esc(p.img)}" alt="">`:''}<b>${esc(p.model)}</b><small>${esc(p.title)}</small></div></th>`).join('')}</tr></thead><tbody>${rows.map(([label,fn])=>{const vals=items.map(fn);const diff=new Set(vals).size>1;return `<tr class="${diff?'is-diff':''}"><th>${label}</th>${vals.map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>`);
+  <div class="work-preview-body"><table class="work-xlsx-table work-cat-cmp"><thead><tr><th>规格项</th>${items.map(p=>`<th><div class="work-cat-cmp-h">${catalogThumbHtml(p.img,'work-cat-thumb')}<b>${esc(p.model)}</b><small>${esc(p.title)}</small></div></th>`).join('')}</tr></thead><tbody>${rows.map(([label,fn])=>{const vals=items.map(fn);const diff=new Set(vals).size>1;return `<tr class="${diff?'is-diff':''}"><th>${label}</th>${vals.map(v=>`<td>${esc(v)}</td>`).join('')}</tr>`}).join('')}</tbody></table></div>`);
  modalEl?.classList.add('work-preview-modal');
  modalEl?.addEventListener('close',()=>modalEl?.classList.remove('work-preview-modal'),{once:true});
 };
@@ -1663,7 +1667,7 @@ function catalogView(){
   const radio=[p.cellular,p.wifiGen,p.wifiSpeeds].filter(Boolean).join('\n')||'—';
   return `<tr class="work-cat-row" onclick="workOpenCatalogProduct(${esc(JSON.stringify(p.id))})">
    <td onclick="event.stopPropagation()" style="text-align:center"><input type="checkbox" aria-label="对比 ${esc(p.model)}" ${checked?'checked':''} onchange="workCatalogToggleCompare(${esc(JSON.stringify(p.id))})"></td>
-   <td><div class="work-cat-prod">${p.img?`<img class="work-cat-thumb" src="${esc(p.img)}" loading="lazy" alt="">`:''}<div style="min-width:0"><b>${esc(p.model)}</b><small>${esc(p.cat)}</small><div class="work-cat-sub" title="${esc(p.title)}">${esc(p.title)}</div></div></div></td>
+   <td><div class="work-cat-prod">${catalogThumbHtml(p.img,'work-cat-thumb')}<div style="min-width:0"><b>${esc(p.model)}</b><small>${esc(p.cat)}</small><div class="work-cat-sub" title="${esc(p.title)}">${esc(p.title)}</div></div></div></td>
    <td><div class="work-clamp-3">${esc(p.cpu||'—')}</div></td>
    <td><div class="work-cat-mem">${esc(mem)}</div></td>
    <td><div class="work-cat-mem">${esc(radio)}</div></td>
@@ -2389,8 +2393,10 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-cat-row {cursor:pointer}
 .work-cat-row:hover td {background:var(--accent-soft,#f8fafc)}
 .work-cat-prod {display:flex;gap:10px;align-items:flex-start}
-.work-cat-thumb {width:44px;height:44px;object-fit:contain;border-radius:8px;border:1px solid var(--line);background:#fff;flex:none;padding:2px}
-.work-cat-thumb-lg {width:56px;height:56px;object-fit:contain;border-radius:10px;border:1px solid var(--line);background:#fff;flex:none;padding:4px}
+.work-cat-thumb {width:44px;height:44px;border-radius:8px;border:1px solid var(--line);background:#fff;flex:none;padding:2px;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box}
+.work-cat-thumb-lg {width:56px;height:56px;border-radius:10px;border:1px solid var(--line);background:#fff;flex:none;padding:4px;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box}
+.work-cat-thumb-box img {width:100%;height:100%;object-fit:contain;display:block}
+.work-cat-thumb-empty {background:var(--bg,#f8fafc);border-style:dashed}
 .work-cat-prod small {display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;background:var(--bg,#f3f4f6);color:var(--muted);font-size:11px}
 .work-cat-sub {font-size:11.5px;color:var(--muted);margin-top:3px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .work-cat-mem {white-space:pre-line;line-height:1.45;font-size:12px}
