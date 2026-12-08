@@ -42,7 +42,7 @@ async function verifyTicket(ticket,env){
 }
 
 async function canReadTeamRepo(bearer){
- const matched=/^Bearer (?:github_pat_|ghp_)[A-Za-z0-9_]{10,240}$/.test(bearer||'');
+ const matched=/^Bearer (?:github_pat_|gh[op]_)[A-Za-z0-9_]{10,240}$/.test(bearer||'');
  if(!matched)return false;
  const options={redirect:'error',headers:{Authorization:bearer,Accept:'application/vnd.github+json','User-Agent':'Cudy-Work-Attachments','X-GitHub-Api-Version':'2022-11-28'},signal:AbortSignal.timeout(8000)};
  const [repo,content]=await Promise.all([fetch(teamRepo,options),fetch(teamRepo+'/contents/data.json',{...options,method:'HEAD'})]);
