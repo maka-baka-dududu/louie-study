@@ -1565,7 +1565,41 @@ window.workCatalogCopy=async function(id,lang='zh'){
  catch{toast('复制失败，请进入详情手动复制')}
 };
 function catalogFullImgUrl(src){return src?String(src).replace(/_360x(?=\.[a-z0-9]+(\?|$))/i,''):''}
-function catalogDatasheetUrl(p){return `https://www.cudy.com/pages/download-center/${encodeURIComponent(p.id)}`}
+function catalogDownloadCenterUrl(p){return `https://www.cudy.com/pages/download-center/${encodeURIComponent(p.id)}`}
+function catalogDatasheets(p){return Array.isArray(p?.ds)?p.ds.filter(x=>x?.u):[]}
+window.workCatalogDownloadPdf=async function(url,fallbackName='Cudy_Datasheet.pdf'){
+ if(!url)return;
+ const rawName=decodeURIComponent(String(url).split('/').pop()?.split('?')[0]||'')||fallbackName;
+ const fname=rawName.toLowerCase().endsWith('.pdf')?rawName:`${rawName}.pdf`;
+ toast(`正在下载 ${fname}…`);
+ try{
+  const res=await fetch(url);
+  if(!res.ok)throw Error('http');
+  const blob=await res.blob();
+  const obj=URL.createObjectURL(blob);
+  const a=document.createElement('a');a.href=obj;a.download=fname;document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(obj),5000);
+  toast(`已开始下载 ${fname}`);
+ }catch{
+  window.open(url,'_blank','noopener,noreferrer');
+  toast('已在新标签打开规格书 PDF');
+ }
+};
+window.workCatalogDownloadDs=function(id){
+ const p=(catData?.products||[]).find(x=>x.id===id);
+ if(!p)return;
+ const list=catalogDatasheets(p);
+ if(list.length===1){void workCatalogDownloadPdf(list[0].u,`${String(p.model||p.id).replace(/[^a-zA-Z0-9._-]+/g,'_')}_Datasheet.pdf`);return}
+ if(list.length>1){
+  show(`<h2>${esc(p.model)} · 选择规格书版本下载</h2>
+   <p class="muted" style="margin:-6px 0 12px;font-size:12.5px">该型号在 Cudy 官网有 ${list.length} 个地区/版本 Datasheet，点击即可直接下载 PDF：</p>
+   <div style="display:grid;gap:8px">${list.map(d=>`<button type="button" class="primary" style="justify-content:space-between;display:flex;align-items:center;padding:10px 14px" onclick="workCatalogDownloadPdf(${esc(JSON.stringify(d.u))},${esc(JSON.stringify(String(p.model||p.id)+'_Datasheet.pdf'))})"><span>📄 ${esc(d.l)}</span><span>↓ 直接下载 PDF</span></button>`).join('')}</div>
+   <div class="actions" style="justify-content:space-between;margin-top:14px"><a class="work-ghost-btn" href="${esc(catalogDownloadCenterUrl(p))}" target="_blank" rel="noopener noreferrer">去官网下载中心（含固件/指南）↗</a><button type="button" onclick="closeModal()">关闭</button></div>`);
+  return;
+ }
+ window.open(catalogDownloadCenterUrl(p),'_blank','noopener,noreferrer');
+ toast('该型号官网未单列 Datasheet PDF，已为你打开官网下载中心');
+};
 function catalogThumbHtml(src,cls='work-cat-thumb',productId='',fromSpec=false){
  if(!src)return `<span class="${cls} work-cat-thumb-empty" aria-hidden="true"></span>`;
  if(productId)return `<button type="button" class="${cls} work-cat-thumb-box is-zoomable" onclick="event.stopPropagation();workCatalogImage(${esc(JSON.stringify(productId))},${fromSpec?'true':'false'})" title="点击放大查看 / 下载高清原图"><img src="${esc(src)}" loading="lazy" alt="" onerror="this.parentNode?.classList.add('work-cat-thumb-empty');this.parentNode?.classList.remove('is-zoomable');this.remove()"></button>`;
@@ -1692,7 +1726,8 @@ window.workOpenCatalogProduct=function(id){
  if(!owner())return;
  const p=(catData?.products||[]).find(x=>x.id===id);
  if(!p)return;
- const dsUrl=catalogDatasheetUrl(p);
+ const dsList=catalogDatasheets(p);
+ const dlCenter=catalogDownloadCenterUrl(p);
  const curNote=catalogNote(p.id);
  const quick=[
   ['产品大类',p.cat],
@@ -1714,7 +1749,7 @@ window.workOpenCatalogProduct=function(id){
  const modalEl=document.querySelector('#modal');
  show(`<div class="work-preview-head">
    <div style="display:flex;align-items:center;gap:12px;min-width:0">${catalogThumbHtml(p.img,'work-cat-thumb-lg',p.id,true)}<div style="min-width:0"><h2>${esc(p.model)}</h2><small class="muted">${esc(p.title)}${p.img?' · 点击左侧图片可放大/下载':''}</small></div></div>
-   <div class="actions">${p.img?`<button type="button" onclick="workCatalogImage(${esc(JSON.stringify(p.id))},true)">放大 / 下载图</button>`:''}<button type="button" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')">复制英文</button><button type="button" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'zh')">复制中文</button><a class="button primary" href="${esc(dsUrl)}" target="_blank" rel="noopener noreferrer" title="打开 Cudy 官网下载中心下载规格书">规格书↓</a><a class="button" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网原页 ↗</a></div>
+   <div class="actions">${p.img?`<button type="button" onclick="workCatalogImage(${esc(JSON.stringify(p.id))},true)">放大 / 下载图</button>`:''}<button type="button" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')">复制英文</button><button type="button" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'zh')">复制中文</button>${dsList.length?`<button type="button" class="primary" onclick="workCatalogDownloadDs(${esc(JSON.stringify(p.id))})" title="直接下载官网 Datasheet PDF">↓ 规格书 PDF${dsList.length>1?` (${dsList.length})`:''}</button>`:`<a class="button primary" href="${esc(dlCenter)}" target="_blank" rel="noopener noreferrer">下载中心 ↗</a>`}<a class="button" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网原页 ↗</a></div>
   </div>
   <div class="work-cat-detail-body">
    ${p.features?.length?`<div class="work-cat-tags" style="margin-bottom:12px">${p.features.map(f=>`<span class="work-model-chip">${esc(f)}</span>`).join('')}</div>`:''}
@@ -1730,8 +1765,8 @@ window.workOpenCatalogProduct=function(id){
    <h3 style="margin:0 0 10px;font-size:15px">官网完整硬件与软件规格表</h3>
    ${secHtml}
    <div class="work-cat-doc-foot">
-    <div><b>📄 ${esc(p.model)} 官方规格书下载（Datasheet）</b><small>自动跳转至 Cudy 官网下载中心对应型号页，可直接下载 PDF 规格书、快速指南与认证文件</small></div>
-    <div class="actions">${p.img?`<button type="button" onclick="workCatalogDownloadImg(${esc(JSON.stringify(p.id))})">↓ 下载高清产品图</button>`:''}<a class="button primary" href="${esc(dsUrl)}" target="_blank" rel="noopener noreferrer">↓ 下载对应规格书（官网）↗</a></div>
+    <div><b>📄 ${esc(p.model)} 官方规格书（Datasheet）</b><small>${dsList.length?'直连 Cudy 官网 Download 按钮，点击即自动下载原版 PDF 规格书':'该型号官网未单列 Datasheet PDF，可点击右侧进入官网下载中心查看'}</small></div>
+    <div class="actions">${p.img?`<button type="button" onclick="workCatalogDownloadImg(${esc(JSON.stringify(p.id))})">↓ 下载高清产品图</button>`:''}${dsList.length?dsList.map(d=>`<button type="button" class="primary" onclick="workCatalogDownloadPdf(${esc(JSON.stringify(d.u))},${esc(JSON.stringify(String(p.model||p.id)+'_Datasheet.pdf'))})">↓ 下载 ${esc(d.l)} PDF</button>`).join('')+`<a class="button" href="${esc(dlCenter)}" target="_blank" rel="noopener noreferrer">下载中心 ↗</a>`:`<a class="button primary" href="${esc(dlCenter)}" target="_blank" rel="noopener noreferrer">打开官网下载中心 ↗</a>`}</div>
    </div>
   </div>`);
  modalEl?.classList.add('work-preview-modal');
@@ -1868,7 +1903,7 @@ function catalogView(){
    <td><div class="work-cat-mem">${esc(mem)}</div></td>
    <td><div class="work-cat-mem">${esc(radio)}</div></td>
    <td><div class="work-cat-mem">${esc(p.ports||'—')}</div>${p.features?.length?`<div class="work-cat-tags">${p.features.slice(0,5).map(f=>`<span class="work-model-chip">${esc(f)}</span>`).join('')}</div>`:''}</td>
-   <td onclick="event.stopPropagation()"><div class="actions" style="flex-wrap:wrap;gap:5px"><button type="button" class="work-ghost-btn" onclick="workOpenCatalogProduct(${esc(JSON.stringify(p.id))})">规格</button><button type="button" class="work-ghost-btn ${note?'has-note':''}" onclick="workCatalogNoteModal(${esc(JSON.stringify(p.id))})" title="${note?'查看或修改内部备注':'给该型号添加内部备注'}">${note?'✎ 备注':'备注'}</button><a class="work-ghost-btn" href="${esc(catalogDatasheetUrl(p))}" target="_blank" rel="noopener noreferrer" title="跳转官网下载 ${esc(p.model)} 规格书">规格书↓</a><button type="button" class="work-ghost-btn" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')" title="复制英文参数贴给客户">复制EN</button><a class="work-ghost-btn" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网↗</a></div></td>
+   <td onclick="event.stopPropagation()"><div class="actions" style="flex-wrap:wrap;gap:5px"><button type="button" class="work-ghost-btn" onclick="workOpenCatalogProduct(${esc(JSON.stringify(p.id))})">规格</button><button type="button" class="work-ghost-btn ${note?'has-note':''}" onclick="workCatalogNoteModal(${esc(JSON.stringify(p.id))})" title="${note?'查看或修改内部备注':'给该型号添加内部备注'}">${note?'✎ 备注':'备注'}</button>${catalogDatasheets(p).length?`<button type="button" class="work-ghost-btn" onclick="workCatalogDownloadDs(${esc(JSON.stringify(p.id))})" title="直接下载 ${esc(p.model)} 官方规格书 PDF">规格书↓</button>`:`<a class="work-ghost-btn" href="${esc(catalogDownloadCenterUrl(p))}" target="_blank" rel="noopener noreferrer" title="打开 ${esc(p.model)} 官网下载中心">下载页↗</a>`}<button type="button" class="work-ghost-btn" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')" title="复制英文参数贴给客户">复制EN</button><a class="work-ghost-btn" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网↗</a></div></td>
   </tr>`;
  }).join('')}</tbody></table></div>`;
  const moreBtn=filtered.length>catLimit?`<div style="text-align:center;margin-top:14px"><button type="button" onclick="workCatalogMore()">加载更多（已显示 ${shown.length} / ${filtered.length} 款）</button></div>`:'';
