@@ -82,6 +82,7 @@ function contactOK(entry){
 function customerOK(row){
  return row&&workIdOK(row.id)&&workTextOK(row.name,120)&&row.name.trim()
   &&workTextOK(row.country,80)&&workTextOK(row.contact,100)&&workTextOK(row.email,200)
+  &&(row.volume===undefined||workTextOK(row.volume,120))
   &&(row.revenue===undefined||workTextOK(row.revenue,160))
   &&(row.scale===undefined||workTextOK(row.scale,160))
   &&(row.customs===undefined||workTextOK(row.customs,400))
@@ -98,7 +99,7 @@ function customersOK(rows){
 const externalWorkLink=(value,label)=>value&&sourceLinkOK(value)?`<a href="${esc(value)}" target="_blank" rel="noopener noreferrer">${label}</a>`:'';
 function customerMatches(row){
  const term=query.trim().toLowerCase();
- return !term||[row.name,row.country,row.contact,row.email,row.revenue||'',row.scale||'',row.customs||'',row.matchedModels||'',row.background,row.stage,row.nextStep,
+ return !term||[row.name,row.country,row.contact,row.email,row.volume||'',row.revenue||'',row.scale||'',row.customs||'',row.matchedModels||'',row.background,row.stage,row.nextStep,
   ...row.history.flatMap(entry=>[entry.subject,entry.summary,entry.questions||''])].some(value=>value.toLowerCase().includes(term));
 }
 function recentContact(history){
@@ -265,6 +266,21 @@ function renderMatchedModels(text){
   return `<li><span class="work-model-chip">${esc(line)}</span></li>`;
  }).join('')}</ul>`;
 }
+function shortVolumeBadge(text){
+ const s=String(text||'').trim();
+ if(!s||/^(未报量|未提及|未说明|待确认|未知|—|-)$/.test(s))return '<span class="muted" style="font-size:12px">未报量</span>';
+ let maxQty=0;
+ for(const m of s.matchAll(/(\d+(?:[.,]\d+)?)\s*(万|k|K|千)?/g)){
+  let n=parseFloat(m[1].replace(/,/g,''));
+  if(!Number.isFinite(n))continue;
+  if(m[2]==='万')n*=10000;
+  else if(m[2]==='k'||m[2]==='K'||m[2]==='千')n*=1000;
+  if(n>=2020&&n<=2030&&/(?:年|Q[1-4])/.test(s.slice(m.index,m.index+10)))continue;
+  if(n>maxQty)maxQty=n;
+ }
+ const cls=maxQty>=3000?'is-vol-high':maxQty>0?'is-vol-low':'is-vol-muted';
+ return `<span class="work-vol-tag ${cls}">${esc(s.slice(0,22))}</span>`;
+}
 function shortRevenue(text){
  const s=String(text||'').trim();
  if(!s)return '—';
@@ -340,7 +356,7 @@ function customerView(){
  const selected=customerRows().find(row=>row.id===customerId);
  if(selected){
   const history=selected.history.slice().reverse().sort((a,b)=>b.date.localeCompare(a.date));
-  const facts=[['年营收',selected.revenue||'待核查'],['体量 · 人数',selected.scale||'待核查'],['海关数据',selected.customs||'待核查']];
+  const facts=[['需求量',selected.volume||'未报量'],['年营收',selected.revenue||'待核查'],['体量 · 人数',selected.scale||'待核查'],['海关数据',selected.customs||'待核查']];
   const metaItems=[
    selected.country?esc(selected.country):'',
    selected.contact?esc(selected.contact):'',
@@ -412,12 +428,13 @@ function customerView(){
  const resetBtn=hasFilter?`<button type="button" class="work-link-btn" onclick="workCustomerFilter('reset')">重置</button>`:'';
  const filterBar=allCust.length?`<div class="card work-filter-bar">${countrySel}${sortSel}${stageSeg}${resetBtn}</div>`:'';
  const cCell=(row,f,raw,disp,ml=false,cls='')=>`<td class="work-editable-cell ${cls}" title="${esc(raw?raw+'\n（点击直接编辑）':'点击直接编辑')}" onclick="event.stopPropagation();workCustomerInlineEdit('${row.id}','${f}',this,${ml})">${disp}</td>`;
- const custCols='<colgroup><col style="width:25%"><col style="width:8%"><col style="width:21%"><col style="width:12%"><col style="width:11%"><col style="width:9%"><col style="width:9%"><col style="width:5%"></colgroup>';
+ const custCols='<colgroup><col style="width:21%"><col style="width:7%"><col style="width:18%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:10%"><col style="width:4%"></colgroup>';
  const useRecentDate=custSort==='recent_desc'||custSort==='recent_asc';
- const tableHtml=rows.length?`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table work-inquiry-table">${custCols}<thead><tr><th>客户公司</th><th>地区</th><th>匹配样机</th><th>年营收</th><th>人数 / 体量</th><th>海关</th><th>阶段 / 日期</th><th aria-label="操作"></th></tr></thead><tbody>${rows.map(({row,first,recent})=>{const cm=shortCustoms(row.customs);const shownDate=useRecentDate?recent:first;return `<tr>
+ const tableHtml=rows.length?`<div class="card responsive-table work-customer-table-wrap"><table class="work-customer-table work-inquiry-table">${custCols}<thead><tr><th>客户公司</th><th>地区</th><th>匹配样机</th><th>需求量</th><th>年营收</th><th>人数 / 体量</th><th>海关</th><th>阶段 / 日期</th><th aria-label="操作"></th></tr></thead><tbody>${rows.map(({row,first,recent})=>{const cm=shortCustoms(row.customs);const shownDate=useRecentDate?recent:first;return `<tr>
   <td class="work-col-company" style="cursor:pointer" title="点击查看完整档案、联系人与邮件" onclick="workOpenCustomer('${row.id}')" tabindex="0" onkeydown="if(event.key==='Enter')workOpenCustomer('${row.id}')"><b>${esc(row.name)}</b>${row.website?`<small>${esc(row.website.replace(/^https?:\/\//,'').replace(/\/$/,'').slice(0,40))}</small>`:''}</td>
   ${cCell(row,'country',row.country,`<span class="work-col-nowrap">${esc(row.country||'—')}</span>`,false,'work-col-nowrap')}
   ${cCell(row,'matchedModels',row.matchedModels,shortModelChips(row.matchedModels),true)}
+  ${cCell(row,'volume',row.volume,shortVolumeBadge(row.volume),false,'work-col-nowrap')}
   ${cCell(row,'revenue',row.revenue,`<span class="work-compact-val">${esc(shortRevenue(row.revenue))}</span>`,true)}
   ${cCell(row,'scale',row.scale,`<span class="work-compact-val">${esc(shortScale(row.scale))}</span>`,true)}
   ${cCell(row,'customs',row.customs,`<span class="work-customs-tag ${cm.tone}">${esc(cm.label)}</span>`,true,'work-col-nowrap')}
@@ -509,13 +526,14 @@ window.workCustomerForm=function(id=''){
  if(!owner())return;
  const old=customerRows().find(row=>row.id===id);
  if(id&&!old)return;
- const row=old||{id:uid(),name:'',country:'',contact:'',email:'',revenue:'',scale:'',customs:'',website:'',matchedModels:'',background:'',stage:customerStages[0],nextStep:'',followUp:'',history:[]};
+ const row=old||{id:uid(),name:'',country:'',contact:'',email:'',volume:'',revenue:'',scale:'',customs:'',website:'',matchedModels:'',background:'',stage:customerStages[0],nextStep:'',followUp:'',history:[]};
  show(`<h2>${old?'编辑客户':'新增客户'}</h2><form id="workCustomerEditor">
   <div class="formgrid">
    <label>公司或客户名称<input name="name" maxlength="120" required value="${esc(row.name)}"></label>
    <label>国家／地区<input name="country" maxlength="80" value="${esc(row.country)}"></label>
    <label>联系人<input name="contact" maxlength="100" value="${esc(row.contact)}"></label>
    <label>邮箱<input name="email" type="email" maxlength="200" value="${esc(row.email)}"></label>
+   <label>需求量<input name="volume" maxlength="120" value="${esc(row.volume||'')}" placeholder="例如：3,000 台 / 4,000 台/年 / 未报量"></label>
    <label>年营收<input name="revenue" maxlength="160" value="${esc(row.revenue||'')}" placeholder="例如：约 $50M（附出处）"></label>
    <label>公司体量／人数<input name="scale" maxlength="160" value="${esc(row.scale||'')}" placeholder="例如：200-500 人 / 区域分销商"></label>
    <label>当前阶段<select name="stage">${workOptions(customerStages,row.stage)}</select></label>
@@ -528,7 +546,7 @@ window.workCustomerForm=function(id=''){
   <label>下一步／推荐回复<textarea name="nextStep" rows="6" maxlength="6000">${esc(row.nextStep)}</textarea></label>
   <p role="status"></p><button type="submit" class="primary">保存客户</button>
  </form>`);
- const fields=['name','country','contact','email','revenue','scale','customs','website','matchedModels','background','stage','nextStep','followUp'];
+ const fields=['name','country','contact','email','volume','revenue','scale','customs','website','matchedModels','background','stage','nextStep','followUp'];
  bindCustomerForm(form=>({...row,...Object.fromEntries(fields.map(key=>[key,workField(form,key)]))}),customerOK,(rows,value)=>{
   const index=rows.findIndex(entry=>entry.id===row.id);
   if(index<0)rows.push(value);
@@ -2582,6 +2600,10 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-compact-val {font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
 .work-customs-tag {display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:500;white-space:nowrap}
 .work-customs-tag.is-ok {background:#ecfdf5;color:#15803d}
+.work-vol-tag {display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;font-size:11.5px;font-weight:600;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.work-vol-tag.is-vol-high {background:#ecfdf5;color:#15803d}
+.work-vol-tag.is-vol-low {background:#fffbeb;color:#b45309}
+.work-vol-tag.is-vol-muted {background:var(--bg,#f3f4f6);color:var(--muted)}
 .work-customs-tag.is-muted {background:var(--bg,#f3f4f6);color:var(--muted)}
 .work-followup-list {display:grid;gap:10px;max-height:52vh;overflow:auto;padding-right:2px}
 .work-followup-row {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg,#f8f9fb)}
