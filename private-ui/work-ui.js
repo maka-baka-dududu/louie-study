@@ -201,12 +201,13 @@ function stripReplyCopyNoise(raw){
  }
  return lines.join('\n').trim();
 }
-function renderRecommendedReplyCard(raw){
+function renderRecommendedReplyCard(raw,custId='',mailId=''){
  const {strategy,enReply,zhReply,hasDraft}=parseNextStepParts(raw);
  if(!hasDraft)return '';
  const enClean=stripReplyCopyNoise(enReply);
  const zhClean=stripReplyCopyNoise(zhReply);
  const stratHtml=strategy?`<div class="work-comm-lead" style="margin:0 0 10px"><b>回复策略：</b>${linkifyMailLine(strategy).replace(/\n/g,'<br>')}</div>`:'';
+ const refineBar=(owner()&&custId)?`<form class="work-reply-refine" onsubmit="event.preventDefault();workRefineReply('${esc(custId)}','${esc(mailId)}',this)"><input name="feedback" maxlength="600" required placeholder="对这版回复提修改意见（如：语气再简短些 / 加上只支持 PtP / 顺便问目标价）…"><button type="submit" class="work-refine-btn">✨ 优化回复</button></form>`:'';
  if(enClean&&zhClean){
   return `<div class="work-reply-wrap" style="margin-top:12px">${stratHtml}<div class="work-mail-box" data-mail-mode="both">
    <div class="work-mail-bar">
@@ -220,7 +221,7 @@ function renderRecommendedReplyCard(raw){
     <div class="work-mail-pane-body is-zh">${renderMailParagraphs(zhClean,false)}</div>
     <div class="work-mail-pane-body is-orig">${renderMailParagraphs(enClean,false)}</div>
    </div>
-  </div></div>`;
+  </div>${refineBar}</div>`;
  }
  const single=enClean||zhClean;
  return `<div class="work-reply-wrap" style="margin-top:12px">${stratHtml}<div class="work-mail-box">
@@ -229,8 +230,44 @@ function renderRecommendedReplyCard(raw){
    <button type="button" class="work-ghost-btn" style="background:var(--ink,#111827);color:#fff;border-color:transparent" data-copy="${esc(single)}" onclick="workCopyText(this)">复制回复</button>
   </div>
   <div class="work-mail-pane-body">${renderMailParagraphs(single,false)}</div>
- </div></div>`;
+ </div>${refineBar}</div>`;
 }
+window.workRefineReply=async function(custId,mailId,formOrBtn){
+ if(!owner())return;
+ const cust=customerRows().find(x=>x.id===custId);
+ if(!cust)return;
+ const isForm=formOrBtn&&formOrBtn.tagName==='FORM';
+ const input=isForm?formOrBtn.querySelector('input[name="feedback"]'):null;
+ const btn=isForm?formOrBtn.querySelector('button[type="submit"]'):formOrBtn;
+ const feedback=isForm?String(input?.value||'').trim():'';
+ if(isForm&&!feedback){toast('请先输入修改意见');return}
+ const entry=(cust.history||[]).find(e=>e.id===mailId)||(cust.history||[]).slice().reverse().find(e=>e.kind!=='我方回复')||{};
+ const oldLabel=btn?btn.textContent:'';
+ if(btn){btn.disabled=true;btn.textContent=feedback?'优化中…':'生成中…'}
+ if(input)input.disabled=true;
+ try{
+  const r=await fetch('/api/work/reply-refine',{
+   method:'POST',
+   headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({
+    customer:{name:cust.name,country:cust.country,contact:cust.contact,volume:cust.volume,matchedModels:cust.matchedModels,background:cust.background},
+    mail:{subject:entry.subject,questions:entry.questions,summary:entry.summary,body:entry.body},
+    currentDraft:cust.nextStep||'',
+    feedback,
+   }),
+  });
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok||!d.nextStep)throw Error(d.error||'优化回复失败');
+  const saved=await commit(w=>{w.customers=(w.customers||[]).map(x=>x.id===custId?{...x,nextStep:d.nextStep}:x)});
+  if(!saved)throw Error(saveFailMsg());
+  toast(feedback?'已按你的意见优化并保存推荐回复':'已生成中英对照推荐回复');
+  render();
+ }catch(err){
+  toast(err?.message||'优化回复失败，请重试');
+  if(btn){btn.disabled=false;btn.textContent=oldLabel}
+  if(input)input.disabled=false;
+ }
+};
 function formatRichMail(raw,uidKey='m'){
  const {zh,orig}=parseMailParts(raw);
  if(!zh)return `<div class="work-mail-box"><div class="work-mail-bar"><span class="work-mail-bar-title">邮件原文</span><button type="button" class="work-ghost-btn" data-copy="${esc(orig)}" onclick="workCopyText(this)">复制</button></div><div class="work-mail-pane-body">${formatSingleMail(orig,false)}</div></div>`;
@@ -392,12 +429,12 @@ function customerView(){
      ${entry.summary?`<div class="work-comm-lead">${linkifyMailLine(entry.summary).replace(/\n/g,'<br>')}</div>`:''}
      ${entry.attachments?.length?`<div class="work-ev-atts"><span class="work-sec-label">邮件附件 · ${entry.attachments.length} 份（点击预览）</span>${renderAttachmentChips(entry.attachments)}</div>`:''}
      ${entry.body?`<details class="work-mail-fold"><summary>查看邮件正文（双语对照）</summary>${formatRichMail(entry.body,entry.id)}</details>`:''}
-     ${hasReply?`<details class="work-mail-fold" open><summary>推荐回复（中英对照）</summary>${renderRecommendedReplyCard(replyRaw)}</details>`:''}
-     <div class="actions work-comm-actions">${externalWorkLink(entry.source,'打开原邮件 ↗')}<button class="work-ghost-btn" onclick="workContactForm('${entry.id}')">编辑 / 传附件</button></div>
+     ${hasReply?`<details class="work-mail-fold" open><summary>推荐回复（中英对照）</summary>${renderRecommendedReplyCard(replyRaw,selected.id,entry.id)}</details>`:''}
+     <div class="actions work-comm-actions">${!hasReply&&entry.kind!=='我方回复'&&idx===latestIncomingIdx&&owner()?`<button type="button" class="work-ghost-btn" onclick="workRefineReply('${esc(selected.id)}','${esc(entry.id)}',this)">✨ 生成推荐回复</button>`:''}${externalWorkLink(entry.source,'打开原邮件 ↗')}<button class="work-ghost-btn" onclick="workContactForm('${entry.id}')">编辑 / 传附件</button></div>
     </div>
    </details>`;
    }).join('')||'<p class="muted">暂无沟通记录。</p>'}
-   ${nextParts.hasDraft&&!replyAttachedToMail?`<section class="card" style="padding:16px 18px;margin-top:12px">${renderRecommendedReplyCard(selected.nextStep)}</section>`:''}
+   ${nextParts.hasDraft&&!replyAttachedToMail?`<section class="card" style="padding:16px 18px;margin-top:12px">${renderRecommendedReplyCard(selected.nextStep,selected.id,'')}</section>`:''}
   </section>`;
  }
  const pending=inquiryInboxRows();
@@ -2685,6 +2722,12 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-mail-meta {display:flex;flex-wrap:wrap;gap:6px 18px;font-size:12.5px;color:var(--muted);padding-bottom:12px;margin-bottom:14px;border-bottom:1px solid var(--line)}
 .work-mail-meta b {color:var(--ink);font-weight:600}
 .work-mail-prose {font:14px/1.85 system-ui,-apple-system,'PingFang SC',sans-serif;color:var(--ink)}
+.work-reply-refine {display:flex;align-items:center;gap:8px;margin-top:12px;padding:5px 6px 5px 14px;border:1px solid var(--line);border-radius:11px;background:var(--bg,#f8fafc)}
+.work-reply-refine:focus-within {border-color:var(--accent,#2563eb);background:var(--card,#fff);box-shadow:0 0 0 3px rgba(37,99,235,.08)}
+.work-reply-refine input {flex:1;min-width:0;border:0!important;background:transparent!important;padding:6px 0!important;margin:0!important;font-size:13.5px;color:var(--ink);outline:none;box-shadow:none!important}
+.work-refine-btn {flex:none;border:0!important;border-radius:8px!important;padding:7px 14px!important;background:var(--ink,#111827)!important;color:#fff!important;font-size:12.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+.work-refine-btn:hover {opacity:.88}
+.work-refine-btn:disabled {opacity:.55;cursor:wait}
 .work-status-strip {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:2px 2px 12px;font-size:12.5px;color:var(--muted)}
 .work-status-strip > span {flex:1 1 200px;min-width:0}
 .work-link-btn {border:0!important;background:transparent!important;padding:2px 4px!important;font-size:12.5px;color:var(--muted);box-shadow:none!important;cursor:pointer}
