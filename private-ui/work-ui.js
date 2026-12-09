@@ -171,23 +171,31 @@ function formatSingleMail(raw,isZh=false){
  const quoteHtml=quoteText?`<details class="work-mail-quote"><summary>${isZh?'展开历史引用（中文）':'展开历史引用（原文）'}</summary><div class="work-mail-quote-body">${renderMailParagraphs(quoteText,false)}</div></details>`:'';
  return `${headerHtml}<div class="work-mail-prose">${renderMailParagraphs(mainText||clean,true)}${quoteHtml}</div>`;
 }
-function renderNextStepBlock(raw){
+function parseNextStepParts(raw){
  const clean=String(raw||'').replace(/\r\n?/g,'\n').trim();
- if(!clean)return '<p class="work-prose">待安排</p>';
+ if(!clean)return {strategy:'',enReply:'',zhReply:'',hasDraft:false,raw:''};
  const hasEn=clean.includes('【英文推荐回复】');
  const hasZhOnly=clean.includes('【中文推荐回复】');
- if(!hasEn&&!hasZhOnly)return `<p class="work-prose">${esc(clean)}</p>`;
+ if(!hasEn&&!hasZhOnly)return {strategy:clean,enReply:'',zhReply:'',hasDraft:false,raw:clean};
  const extract=(label)=>{
   const re=new RegExp(`【${label}】\\s*([\\s\\S]*?)(?=\\n【(?:回复策略|英文推荐回复|中文对照|中文推荐回复)】|$)`);
   const m=clean.match(re);
   return m?m[1].trim():'';
  };
- const strategy=extract('回复策略');
- const enReply=extract('英文推荐回复');
- const zhReply=extract('中文对照')||extract('中文推荐回复');
- const stratHtml=strategy?`<div class="work-comm-lead" style="margin-bottom:10px"><b>回复策略：</b>${linkifyMailLine(strategy).replace(/\n/g,'<br>')}</div>`:'';
+ return {
+  strategy:extract('回复策略'),
+  enReply:extract('英文推荐回复'),
+  zhReply:extract('中文对照')||extract('中文推荐回复'),
+  hasDraft:true,
+  raw:clean,
+ };
+}
+function renderRecommendedReplyCard(raw){
+ const {strategy,enReply,zhReply,hasDraft}=parseNextStepParts(raw);
+ if(!hasDraft)return '';
+ const stratHtml=strategy?`<div class="work-comm-lead" style="margin:0 0 10px"><b>回复策略：</b>${linkifyMailLine(strategy).replace(/\n/g,'<br>')}</div>`:'';
  if(enReply&&zhReply){
-  return `${stratHtml}<div class="work-mail-box" data-mail-mode="both">
+  return `<div class="work-reply-wrap" style="margin-top:12px">${stratHtml}<div class="work-mail-box" data-mail-mode="both">
    <div class="work-mail-bar">
     <span class="work-mail-bar-title">推荐回复草稿（左：中文对照 · 右：英文回复）</span>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
@@ -199,16 +207,16 @@ function renderNextStepBlock(raw){
     <div class="work-mail-pane-body is-zh">${renderMailParagraphs(zhReply,false)}</div>
     <div class="work-mail-pane-body is-orig">${renderMailParagraphs(enReply,false)}</div>
    </div>
-  </div>`;
+  </div></div>`;
  }
- const single=enReply||zhReply||clean;
- return `${stratHtml}<div class="work-mail-box">
+ const single=enReply||zhReply;
+ return `<div class="work-reply-wrap" style="margin-top:12px">${stratHtml}<div class="work-mail-box">
   <div class="work-mail-bar">
    <span class="work-mail-bar-title">${enReply?'英文推荐回复':'中文推荐回复'}</span>
    <button type="button" class="work-ghost-btn" style="background:var(--ink,#111827);color:#fff;border-color:transparent" data-copy="${esc(single)}" onclick="workCopyText(this)">复制回复</button>
   </div>
   <div class="work-mail-pane-body">${renderMailParagraphs(single,false)}</div>
- </div>`;
+ </div></div>`;
 }
 function formatRichMail(raw,uidKey='m'){
  const {zh,orig}=parseMailParts(raw);
@@ -327,6 +335,9 @@ function customerView(){
    selected.email?`<a href="mailto:${esc(selected.email)}">${esc(selected.email)}</a>`:'',
    selected.website&&sourceLinkOK(selected.website)?`<a href="${esc(selected.website)}" target="_blank" rel="noopener noreferrer">${esc(selected.website.replace(/^https?:\/\//,'').replace(/\/$/,''))} ↗</a>`:''
   ].filter(Boolean).join('<span class="work-dot-sep">·</span>');
+  const nextParts=parseNextStepParts(selected.nextStep);
+  const latestIncomingIdx=history.findIndex(entry=>entry.kind!=='我方回复');
+  const replyAttachedToMail=nextParts.hasDraft&&latestIncomingIdx>=0;
   return `<section class="card work-profile-clean">
    <div class="work-customer-head">
     <div>
@@ -338,20 +349,27 @@ function customerView(){
    <table class="work-kv-table"><tbody>
     ${facts.map(([k,v])=>`<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join('')}
     <tr><th>匹配样机</th><td>${renderMatchedModels(selected.matchedModels)}</td></tr>
-    <tr><th>下一步／推荐回复</th><td>${renderNextStepBlock(selected.nextStep)}${selected.followUp?`<div class="work-followup-line">计划跟进：<time datetime="${selected.followUp}">${selected.followUp}</time></div>`:''}</td></tr>
+    <tr><th>下一步跟进</th><td><p class="work-prose">${esc(nextParts.strategy||(nextParts.hasDraft?'已生成推荐回复，见下方最新来信内':'待安排'))}</p>${selected.followUp?`<div class="work-followup-line">计划跟进：<time datetime="${selected.followUp}">${selected.followUp}</time></div>`:''}</td></tr>
     <tr><th>客户背景</th><td>${formatBackgroundBlocks(selected.background)}</td></tr>
    </tbody></table>
   </section>
   <section class="work-customer-history"><div class="work-customer-head"><h2>沟通记录 <small>${history.length} 条</small></h2></div>
-   ${history.map((entry,idx)=>`<details class="card work-comm-clean"><summary><div class="work-comm-summary"><span class="work-kind-pill ${entry.kind==='我方回复'?'is-out':'is-in'}">${esc(entry.kind)}</span><b>${esc(entry.subject)}</b></div><div class="work-ev-meta">${entry.attachments?.length?`<span>📎 ${entry.attachments.length}</span>`:''}<time class="work-comm-date">${entry.date}</time></div></summary>
+   ${history.map((entry,idx)=>{
+    const replyRaw=entry.recommendedReply||(replyAttachedToMail&&idx===latestIncomingIdx?selected.nextStep:'');
+    const hasReply=Boolean(replyRaw&&parseNextStepParts(replyRaw).hasDraft);
+    const autoOpen=hasReply&&idx===latestIncomingIdx&&selected.stage==='新询盘';
+    return `<details class="card work-comm-clean" ${autoOpen?'open':''}><summary><div class="work-comm-summary"><span class="work-kind-pill ${entry.kind==='我方回复'?'is-out':'is-in'}">${esc(entry.kind)}</span><b>${esc(entry.subject)}</b></div><div class="work-ev-meta">${hasReply?'<span style="color:#15803d;font-weight:600">✦ 含推荐回复</span>':''}${entry.attachments?.length?`<span>📎 ${entry.attachments.length}</span>`:''}<time class="work-comm-date">${entry.date}</time></div></summary>
     <div class="work-comm-content">
      ${entry.questions?renderQuestionsBlock(entry.questions):''}
      ${entry.summary?`<div class="work-comm-lead">${linkifyMailLine(entry.summary).replace(/\n/g,'<br>')}</div>`:''}
      ${entry.attachments?.length?`<div class="work-ev-atts"><span class="work-sec-label">邮件附件 · ${entry.attachments.length} 份（点击预览）</span>${renderAttachmentChips(entry.attachments)}</div>`:''}
      ${entry.body?`<details class="work-mail-fold"><summary>查看邮件正文（双语对照）</summary>${formatRichMail(entry.body,entry.id)}</details>`:''}
+     ${hasReply?`<details class="work-mail-fold" open><summary>推荐回复（中英对照）</summary>${renderRecommendedReplyCard(replyRaw)}</details>`:''}
      <div class="actions work-comm-actions">${externalWorkLink(entry.source,'打开原邮件 ↗')}<button class="work-ghost-btn" onclick="workContactForm('${entry.id}')">编辑 / 传附件</button></div>
     </div>
-   </details>`).join('')||'<p class="muted">暂无沟通记录。</p>'}
+   </details>`;
+   }).join('')||'<p class="muted">暂无沟通记录。</p>'}
+   ${nextParts.hasDraft&&!replyAttachedToMail?`<section class="card" style="padding:16px 18px;margin-top:12px">${renderRecommendedReplyCard(selected.nextStep)}</section>`:''}
   </section>`;
  }
  const pending=inquiryInboxRows();
