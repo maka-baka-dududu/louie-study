@@ -253,7 +253,7 @@ window.workRefineReply=async function(custId,mailId,formOrBtn){
    headers:{'Content-Type':'application/json'},
    body:JSON.stringify({
     customer:{name:cust.name,country:cust.country,contact:cust.contact,volume:cust.volume,matchedModels:cust.matchedModels,background:cust.background},
-    mail:{subject:entry.subject,questions:entry.questions,summary:entry.summary,body:entry.body},
+    mail:{date:entry.date,subject:entry.subject,questions:entry.questions,summary:entry.summary,body:entry.body},
     currentDraft:cust.nextStep||'',
     feedback,
    }),
