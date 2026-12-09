@@ -190,29 +190,41 @@ function parseNextStepParts(raw){
   raw:clean,
  };
 }
+function stripReplyCopyNoise(raw){
+ const lines=String(raw||'').replace(/\r\n?/g,'\n').trim().split('\n');
+ while(lines.length&&/^(?:Subject|主题)\s*[:：]/i.test(lines[0].trim()))lines.shift();
+ while(lines.length&&!lines[0].trim())lines.shift();
+ const sigRe=/^(?:Best\s+regards|Kind\s+regards|Warm\s+regards|Regards|Sincerely|Cheers|Thanks\s*(?:&|and)\s*regards|Thank\s+you|此致|祝好|顺颂商祺|谨上)\s*[,，!！.:：]?\s*$/i;
+ for(let i=Math.max(1,lines.length-14);i<lines.length;i++){
+  if(sigRe.test(lines[i].trim())){lines.splice(i);break}
+ }
+ return lines.join('\n').trim();
+}
 function renderRecommendedReplyCard(raw){
  const {strategy,enReply,zhReply,hasDraft}=parseNextStepParts(raw);
  if(!hasDraft)return '';
+ const enClean=stripReplyCopyNoise(enReply);
+ const zhClean=stripReplyCopyNoise(zhReply);
  const stratHtml=strategy?`<div class="work-comm-lead" style="margin:0 0 10px"><b>回复策略：</b>${linkifyMailLine(strategy).replace(/\n/g,'<br>')}</div>`:'';
- if(enReply&&zhReply){
+ if(enClean&&zhClean){
   return `<div class="work-reply-wrap" style="margin-top:12px">${stratHtml}<div class="work-mail-box" data-mail-mode="both">
    <div class="work-mail-bar">
     <span class="work-mail-bar-title">推荐回复草稿（左：中文对照 · 右：英文回复）</span>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
-     <button type="button" class="work-ghost-btn" data-copy="${esc(zhReply)}" onclick="workCopyText(this)">复制中文</button>
-     <button type="button" class="work-ghost-btn" style="background:var(--ink,#111827);color:#fff;border-color:transparent" data-copy="${esc(enReply)}" onclick="workCopyText(this)">复制英文回复</button>
+     <button type="button" class="work-ghost-btn" data-copy="${esc(zhClean)}" onclick="workCopyText(this)">复制中文</button>
+     <button type="button" class="work-ghost-btn" style="background:var(--ink,#111827);color:#fff;border-color:transparent" data-copy="${esc(enClean)}" onclick="workCopyText(this)">复制英文回复</button>
     </div>
    </div>
    <div class="work-mail-panes">
-    <div class="work-mail-pane-body is-zh">${renderMailParagraphs(zhReply,false)}</div>
-    <div class="work-mail-pane-body is-orig">${renderMailParagraphs(enReply,false)}</div>
+    <div class="work-mail-pane-body is-zh">${renderMailParagraphs(zhClean,false)}</div>
+    <div class="work-mail-pane-body is-orig">${renderMailParagraphs(enClean,false)}</div>
    </div>
   </div></div>`;
  }
- const single=enReply||zhReply;
+ const single=enClean||zhClean;
  return `<div class="work-reply-wrap" style="margin-top:12px">${stratHtml}<div class="work-mail-box">
   <div class="work-mail-bar">
-   <span class="work-mail-bar-title">${enReply?'英文推荐回复':'中文推荐回复'}</span>
+   <span class="work-mail-bar-title">${enClean?'英文推荐回复':'中文推荐回复'}</span>
    <button type="button" class="work-ghost-btn" style="background:var(--ink,#111827);color:#fff;border-color:transparent" data-copy="${esc(single)}" onclick="workCopyText(this)">复制回复</button>
   </div>
   <div class="work-mail-pane-body">${renderMailParagraphs(single,false)}</div>
