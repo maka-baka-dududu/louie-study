@@ -248,7 +248,7 @@ window.LouieAppReady=true;
 
 // Shared dismissal behavior for menus, drawers and dialog backdrops.
 function dismissSiteOverlays(target){
-  document.querySelectorAll('details[open]').forEach(panel=>{if(!target||!panel.contains(target))panel.open=false});
+  document.querySelectorAll('details[open]').forEach(panel=>{if(panel.matches('.work-comm-clean,.work-mail-fold,.work-mail-quote,.work-bg-fold,.work-sub-mail,.work-inquiry-reminders,.work-note,.work-editor-settings,.work-editor-followup'))return;if(!target||!panel.contains(target))panel.open=false});
   const panel=document.querySelector('#tripDaysPanel'),toggle=document.querySelector('#tripDaysToggle');
   if(panel&&!panel.hidden&&(!target||!panel.contains(target)&&!toggle?.contains(target)))window.toggleTripDays?.(false);
 }
