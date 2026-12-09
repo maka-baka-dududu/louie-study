@@ -87,7 +87,7 @@ function customerOK(row){
   &&(row.customs===undefined||workTextOK(row.customs,400))
   &&(row.matchedModels===undefined||workTextOK(row.matchedModels,1000))
   &&workTextOK(row.background,4000)&&sourceLinkOK(row.website)&&validCustomerStages.has(row.stage)
-  &&workTextOK(row.nextStep,1000)&&(row.followUp===''||dateOK(row.followUp))
+  &&workTextOK(row.nextStep,6000)&&(row.followUp===''||dateOK(row.followUp))
   &&Array.isArray(row.history)&&row.history.length<=200&&row.history.every(contactOK)
   &&new Set(row.history.map(entry=>entry.id)).size===row.history.length;
 }
@@ -170,6 +170,45 @@ function formatSingleMail(raw,isZh=false){
  const headerHtml=headers.length?`<div class="work-mail-meta">${headers.map(([k,v])=>`<span><b>${esc(k)}：</b>${linkifyMailLine(v)}</span>`).join('')}</div>`:'';
  const quoteHtml=quoteText?`<details class="work-mail-quote"><summary>${isZh?'展开历史引用（中文）':'展开历史引用（原文）'}</summary><div class="work-mail-quote-body">${renderMailParagraphs(quoteText,false)}</div></details>`:'';
  return `${headerHtml}<div class="work-mail-prose">${renderMailParagraphs(mainText||clean,true)}${quoteHtml}</div>`;
+}
+function renderNextStepBlock(raw){
+ const clean=String(raw||'').replace(/\r\n?/g,'\n').trim();
+ if(!clean)return '<p class="work-prose">待安排</p>';
+ const hasEn=clean.includes('【英文推荐回复】');
+ const hasZhOnly=clean.includes('【中文推荐回复】');
+ if(!hasEn&&!hasZhOnly)return `<p class="work-prose">${esc(clean)}</p>`;
+ const extract=(label)=>{
+  const re=new RegExp(`【${label}】\\s*([\\s\\S]*?)(?=\\n【(?:回复策略|英文推荐回复|中文对照|中文推荐回复)】|$)`);
+  const m=clean.match(re);
+  return m?m[1].trim():'';
+ };
+ const strategy=extract('回复策略');
+ const enReply=extract('英文推荐回复');
+ const zhReply=extract('中文对照')||extract('中文推荐回复');
+ const stratHtml=strategy?`<div class="work-comm-lead" style="margin-bottom:10px"><b>回复策略：</b>${linkifyMailLine(strategy).replace(/\n/g,'<br>')}</div>`:'';
+ if(enReply&&zhReply){
+  return `${stratHtml}<div class="work-mail-box" data-mail-mode="both">
+   <div class="work-mail-bar">
+    <span class="work-mail-bar-title">推荐回复草稿（左：中文对照 · 右：英文回复）</span>
+    <div style="display:flex;gap:6px;flex-wrap:wrap">
+     <button type="button" class="work-ghost-btn" data-copy="${esc(zhReply)}" onclick="workCopyText(this)">复制中文</button>
+     <button type="button" class="work-ghost-btn" style="background:var(--ink,#111827);color:#fff;border-color:transparent" data-copy="${esc(enReply)}" onclick="workCopyText(this)">复制英文回复</button>
+    </div>
+   </div>
+   <div class="work-mail-panes">
+    <div class="work-mail-pane-body is-zh">${renderMailParagraphs(zhReply,false)}</div>
+    <div class="work-mail-pane-body is-orig">${renderMailParagraphs(enReply,false)}</div>
+   </div>
+  </div>`;
+ }
+ const single=enReply||zhReply||clean;
+ return `${stratHtml}<div class="work-mail-box">
+  <div class="work-mail-bar">
+   <span class="work-mail-bar-title">${enReply?'英文推荐回复':'中文推荐回复'}</span>
+   <button type="button" class="work-ghost-btn" style="background:var(--ink,#111827);color:#fff;border-color:transparent" data-copy="${esc(single)}" onclick="workCopyText(this)">复制回复</button>
+  </div>
+  <div class="work-mail-pane-body">${renderMailParagraphs(single,false)}</div>
+ </div>`;
 }
 function formatRichMail(raw,uidKey='m'){
  const {zh,orig}=parseMailParts(raw);
@@ -299,7 +338,7 @@ function customerView(){
    <table class="work-kv-table"><tbody>
     ${facts.map(([k,v])=>`<tr><th>${k}</th><td>${esc(v)}</td></tr>`).join('')}
     <tr><th>匹配样机</th><td>${renderMatchedModels(selected.matchedModels)}</td></tr>
-    <tr><th>下一步跟进</th><td><p class="work-prose">${esc(selected.nextStep||'待安排')}</p>${selected.followUp?`<div class="work-followup-line">计划跟进：<time datetime="${selected.followUp}">${selected.followUp}</time></div>`:''}</td></tr>
+    <tr><th>下一步／推荐回复</th><td>${renderNextStepBlock(selected.nextStep)}${selected.followUp?`<div class="work-followup-line">计划跟进：<time datetime="${selected.followUp}">${selected.followUp}</time></div>`:''}</td></tr>
     <tr><th>客户背景</th><td>${formatBackgroundBlocks(selected.background)}</td></tr>
    </tbody></table>
   </section>
@@ -456,7 +495,7 @@ window.workCustomerForm=function(id=''){
   <label>海关／贸易数据<textarea name="customs" maxlength="400" rows="2" placeholder="进出口记录、采购品类或体量线索">${esc(row.customs||'')}</textarea></label>
   <label>官网或背景来源<input name="website" type="url" maxlength="1000" value="${esc(row.website)}"></label>
   <label>客户背景<textarea name="background" maxlength="4000" rows="4" placeholder="业务、渠道、公开资料及核实情况">${esc(row.background)}</textarea></label>
-  <label>下一步<input name="nextStep" maxlength="1000" value="${esc(row.nextStep)}"></label>
+  <label>下一步／推荐回复<textarea name="nextStep" rows="6" maxlength="6000">${esc(row.nextStep)}</textarea></label>
   <p role="status"></p><button type="submit" class="primary">保存客户</button>
  </form>`);
  const fields=['name','country','contact','email','revenue','scale','customs','website','matchedModels','background','stage','nextStep','followUp'];
