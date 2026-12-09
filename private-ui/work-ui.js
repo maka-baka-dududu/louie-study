@@ -169,8 +169,10 @@ function formatSingleMail(raw,isZh=false){
  const mainText=(splitAt>=0?bodyLines.slice(0,splitAt):bodyLines).join('\n').trim();
  const quoteText=splitAt>=0?bodyLines.slice(splitAt).join('\n').replace(/^---+\s*/,'').trim():'';
  const headerHtml=headers.length?`<div class="work-mail-meta">${headers.map(([k,v])=>`<span><b>${esc(k)}：</b>${linkifyMailLine(v)}</span>`).join('')}</div>`:'';
- const quoteHtml=quoteText?`<details class="work-mail-quote"><summary>${isZh?'展开历史引用（中文）':'展开历史引用（原文）'}</summary><div class="work-mail-quote-body">${renderMailParagraphs(quoteText,false)}</div></details>`:'';
- return `${headerHtml}<div class="work-mail-prose">${renderMailParagraphs(mainText||clean,true)}${quoteHtml}</div>`;
+ const autoOpenQuote=Boolean(quoteText)&&(isZh||mainText.length<220||/转发|Forwarded|\bFw:/i.test(clean.slice(0,400)));
+ const quoteHtml=quoteText?`<details class="work-mail-quote" ${autoOpenQuote?'open':''}><summary>${isZh?'历史引用 / 转发内容（中文）':'历史引用 / 转发内容（原文）'}</summary><div class="work-mail-quote-body">${renderMailParagraphs(quoteText,false)}</div></details>`:'';
+ const mainHtml=mainText?renderMailParagraphs(mainText,true):(quoteText?'':renderMailParagraphs(clean,true));
+ return `${headerHtml}<div class="work-mail-prose">${mainHtml}${quoteHtml}</div>`;
 }
 function parseNextStepParts(raw){
  const clean=String(raw||'').replace(/\r\n?/g,'\n').trim();
