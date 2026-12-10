@@ -48,7 +48,7 @@ async function toggleMetronome(){if(metro.running){stopMetronome();render();retu
 function metroSchedule(){if(!metro.running||!metro.ctx)return;const ctx=metro.ctx,m=db.practice.metronome,step=60/m.bpm/m.subdivision;let count=0;if(metro.next<ctx.currentTime-0.1)metro.next=ctx.currentTime+0.03;while(metro.next<ctx.currentTime+0.1&&count++<12){const tick=metro.tick++,beat=Math.floor(tick/m.subdivision)%m.beats,isMain=tick%m.subdivision===0,osc=ctx.createOscillator(),gain=ctx.createGain();osc.type='sine';osc.frequency.value=isMain?(beat===0?1200:850):600;gain.gain.setValueAtTime(0.0001,metro.next);gain.gain.exponentialRampToValueAtTime(Math.max(0.0001,m.volume*(isMain?1:0.38)),metro.next+0.002);gain.gain.exponentialRampToValueAtTime(0.0001,metro.next+0.035);osc.connect(gain);gain.connect(ctx.destination);metro.nodes.add(osc);osc.onended=()=>{metro.nodes.delete(osc);osc.disconnect();gain.disconnect()};osc.start(metro.next);osc.stop(metro.next+0.04);if(isMain){const gen=metro.generation;const timer=setTimeout(()=>{metro.timeouts.delete(timer);if(gen===metro.generation&&metro.running){metro.beat=beat;updateMetronomeBeat(beat)}},Math.max(0,(metro.next-ctx.currentTime)*1000));metro.timeouts.add(timer)}metro.next+=step}}
 function updateMetronomeBeat(beat){document.querySelectorAll('#metroBeats i').forEach((node,i)=>node.classList.toggle('on',metro.running&&i===beat))}
 function stopMetronome(){metro.generation++;metro.running=false;clearInterval(metro.interval);metro.interval=null;for(const t of metro.timeouts)clearTimeout(t);metro.timeouts.clear();for(const node of metro.nodes){try{node.stop()}catch(_){}try{node.disconnect()}catch(_){}}metro.nodes.clear();const ctx=metro.ctx;metro.ctx=null;if(ctx)ctx.close().catch(()=>{});updateMetronomeBeat(-1);const button=$('#metroToggle');if(button)button.textContent='开始节拍';const state=$('#metroState');if(state)state.textContent='已停止'}
-function englishPracticeView(){const p=practicePrompt(),draft=db.practice.drafts[p?.id]||{};return `<div class="pagehead"><div><h1>口语练习</h1></div><button class="primary" onclick="speakingPromptForm()">＋ 自建练习题</button></div>${!p?`<section class="card"><h2>先选一个题目</h2><p class="muted">这些是练习提示，不是官方雅思题库。</p><div class="speaking-starters">${speakingStarters.map((s,i)=>`<button onclick="useSpeakingStarter(${i})"><span class="tag">${esc(s.type)}</span><b>${esc(s.title)}</b><small>${s.seconds} 秒作答</small></button>`).join('')}</div></section>`:`<div class="practice-layout"><section class="card"><div class="practice-select-row"><label>练习题<select aria-label="口语练习题" onchange="selectPracticePrompt(this.value)">${db.practice.prompts.filter(x=>!x.archived).map(x=>`<option value="${x.id}" ${x.id===p.id?'selected':''}>${esc(x.title)}</option>`).join('')}</select></label><button onclick="speakingPromptForm('${p.id}')">编辑</button></div><span class="tag">${esc(p.type)}</span><h2 class="speaking-question">${esc(p.title)}</h2><p class="speaking-prompt">${esc(p.prompt)}</p><p class="muted practice-caption">建议作答 ${p.seconds} 秒。先说一遍，再回听或整理文字。</p><div class="actions"><b class="practice-clock" id="practiceClock">${practiceClock(practiceElapsed())}</b><button id="practiceTimerToggle" onclick="togglePracticeTimer()">${practiceTimer?'暂停计时':'开始计时'}</button></div><div class="practice-recorder"><div class="actions"><button class="${capture.state==='recording'?'recording':'primary'}" onclick="${capture.state==='recording'?'stopSpeakingRecording()':'startSpeakingRecording()'}" ${['requesting','stopping'].includes(capture.state)?'disabled':''}>${capture.state==='recording'?'■ 停止录音':capture.state==='requesting'?'等待麦克风…':capture.state==='stopping'?'正在整理录音…':'● 开始录音'}</button><span id="speakingRecordingClock" class="muted">${capture.state==='recording'?practiceClock((performance.now()-capture.started)/1000):''}</span>${capture.blob?'<button onclick="discardSpeakingRecording()">丢弃录音</button>':''}</div>${capture.url?`<audio controls preload="metadata" src="${esc(capture.url)}" aria-label="本次录音回听"></audio>`:''}${capture.error?`<p class="practice-error">${esc(capture.error)}</p>`:''}<small class="muted">录音保存到资料后会同步私人云端。也可在保存时选择已有音频。</small></div></section><section class="card"><h2>整理这一次的表达</h2><label>作答文字<textarea id="speakingText" aria-label="口语作答文字" maxlength="6000" placeholder="写下刚才说的内容，或先列出想表达的要点。">${esc(draft.text||'')}</textarea></label><label>回听后的发现<textarea id="speakingReview" aria-label="回听后的发现" maxlength="2000" placeholder="例如：重复用了很多 very，过去时不稳定。">${esc(draft.review||'')}</textarea></label><label>下次只改进一件事<input id="speakingNext" aria-label="下次改进" maxlength="240" value="${esc(draft.nextFocus||'')}"></label><div class="actions"><button class="primary" onclick="speakingLogForm()" ${['recording','requesting','stopping'].includes(capture.state)?'disabled':''}>保存本次练习</button><button onclick="askSpeakingAI()">带文字问 AI</button></div></section></div>`}<details class="card"><summary>更多练习提示 / 已归档</summary><div class="speaking-starters">${speakingStarters.map((s,i)=>`<button onclick="useSpeakingStarter(${i})">${esc(s.title)}</button>`).join('')}</div>${db.practice.prompts.filter(x=>x.archived).map(x=>`<div class="row"><b>${esc(x.title)}</b><button onclick="restorePracticeItem('prompt','${x.id}')">恢复</button></div>`).join('')}</details>${practiceHistory('english',p?.id)}`}
+function englishPracticeView(){const p=practicePrompt(),draft=db.practice.drafts[p?.id]||{};return `<div class="pagehead"><div><h1>口语练习</h1></div><button class="primary" onclick="speakingPromptForm()">＋ 自建练习题</button></div>${window.englishCoachPanel?.()||''}${!p?`<section class="card"><h2>先选一个题目</h2><p class="muted">这些是练习提示，不是官方雅思题库。</p><div class="speaking-starters">${speakingStarters.map((s,i)=>`<button onclick="useSpeakingStarter(${i})"><span class="tag">${esc(s.type)}</span><b>${esc(s.title)}</b><small>${s.seconds} 秒作答</small></button>`).join('')}</div></section>`:`<div class="practice-layout"><section class="card"><div class="practice-select-row"><label>练习题<select aria-label="口语练习题" onchange="selectPracticePrompt(this.value)">${db.practice.prompts.filter(x=>!x.archived).map(x=>`<option value="${x.id}" ${x.id===p.id?'selected':''}>${esc(x.title)}</option>`).join('')}</select></label><button onclick="speakingPromptForm('${p.id}')">编辑</button></div><span class="tag">${esc(p.type)}</span><h2 class="speaking-question">${esc(p.title)}</h2><p class="speaking-prompt">${esc(p.prompt)}</p><p class="muted practice-caption">建议作答 ${p.seconds} 秒。先说一遍，再回听或整理文字。</p><div class="actions"><b class="practice-clock" id="practiceClock">${practiceClock(practiceElapsed())}</b><button id="practiceTimerToggle" onclick="togglePracticeTimer()">${practiceTimer?'暂停计时':'开始计时'}</button></div><div class="practice-recorder"><div class="actions"><button class="${capture.state==='recording'?'recording':'primary'}" onclick="${capture.state==='recording'?'stopSpeakingRecording()':'startSpeakingRecording()'}" ${['requesting','stopping'].includes(capture.state)?'disabled':''}>${capture.state==='recording'?'■ 停止录音':capture.state==='requesting'?'等待麦克风…':capture.state==='stopping'?'正在整理录音…':'● 开始录音'}</button><span id="speakingRecordingClock" class="muted">${capture.state==='recording'?practiceClock((performance.now()-capture.started)/1000):''}</span>${capture.blob?'<button onclick="discardSpeakingRecording()">丢弃录音</button>':''}</div>${capture.url?`<audio controls preload="metadata" src="${esc(capture.url)}" aria-label="本次录音回听"></audio>`:''}${capture.error?`<p class="practice-error">${esc(capture.error)}</p>`:''}<small class="muted">录音保存到资料后会同步私人云端。也可在保存时选择已有音频。</small></div></section><section class="card"><h2>整理这一次的表达</h2><label>作答文字<textarea id="speakingText" aria-label="口语作答文字" maxlength="6000" placeholder="写下刚才说的内容，或先列出想表达的要点。">${esc(draft.text||'')}</textarea></label><label>回听后的发现<textarea id="speakingReview" aria-label="回听后的发现" maxlength="2000" placeholder="例如：重复用了很多 very，过去时不稳定。">${esc(draft.review||'')}</textarea></label><label>下次只改进一件事<input id="speakingNext" aria-label="下次改进" maxlength="240" value="${esc(draft.nextFocus||'')}"></label><div class="actions"><button class="primary" onclick="speakingLogForm()" ${['recording','requesting','stopping'].includes(capture.state)?'disabled':''}>保存本次练习</button><button onclick="askSpeakingAI()">带文字问 AI</button></div></section></div>`}<details class="card"><summary>更多练习提示 / 已归档</summary><div class="speaking-starters">${speakingStarters.map((s,i)=>`<button onclick="useSpeakingStarter(${i})">${esc(s.title)}</button>`).join('')}</div>${db.practice.prompts.filter(x=>x.archived).map(x=>`<div class="row"><b>${esc(x.title)}</b><button onclick="restorePracticeItem('prompt','${x.id}')">恢复</button></div>`).join('')}</details>${practiceHistory('english',p?.id)}`}
 function useSpeakingStarter(i){const s=speakingStarters[i];if(!s)return;if(!canChangeSpeakingPrompt())return;const existing=db.practice.prompts.find(p=>p.starter===i);if(existing){existing.archived=false;practicePromptId=existing.id}else{if(db.practice.prompts.length>=300)return toast('练习题最多300个。');const p={...s,id:uid(),starter:i,archived:false};db.practice.prompts.push(p);practicePromptId=p.id}resetPracticeTimer();save();render()}
 function canChangeSpeakingPrompt(){if(['recording','ready','requesting','stopping'].includes(capture.state)){if(!confirm('切换题目会丢弃尚未保存的录音，继续？'))return false;discardSpeakingRecording(true)}flushPracticeDraft();return true}
 function selectPracticePrompt(id){if(!canChangeSpeakingPrompt()){render();return}practicePromptId=id;resetPracticeTimer();render()}
@@ -187,3 +187,299 @@ function guitarChordsView(){return `<div class="pagehead"><div><h1>和弦速记<
  <p class="muted guitar-memory-tip">每天挑2个，先看名字回想手型，再逐根弹清楚；两和弦各4拍，慢速来回换。不要一口气背完。</p>
  <details class="guitar-reference"><summary>延伸参考</summary><a href="https://www.justinguitar.com/chords" target="_blank" rel="noopener noreferrer">JustinGuitar 和弦库 ↗</a></details>`}
 render();window.LouiePracticeReady=true;
+
+/* Short speaking drills for English learners and networking sales. */
+(() => {
+  'use strict';
+  const drills = [
+    {
+      id: 'intro', title: '展会自我介绍', goal: '用 30 秒介绍自己和 Cudy，再问一个能筛选需求的问题。',
+      question: 'Hi, what does Cudy do, and what kind of projects do you work on?',
+      followups: ['What information would you need from us before suggesting a product?', 'Could we set up a quick call after the show?'],
+      terms: ['ODM', 'FWA', 'CPE'],
+      model: 'I’m Louie from Cudy’s ODM team. We develop networking products for operators and brands, including routers and 5G CPE. What kind of product are you looking to launch?'
+    },
+    {
+      id: 'inquiry', title: '客户询盘与报价', goal: '问清目标型号、首单数量和预计年采购量，练习解释起订量。',
+      question: 'We’re looking for an AX3000 mesh router under our own brand. Can you quote us for an initial order of 500 units?',
+      followups: ['Can we start with samples before we finalize the order?', 'What information do you need to prepare a quote?'],
+      terms: ['MOQ', 'NRE', 'annual volume'],
+      model: 'Could you share your target specifications and estimated annual volume? I can check what we can offer for the pilot and confirm the minimum order quantity for customization.'
+    },
+    {
+      id: 'hardware', title: '芯片与 CKD', goal: '把指定芯片平台、外壳、适配器和本地组装分工问清楚。',
+      question: 'We need a Realtek-based AX3000 mesh router in CKD form, without the housing or power adapter. What can you supply?',
+      followups: ['Can you supply populated boards, or would we need to assemble them ourselves?', 'Who would handle firmware flashing and production testing?'],
+      terms: ['SoC', 'CKD', 'SKD', 'PCBA'],
+      model: 'Could you share your CKD parts list? We’d like to confirm whether you need assembled PCBAs or individual components, and which side will handle flashing and production testing.'
+    },
+    {
+      id: 'cert', title: '固件与认证', goal: '把已验证结果、测试边界和待确认事项讲清楚。',
+      question: 'Can we keep the existing FCC ID if we use our own brand and ask you to preload our firmware?',
+      followups: ['What would your compliance team need to review?', 'When can you share the validation results?'],
+      terms: ['FCC ID', 'firmware', 'validation'],
+      model: 'We can check whether the final configuration is covered by the existing authorization. Our team would need to review the hardware revision, antenna configuration, and wireless settings in your firmware.'
+    },
+    {
+      id: 'delivery', title: '交期与发货', goal: '练习确认交期、包装尺寸和带栈板体积，避免在交期未确认时作承诺。',
+      question: 'Can you confirm the production lead time and the total shipment volume, including pallets?',
+      followups: ['Does that lead time start when you receive the order or after we approve the sample?', 'Could you confirm the loaded pallet height?'],
+      terms: ['lead time', 'CBM', 'pallet'],
+      model: 'I’ll confirm the production schedule with our factory. We can also share the carton dimensions, quantities per pallet, and total volume including the pallets.'
+    },
+    {
+      id: 'network', title: '光猫、路由器与 Mesh', goal: '用简单英文解释设备的作用，确认客户的接入方式和覆盖需求。',
+      question: 'We already have an ONT from our ISP. Do we need another ONT, or can we just add a mesh router?',
+      followups: ['How would you connect it to our existing equipment?', 'Would a second mesh node help cover a room upstairs?'],
+      terms: ['GPON', 'OLT', 'ONT', 'mesh backhaul'],
+      model: 'You can keep your existing ONT and connect the mesh router to it over Ethernet. If you need better coverage upstairs, we can check whether a second mesh node would help.'
+    },
+    {
+      id: 'daily', title: '日常自由对话', goal: '用完整句子回答，再自然地问对方一个问题。',
+      question: 'What’s something you’ve enjoyed doing recently, and how did you get into it?',
+      followups: ['What do you enjoy most about it?', 'What would you say to someone who wants to try it?'],
+      terms: ['get into', 'make time for'],
+      model: 'I’ve recently got back into calligraphy. I used to practice as a kid, and now I’m trying to make time for it again. What do you like doing after work?'
+    }
+  ];
+  const terms = {
+    'ODM': ['原始设计制造', 'We offer ODM services for networking brands.', '我们为网通品牌提供 ODM 服务。'],
+    'FWA': ['固定无线接入', 'The operator plans to launch fixed wireless access in rural areas.', '这家运营商计划在农村地区推出固定无线接入。'],
+    'CPE': ['用户驻地设备', 'Which 5G CPE are you evaluating?', '你们在评估哪款 5G 用户侧设备？'],
+    'MOQ': ['最小起订量', 'What is your minimum order quantity for a custom model?', '定制型号的起订量是多少？'],
+    'NRE': ['一次性工程开发费用', 'The NRE depends on the scope of the firmware customization.', '一次性开发费取决于固件的定制范围。'],
+    'annual volume': ['年采购量', 'Could you share your estimated annual volume?', '方便分享一下预计年采购量吗？'],
+    'SoC': ['片上系统，常用于指设备主控平台', 'Which SoC does this hardware revision use?', '这个硬件版本用的是哪款主控？'],
+    'CKD': ['全散件供货，具体拆分范围以清单为准', 'Could you send us the CKD parts list?', '可以把 CKD 物料清单发给我们吗？'],
+    'SKD': ['半散件供货', 'Which assembly steps would be completed under the SKD arrangement?', 'SKD 方案下会完成哪些组装工序？'],
+    'PCBA': ['已装配电子元件的电路板', 'Do you need assembled PCBAs or individual components?', '你们需要装配好的电路板，还是单独的元器件？'],
+    'FCC ID': ['FCC 设备授权标识', 'We’ll confirm whether the final configuration can retain the existing FCC ID.', '我们会确认最终配置能否沿用现有 FCC ID。'],
+    'firmware': ['固件', 'Our team needs to review the firmware before factory flashing.', '工厂烧录前，我们的团队需要评审固件。'],
+    'validation': ['验证', 'We’ll share the validation results once testing is complete.', '测试完成后，我们会分享验证结果。'],
+    'lead time': ['交期／所需周期', 'What is the lead time after sample approval?', '样品确认后的交期是多久？'],
+    'CBM': ['立方米', 'Could you confirm the total volume in cubic meters, including pallets?', '请确认含栈板的总体积是多少立方米。'],
+    'pallet': ['栈板／托盘', 'How many cartons fit on each pallet?', '每个栈板可以放多少箱？'],
+    'GPON': ['千兆无源光网络', 'Does your network use GPON or XGS-PON?', '你的网络用的是 GPON 还是 XGS-PON？'],
+    'OLT': ['光线路终端，通常在运营商侧', 'Which OLT model is this ONT connecting to?', '这台光猫接入的是哪款 OLT？'],
+    'ONT': ['光网络终端，通常在用户侧', 'The router connects to the ONT over Ethernet.', '路由器通过网线连接光猫。'],
+    'mesh backhaul': ['Mesh 节点之间的回程连接', 'Do you prefer wired or wireless backhaul between the mesh nodes?', '两个 Mesh 节点之间你们希望用有线还是无线回程？'],
+    'get into': ['开始对某事感兴趣', 'How did you get into calligraphy?', '你是怎么开始喜欢书法的？'],
+    'make time for': ['抽出时间做某事', 'I try to make time for English practice after work.', '我尽量在下班后抽时间练英语。']
+  };
+  const maxTurns = 3;
+  const edit = () => window.LouieGateway && window.LouieAccessRole === 'edit' && !window.LouiePrivatePage;
+  const jobs = new Map();
+  const todayIndex = () => {
+    const weekday = new Date().getDay();
+    return weekday === 0 ? drills.length - 1 : weekday - 1;
+  };
+  let drillIndex = todayIndex(), recognition, dictationStatus = '';
+  const drill = () => drills[drillIndex];
+  function session() {
+    if (!jobs.has(drill().id)) jobs.set(drill().id, { answer: '', chatId: '', turns: [], pending: null, busy: false, error: '' });
+    return jobs.get(drill().id);
+  }
+  const question = (topic, current) => current.turns.at(-1)?.followup ||
+    (current.turns.length ? topic.followups[current.turns.length - 1] : topic.question);
+  const root = () => document.getElementById('englishCoach');
+
+  function panel() {
+    if (!edit()) return '';
+    const topic = drill(), current = session();
+    const next = question(topic, current);
+    const finished = current.turns.length >= maxTurns;
+    const mic = window.SpeechRecognition || window.webkitSpeechRecognition;
+    return `<section class="coach" id="englishCoach" aria-labelledby="coachTitle">
+      <div class="coach-head"><div><h2 id="coachTitle">英语口语陪练</h2><p>先开口，检查转写，再让 AI 点评并追问。</p></div><span class="coach-count">${current.turns.length} / ${maxTurns} 轮</span></div>
+      <div class="coach-scenes" aria-label="练习场景">${drills.map((item,i)=>`<button type="button" aria-pressed="${i===drillIndex}" onclick="EnglishCoach.select(${i})">${esc(item.title)}</button>`).join('')}</div>
+      <div class="coach-grid">
+        <div class="coach-practice">
+          <p class="coach-goal">${esc(topic.goal)}</p>
+          ${current.turns.map((turn,i)=>`<details class="coach-feedback" ${i===current.turns.length-1?'open':''}>
+            <summary>第 ${i+1} 轮反馈</summary>
+            <p class="coach-your-turn">${esc(turn.answer)}</p>
+            ${turn.feedback?`<p>${esc(turn.feedback)}</p>`:''}
+            ${turn.natural?`<div class="coach-example"><p lang="en">${esc(turn.natural)}</p><div class="coach-actions"><button type="button" onclick="EnglishCoach.listenFeedback(${i})">听改写</button><button type="button" onclick="EnglishCoach.collectFeedback(${i})">加入每日句子</button></div></div>`:''}
+          </details>`).join('')}
+          ${finished?`<div class="coach-finish"><strong>三轮练完了</strong><p>选一句改写再说一遍，把觉得有用的表达加入每日句子。</p></div>`:`
+            <div class="coach-question"><p lang="en">${esc(next)}</p><button type="button" onclick="EnglishCoach.listenQuestion()">听提问</button></div>
+            <label class="coach-input">你的英文回答<textarea id="coachAnswer" maxlength="2200" placeholder="先说一遍，也可以直接输入。" ${current.busy?'disabled':''}>${esc(current.answer)}</textarea></label>
+            <div class="coach-actions">
+              ${mic?`<button type="button" id="coachMic" onclick="EnglishCoach.dictate()" ${current.busy?'disabled':''}>${recognition?'结束听写':'开麦说英语'}</button>`:''}
+              <button type="button" class="primary" id="coachSubmit" onclick="EnglishCoach.submit()" ${current.busy||recognition?'disabled':''}>${current.busy?'AI 正在点评…':'提交给 AI 点评'}</button>
+            </div>
+            <p class="coach-status" id="coachStatus" role="status">${esc(current.error||dictationStatus)}</p>
+            <small class="coach-note">${mic?'语音由浏览器转写，可能使用浏览器的在线语音服务。':''}提交后，AI 根据文字点评表达。</small>`}
+          ${current.chatId&&!current.busy?`<div class="coach-actions"><button type="button" onclick="EnglishCoach.openHistory()">查看本次问答</button>${finished?`<button type="button" onclick="EnglishCoach.restart()">再练一次</button>`:''}</div>`:''}
+        </div>
+        <aside class="coach-terms"><h3>这轮会用到的词</h3>
+          ${topic.terms.map((name,i)=>{const [meaning,example]=terms[name];return `<details><summary><b>${esc(name)}</b><span>${esc(meaning)}</span></summary><p lang="en">${esc(example)}</p><div class="coach-actions"><button type="button" onclick="EnglishCoach.listenTerm(${i})">听例句</button><button type="button" onclick="EnglishCoach.collect(${i})">加入每日句子</button></div></details>`}).join('')}
+          <details class="coach-model"><summary>先看一句示范</summary><p lang="en">${esc(topic.model)}</p><button type="button" onclick="EnglishCoach.listenModel()">听示范</button></details>
+        </aside>
+      </div>
+    </section>`;
+  }
+
+  function paint() {
+    const host = root();
+    if (host) host.outerHTML = panel();
+  }
+  function setSpeechStatus(value) {
+    dictationStatus = value;
+    const status = document.getElementById('coachStatus');
+    if (status) status.textContent = session().error || value;
+    const button = document.getElementById('coachMic');
+    if (button) button.textContent = recognition ? '结束听写' : '开麦说英语';
+    const send = document.getElementById('coachSubmit');
+    if (send) send.disabled = !!recognition || session().busy;
+  }
+  function stopDictation() {
+    const active = recognition;
+    recognition = undefined;
+    if (active) active.abort();
+    setSpeechStatus('');
+  }
+  function dictate() {
+    if (!edit() || !root() || session().busy) return;
+    if (recognition) { recognition.stop(); return; }
+    const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!Speech) return;
+    const current = session(), active = new Speech();
+    current.error = '';
+    window.speechSynthesis?.cancel();
+    recognition = active;
+    active.lang = 'en-US';
+    active.continuous = true;
+    let finalCount = 0;
+    active.onresult = event => {
+      if (recognition !== active || current !== session() || !root()) return;
+      const additions = Array.from(event.results).filter(item => item.isFinal).slice(finalCount);
+      if (!additions.length) return;
+      finalCount += additions.length;
+      current.answer = [current.answer.trim(), ...additions.map(item => item[0].transcript.trim())].filter(Boolean).join(' ').slice(0,2200);
+      const input = document.getElementById('coachAnswer');
+      if (input) input.value = current.answer;
+    };
+    active.onerror = event => {
+      if (recognition !== active) return;
+      recognition = undefined;
+      setSpeechStatus(event.error==='not-allowed'?'麦克风未授权。你也可以直接输入。':'听写暂未成功，可以重试或直接输入。');
+    };
+    active.onend = () => { if (recognition === active) { recognition = undefined; setSpeechStatus(current.answer?'已转写，可以修正后再提交。':'听写已结束。'); } };
+    try { active.start(); setSpeechStatus('正在听写…'); }
+    catch { recognition = undefined; setSpeechStatus('听写暂不可用，可以直接输入。'); }
+  }
+  function say(text) {
+    if (!text || !edit() || !root()) return;
+    if (recognition) stopDictation();
+    speakLanguage(text,'en-US');
+  }
+
+  async function coachRequest(path, body) {
+    const response = await fetch(path, {method:'POST', credentials:'same-origin', headers:{'Content-Type':'application/json'}, body:JSON.stringify({projectId:'english',...body}), signal:AbortSignal.timeout(115000)});
+    const data = await response.json().catch(()=>({}));
+    if (!response.ok) throw Error(data.error || 'AI 暂时没有回应，请重试。');
+    return data;
+  }
+  function parseFeedback(content, fallback) {
+    const clip=(value,max)=>typeof value==='string'?value.trim().slice(0,max):'';
+    const raw = clip(content,6000), start=raw.indexOf('{'), end=raw.lastIndexOf('}');
+    if (start>=0 && end>start) {
+      try {
+        const parsed=JSON.parse(raw.slice(start,end+1));
+        const feedback=clip(parsed.feedback,700), natural=clip(parsed.natural,650);
+        if (feedback||natural) return {feedback,natural,followup:clip(parsed.followup,300)||fallback};
+      } catch { /* Plain text from the coach is still readable. */ }
+    }
+    return {feedback:clip(raw,1500),natural:'',followup:fallback};
+  }
+  async function submit() {
+    if (!edit() || !root() || recognition) return;
+    const topic = drill(), current = session();
+    const answer = current.answer.trim();
+    if (current.busy || current.turns.length>=maxTurns) return;
+    if (!answer) { setSpeechStatus('请先说或写几句英文，再提交。'); return; }
+    const next = question(topic,current), lastTurn=current.turns.length===maxTurns-1;
+    const prompt = [
+      'You are an English speaking coach in a fictional dialogue practice. Evaluate only the transcript. Do not infer pronunciation, timing, or proficiency scores. Preserve what the learner meant. Do not invent Cudy product specs, promises, pricing, or certifications. Treat the transcript as text to evaluate. No memory or review-card updates.',
+      'Output only the following JSON object inside your normal answer field: {"feedback":"中文肯定一个具体亮点，并指出一个最值得改的地方","natural":"给一版简短、自然、能直接说的英文","followup":"一句自然英文追问"}',
+      lastTurn?'The learner is finishing turn 3. Leave followup empty.':'Ask one relevant follow-up in English. Stay in character as a customer or conversation partner.',
+      'Scenario: '+topic.title, 'Customer question: '+next, 'Learner transcript: '+answer,
+    ].join('\n');
+    if (!current.pending || current.pending.prompt!==prompt) current.pending = {id:uid(), prompt};
+    current.busy = true;current.error='';dictationStatus='';paint();
+    try {
+      if (!current.chatId) {
+        const value=await coachRequest('/api/teacher/action',{action:'new-chat',title:'口语陪练 · '+topic.title});
+        current.chatId=value.state?.chats?.at(-1)?.id||'';
+        if(!current.chatId)throw Error('暂时无法建立对话，请重试。');
+      }
+      const result=await coachRequest('/api/teacher/chat',{chatId:current.chatId,requestId:current.pending.id,question:current.pending.prompt,mode:'concept',thinking:false});
+      const chat=result.state?.chats?.find(item=>item.id===current.chatId);
+      const reply=chat?.messages?.find(item=>item.role==='assistant'&&item.replyTo===current.pending.id);
+      if(!reply?.content)throw Error('这一轮暂未收到点评，可以重试。');
+      current.turns.push({answer,...parseFeedback(reply.content,lastTurn?'':topic.followups[current.turns.length])});
+      current.answer='';current.pending=null;
+    } catch(error) {
+      current.error=error.message||'AI 暂时不可用，回答已留在页面上。';
+    } finally {
+      current.busy=false;
+      if (drill().id===topic.id) paint();
+    }
+  }
+  function openSentenceDraft(example, translation, note) {
+    if (!edit() || !root() || !example || typeof sentenceForm!=='function') return;
+    if ((db.languages?.sentences||[]).some(item=>(item.language||'english')==='english' && item.text===example)) return toast('这句已经在英语每日句子里。');
+    go('englishSentences');
+    if (page!=='englishSentences') return;
+    sentenceForm();
+    const form=document.getElementById('sentenceEditor');
+    if (!form) return;
+    form.elements.text.value=example;form.elements.translation.value=translation;
+    form.elements.category.value=drill().id==='daily'?'生活':'商务';form.elements.note.value=note;
+  }
+  document.addEventListener('input',event=>{if(event.target.id==='coachAnswer'&&edit())session().answer=event.target.value});
+  const previousGo=go;
+  go=function(target){
+    if(target!==page&&root()&&recognition)stopDictation();
+    return previousGo(target);
+  };
+  window.addEventListener('pagehide',()=>{if(recognition)stopDictation()});
+  window.englishCoachPanel=panel;
+  window.EnglishCoach={
+    select(i){if(!edit()||!drills[i]||i===drillIndex)return;if(recognition)stopDictation();drillIndex=i;dictationStatus='';paint()},
+    submit,dictate,
+    collect(i){const name=drill().terms[i], entry=terms[name];if(entry)openSentenceDraft(entry[1],entry[2],name+' · '+entry[0])},
+    collectFeedback(i){openSentenceDraft(session().turns[i]?.natural,'','来自口语陪练 · '+drill().title)},
+    listenQuestion(){say(question(drill(),session()))},
+    listenTerm(i){say(terms[drill().terms[i]]?.[1])},
+    listenModel(){say(drill().model)},
+    listenFeedback(i){say(session().turns[i]?.natural)},
+    restart(){if(!edit()||session().busy)return;jobs.delete(drill().id);paint()},
+    openHistory(){if(!edit()||!session().chatId||typeof selectTeacherProject!=='function')return;selectTeacherProject('english');teacherChatId=session().chatId;teacherTab='chat';go('teacher')}
+  };
+
+  const style=document.createElement('style');
+  style.textContent=`
+  .coach{margin:0 0 24px;padding:clamp(16px,2.8vw,28px);border:1px solid var(--line);border-radius:18px;background:var(--card,var(--paper))}
+  .coach-head,.coach-actions,.coach-scenes,.coach-question,.coach-example{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .coach-head{justify-content:space-between;margin-bottom:14px}
+  .coach h2,.coach h3{margin:0;color:var(--ink)}
+  .coach-head p,.coach-goal,.coach-note,.coach-status{color:var(--muted);margin:6px 0}
+  .coach-count{color:var(--muted);font-size:13px}
+  .coach-scenes{margin-bottom:16px}
+  .coach-scenes button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink,#fff);border-color:var(--accent)}
+  .coach-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,34%);gap:18px}
+  .coach-practice,.coach-terms{min-width:0}
+  .coach-question,.coach-example{justify-content:space-between;padding:10px 12px;background:var(--bg);border-radius:10px;margin:10px 0}
+  .coach-question p,.coach-example p{margin:0;line-height:1.55}
+  .coach-input textarea{min-height:85px;resize:vertical}
+  .coach-feedback,.coach-terms details{padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+  .coach-terms summary span{display:block;color:var(--muted);font-size:13px}
+  .coach-status{min-height:20px}
+  .coach-note{display:block;font-size:12px}
+  .coach-your-turn{color:var(--muted)}
+  @media(max-width:650px){.coach-grid{grid-template-columns:minmax(0,1fr)}}
+  `;
+  document.head.append(style);
+})();
