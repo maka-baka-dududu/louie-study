@@ -1839,7 +1839,7 @@ window.workCatalogImage=function(id,fromSpec=false){
 };
 function matchCatalogChip(p,val,noteText){
  if(val==='all')return true;
- const full=`${p.cpu||''} ${p.title||''} ${noteText||''}`.toLowerCase();
+ const full=`${p.cpu||''} ${p.title||''} ${noteText||''} ${catalogChipText(p.id,true)}`.toLowerCase();
  if(val==='mtk')return /\b(mtk|mediatek|filogic|mt\d{4}[a-z]?)\b|联发科/.test(full);
  if(val==='qualcomm')return /\b(qualcomm|qca\d{4}|ipq\d{4}|sdx\d{2}|snapdragon)\b|高通/.test(full);
  if(val==='broadcom')return /\b(broadcom|bcm\d{4}[a-z]?)\b|博通/.test(full);
@@ -2093,7 +2093,7 @@ function catalogView(){
   const subDefs=CAT_SUB_FILTERS[catCategory]||[];
   for(const sf of catSubFeats){const def=subDefs.find(([lbl])=>lbl===sf);if(def&&!def[1](p))return false}
   if(terms.length){
-   const hay=p._search+(catalogNote(p.id)?' '+catalogNote(p.id).toLowerCase():'');
+   const hay=p._search+' '+[catalogNote(p.id),catalogChipText(p.id)].join(' ').toLowerCase();
    if(!terms.every(t=>hay.includes(t)))return false;
   }
   return true;
@@ -2193,10 +2193,35 @@ function overview(){
  return experienceView();
 }
 
+const openWrtFilogicDts='https://github.com/openwrt/openwrt/blob/main/target/linux/mediatek/dts/';
+const openWrtFilogicBoot='https://github.com/openwrt/openwrt/blob/main/package/boot/uboot-mediatek/Makefile';
+const openWrtMT7621='https://github.com/openwrt/openwrt/blob/main/target/linux/ramips/image/mt7621.mk';
+const mtkChip=(part,source)=>[['主控','联发科 MediaTek (MTK) '+part,source]];
 const verifiedCatalogChips={
  'wr1500-1-0':[['主控','瑞昱 Realtek RTL8197','https://download.axilogi.com/Cudy/Datasheet/WR1500.pdf#page=4']],
- 'm3000-1-0':[['主控','联发科 MediaTek MT7981BA','https://openwrt.org/toh/views/toh_gluon_supported?s%5B%5D=release'],['Wi-Fi 芯片','联发科 MediaTek MT7976CN','https://openwrt.org/toh/views/toh_gluon_supported?s%5B%5D=release'],['2.5G 网口 PHY','瑞昱 Realtek RTL8221B','https://www.imcopex.shop/files/products/cudy-mesh-solution-m3000-3-pack-m3000-3pack-oem-m3000-3-pack-ean-6971690793258_de.pdf#page=1']]
+ 'm3000-1-0':[
+  ...mtkChip('MT7981BA / Filogic 820','https://media.ksp.co.il/itnv8gd3fp58fbecxd7wk.pdf#page=2'),
+  ['Wi-Fi 芯片','联发科 MediaTek MT7976CN','https://openwrt.org/toh/views/toh_gluon_supported?s%5B%5D=release'],
+  ['2.5G 网口 PHY','瑞昱 Realtek RTL8221B','https://www.imcopex.shop/files/products/cudy-mesh-solution-m3000-3-pack-m3000-3-pack-oem-m3000-3-pack-ean-6971690793258_de.pdf#page=1']
+ ],
+ 'm3000-2-0':mtkChip('MT7981 / Filogic',openWrtFilogicBoot),
+ 'wr3000-1-0':mtkChip('MT7981 / Filogic 820','https://www.cudy.com/en-us/blogs/news/introducing-next-gen-ax3000-wi-fi-6-with-new-chipset-and-incredibly-low-latency'),
+ 'wr3000e-1-0':mtkChip('MT7981 / Filogic',openWrtFilogicBoot),
+ 'wr3000h-1-0':mtkChip('MT7981 / Filogic','https://openwrt.org/toh/views/toh_gluon_supported?s%5B%5D=release'),
+ 'wr3000p-1-0':mtkChip('MT7981 / Filogic','https://openwrt.org/toh/views/toh_vpn_performance?s%5B%5D=vpn'),
+ 'wr3000s-1-0':mtkChip('MT7981 / Filogic',openWrtFilogicDts+'mt7981b-cudy-wr3000s-v1.dts'),
+ 'tr3000-1-0':mtkChip('MT7981 / Filogic',openWrtFilogicDts+'mt7981b-cudy-tr3000-v1.dts'),
+ 'wbr3000uax-1-0':mtkChip('MT7981 / Filogic',openWrtFilogicBoot),
+ 'lt300-3-0':mtkChip('MT7628','https://www.cudy.com/cdn/shop/files/LT300_V3.0_Datasheet.pdf?v=5810371924942027800#page=3'),
+ 'wr1300-1-0':mtkChip('MT7621',openWrtMT7621),
+ 'wr1300-2-0':mtkChip('MT7621',openWrtMT7621),
+ 'wr1300-3-0':mtkChip('MT7621',openWrtMT7621),
+ 'wr1300-4-0':mtkChip('MT7621',openWrtMT7621)
 };
+function catalogChipText(id,platformOnly=false){
+ const chips=verifiedCatalogChips[id]||[];
+ return chips.filter(([usage])=>!platformOnly||usage==='主控'||usage==='Wi-Fi 芯片').map(([usage,part])=>usage+' '+part).join(' ');
+}
 window.workSearchCatalog=async function(){
  if(!owner()||window.LouiePrivatePage)return [];
  const data=await ensureCatalogLoaded();
