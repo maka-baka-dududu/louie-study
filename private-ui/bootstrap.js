@@ -88,6 +88,7 @@
     preloadScripts([...extensions.filter(([src])=>!src.startsWith('teacher-ui.js')||window.LouieAccessRole==='edit').map(([src])=>src),...finalExtensions.map(([src])=>src),'site-search-ui.js']);
     await loadApp();
     await Promise.all([...finalExtensions.map(([src,flag])=>loadExtension(src,flag)),loadExtension('site-search-ui.js','LouieSiteSearchReady').catch(()=>console.warn('站内搜索暂未加载'))]);
+    if(!privatePage&&!recoveryPage&&result.role==='edit')window.render?.();
     if(privatePage){window.LouieVault.install();window.openPrivateSpace();const remaining=Math.max(0,result.privateUntil-Date.now());setTimeout(()=>{window.LouiePrivateLocking=true;location.replace('/private')},remaining)}
     document.body.classList.remove('access-pending','booting');document.getElementById('accessStartup')?.remove();
   }catch(error){document.querySelector('#nav').replaceChildren();showError(error.message);document.body.classList.remove('access-pending','booting');document.getElementById('accessStartup')?.remove()}
