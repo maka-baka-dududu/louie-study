@@ -71,7 +71,7 @@
   const barrier=document.createElement('style');barrier.textContent='#louieAccessControls{margin-left:auto;gap:8px}';document.head.append(barrier);
   try{
     const privatePage=location.pathname==='/private',recoveryPage=location.pathname==='/private-recovery';window.LouiePrivatePage=privatePage;
-    const finalExtensions=[['passkey-ui.js','LouiePasskeysReady'],['galaxy-ui.js','LouieGalaxyReady'],['exam-research-ui.js','LouieExamResearchReady'],['drive-core.js','LouieDriveCore'],['discipline-ui.js','LouieDisciplineReady'],['private-space-ui.js','LouiePrivateSpaceReady'],['work-ui.js','LouieWorkReady'],['daily-checklist-ui.js','LouieDailyChecklistReady'],['access-ui.js?v=responsive-1','LouieAccessReady'],['naiwa-ui.js','LouieNaiwaReady'],['responsive-ui.js','LouieResponsiveReady']];
+    const finalExtensions=[['passkey-ui.js','LouiePasskeysReady'],['galaxy-ui.js','LouieGalaxyReady'],['github-weekly-ui.js','LouieGithubWeeklyReady'],['exam-research-ui.js','LouieExamResearchReady'],['drive-core.js','LouieDriveCore'],['discipline-ui.js','LouieDisciplineReady'],['private-space-ui.js','LouiePrivateSpaceReady'],['work-ui.js','LouieWorkReady'],['daily-checklist-ui.js','LouieDailyChecklistReady'],['access-ui.js?v=responsive-1','LouieAccessReady'],['naiwa-ui.js','LouieNaiwaReady'],['responsive-ui.js','LouieResponsiveReady']];
     let result;
     if(privatePage||recoveryPage){
       for(const href of ['/vault-core.js','/vault-data.js']){const preload=document.createElement('link');preload.rel='modulepreload';preload.href=href;document.head.append(preload)}

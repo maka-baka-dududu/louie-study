@@ -1,3 +1,4 @@
+import {githubWeek,githubWeeklyStorage,refreshGithubWeekly} from './github-weekly.mjs';
 import {teamAttachmentRoute} from './team-attachment.mjs';
 import {pendingUploads} from './pending-uploads.mjs';
 import {privateFileIndexCache} from './private-file-index.mjs';
@@ -31,6 +32,7 @@ export class AccessState{
  async fetch(request){const path=new URL(request.url).pathname;
   if(path==='/execute-api'){try{const identity=JSON.parse(request.headers.get('X-Louie-Internal-Identity')||'null'),target=request.headers.get('X-Louie-Internal-Path')||'';if(!identity||!['read','edit'].includes(identity.role)||typeof identity.nonce!=='string'||!Number.isSafeInteger(identity.exp)||identity.version!==(this.env.AUTH_VERSION||'1')||identity.exp<=Math.floor(Date.now()/1000)||!allowed(identity.role,request.method))return fail('内部授权无效',403);if(!target.startsWith('/api/')&&!['/site-public.json','/travel-public.json'].includes(target)&&!target.startsWith('/travel-media/'))return fail('无效接口',404);if(identity.privateRoute){const grant=await this.ctx.storage.get('private-grant:'+identity.nonce),meta=await this.ctx.storage.get('private-auth');if(identity.role!=='edit'||!grant||grant.id!==identity.privateGrantId||grant.exp!==identity.privateUntil||grant.exp<=Date.now()||meta?.version!==identity.privateVersion)return fail('请重新解锁私密空间',423)}const localEnv={...this.env,snapshotCache:this.snapshotCache,ACCESS_STATE:{idFromName:()=>0,get:()=>({fetch:(url,opt)=>this.fetch(new Request(url,opt))})}};return await api(request,localEnv,identity,target)}catch(error){return json({error:'云端处理暂未完成，已上传文件保留',code:/^DRIVE_[A-Z_]+_[0-9]{3}$/.test(error.code||'')?error.code:'PRIVATE_STORAGE_UNAVAILABLE'},503)}}
   const body=await request.json();
+  if(path==='/github-weekly-begin'||path==='/github-weekly-finish')return githubWeeklyStorage(path,body,this.ctx.storage,json);
   if(path==='/rate'){return this.ctx.storage.transaction(async tx=>{const key='rate:'+body.key,now=Date.now();let slot=await tx.get(key);if(!slot||now-slot.start>900000)slot={start:now,count:0};if(slot.count>=8)return json({allowed:false});slot.count++;await tx.put(key,slot);return json({allowed:true})})}
   if(path==='/private-grant-get')return json(await this.ctx.storage.get('private-grant:'+body.parent)||null);
   if(path==='/private-grant-put'){await this.ctx.storage.put('private-grant:'+body.parent,body.value);return json({ok:true})}
@@ -206,7 +208,7 @@ async function systemCheck(env){
  try{const response=await drive(env,'about?fields=storageQuota(usage,limit)');if(!response.ok)throw Error('DRIVE_UNAVAILABLE');await response.json();value.driveConnected=true;const key=await(await stateCall(env,'/teacher-key-get')).json();value.teacherKeyConfigured=!!(key?await openCredential(key,env,'teacher-key-v1'):env.DEEPSEEK_API_KEY);value.lastSuccess=value.checkedAt}catch(error){value.errorCode=/^DRIVE_[A-Z_]+_[0-9]{3}$/.test(error.code||'')?error.code:'CLOUD_CONNECTION_FAILED'}
  await stateCall(env,'/system-check-put',{value});return value;
 }
-export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled([...(new Date(event.scheduledTime||Date.now()).getUTCHours()===1?[systemCheck(env),autoPauseStaleReplied(env,{head,document,storeSnapshot})]:[]),scheduledSnapshotCleanup(env,{drive,stateCall})]))},async fetch(request,env,ctx){try{
+export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled([...(new Date(event.scheduledTime||Date.now()).getUTCHours()===1?[systemCheck(env),autoPauseStaleReplied(env,{head,document,storeSnapshot})]:[]),scheduledSnapshotCleanup(env,{drive,stateCall}),...(new Date(event.scheduledTime||Date.now()).getUTCHours()===1?[refreshGithubWeekly(env,stateCall)]:[])]))},async fetch(request,env,ctx){try{
  const url=new URL(request.url),path=url.pathname,origin=request.headers.get('Origin');
  if(/^\/calligraphy-assets\/(?:sheng-[1-3]|lanting-[12]|shusu-[1-3]|hd-(?:sheng-[12]|lanting-[1-3]|shusu-[1-6]|(?:hanshi|jizhi)-[1-3])|full-(?:lanting|shusu|sheng-(?:0[1-9]|[12][0-9]|3[0-4]))|zi-(?:sheng-(?:0[1-9]|[12][0-9]|3[0-7])|lanting-(?:0[1-9]|[1-8][0-9]|9[0-8])|shusu-(?:0[1-9]|[1-8][0-9]|9[0-6])))\.jpg$/.test(path)&&['GET','HEAD'].includes(request.method)){
   const asset=await staticCode('https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+path,ctx);
@@ -250,6 +252,12 @@ const identity=await session(tokenFrom(request),env);if(!identity)return ['/', '
  if(path==='/private-recovery'&&identity.role!=='edit')return fail('请先进入个人模式',403);
  const privateAPI=path.startsWith('/api/private/');
  if(path==='/private'||privateAPI){if(identity.role!=='edit')return fail('请先进入个人模式',403);const grant=await privateGrant(request,env,identity,{stateCall});if(!grant&&privateAPI)return fail('请先输入私密空间密码',423);if(grant){identity.privateRoute=true;identity.privateUntil=grant.exp;identity.privateGrantId=grant.id;identity.privateVersion=grant.version}}
+ if(path==='/api/github-weekly'){
+  if(identity.role!=='edit')return fail('需要个人模式',403);
+  if(request.method!=='GET')return fail('无效请求',405);
+  const now=Date.now();
+  return json({week:githubWeek(now),reports:await refreshGithubWeekly(env,stateCall,now)});
+ }
  if(path==='/auth/owner/reconnect'&&request.method==='POST'){if(identity.role!=='edit')return fail('需要个人模式',403);return beginOwner(request,env,{stateCall,json,fail})}
  if(path==='/auth/downgrade'&&request.method==='POST'){await stateCall(env,'/private-grant-delete',{parent:identity.nonce});const token=await issueSession('read',env);const r=json({role:'read'},200,{'Set-Cookie':'__Host-louie='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=43200'});r.headers.append('Set-Cookie',privateLockCookie());return r}
  if(!allowed(identity.role,request.method))return fail('当前只有查看权限，请先通过管理员验证',403);
@@ -257,7 +265,7 @@ const identity=await session(tokenFrom(request),env);if(!identity)return ['/', '
  if(path.startsWith('/api/')||['/site-public.json','/travel-public.json'].includes(path)||path.startsWith('/travel-media/'))return await executeAPI(request,env,identity,privateAPI?path.replace('/api/private/','/api/'):path);
  if(path.startsWith('/site-files/')||path.includes('..')||path.includes('%'))return fail('不存在',404);
  const safe=path==='/naiwa.png'||path==='/'||path==='/private'||path==='/private-recovery'||/^\/[\w-]+\.(?:html|css|js|json|txt)$/.test(path)||path.startsWith('/travel-assets/')||path.startsWith('/vendor/');if(!safe)return fail('不存在',404);
- const protectedUI=new Set(['private-player-check.html','index.html','bootstrap.js','app.js','personal-ui.js','practice-ui.js','language-ui.js','studio-ui.js','profile-files-ui.js','algorithms-ui.js','travel-ui.js','travel-plan.js','access-ui.js','drive-core.js','teacher-ui.js','galaxy-ui.js','exam-research-ui.js','naiwa-ui.js','naiwa.png','responsive-ui.js','discipline-ui.js','private-space-ui.js','work-ui.js','cudy-catalog.json','private-media.js','private-photo-cache.js','upload-preparation.js','private-media-sw.js','daily-checklist-ui.js','site-search-ui.js','passkey-ui.js','vault-core.js','vault-data.js','vault-ui.js']);
+ const protectedUI=new Set(['private-player-check.html','index.html','bootstrap.js','app.js','personal-ui.js','practice-ui.js','language-ui.js','studio-ui.js','profile-files-ui.js','algorithms-ui.js','travel-ui.js','travel-plan.js','access-ui.js','drive-core.js','teacher-ui.js','galaxy-ui.js','github-weekly-ui.js','exam-research-ui.js','naiwa-ui.js','naiwa.png','responsive-ui.js','discipline-ui.js','private-space-ui.js','work-ui.js','cudy-catalog.json','private-media.js','private-photo-cache.js','upload-preparation.js','private-media-sw.js','daily-checklist-ui.js','site-search-ui.js','passkey-ui.js','vault-core.js','vault-data.js','vault-ui.js']);
  const name=path==='/'||path==='/private'||path==='/private-recovery'?'index.html':path.slice(1);
  const remote=protectedUI.has(name)?'private-ui/'+name:name;
  const assetURL='https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+'/'+remote;
