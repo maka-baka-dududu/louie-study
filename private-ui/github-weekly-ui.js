@@ -6,17 +6,11 @@
     timeZone:'Asia/Shanghai', month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit', hour12:false
   });
   let dialog, result, activeWeek = '', request, loadedAt = 0;
-  const previous = personalHome;
-  personalHome = function () {
-    const html = previous();
-    if (!owner()) return html;
-    const about = `<button class="home-gateway" onclick="go('about')">`;
-    return html.replace(about, `<button class="home-gateway" type="button" onclick="openGithubWeekly()">
-      <span class="home-gateway-icon" aria-hidden="true">☆</span>
-      <span class="home-gateway-copy"><strong>GitHub 开源周报</strong><span>本周涨星快的项目与中文速读。</span></span>
-      <span class="home-gateway-arrow" aria-hidden="true">↗</span>
-    </button>` + about);
-  };
+  window.githubWeeklyHomeEntry = () => owner() ? `<button class="home-gateway" type="button" onclick="openGithubWeekly()">
+    <span class="home-gateway-icon" aria-hidden="true">☆</span>
+    <span class="home-gateway-copy"><strong>GitHub 开源周报</strong><span>本周涨星快的项目与中文速读。</span></span>
+    <span class="home-gateway-arrow" aria-hidden="true">↗</span>
+  </button>` : '';
 
   function display() {
     const content = dialog.querySelector('[data-weekly-content]');
