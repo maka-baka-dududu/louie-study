@@ -50,8 +50,9 @@ const myClientEvStatuses=['进行中','待客户确认','已完成','已暂停']
 const myClientEmKinds=['客户来信','我方回复','内部协调'];
 const myClientRows=()=>state().myClients||[];
 const myClientAttOK=a=>a&&workIdOK(a.fileId)&&workTextOK(a.name,200)&&a.name.trim()&&(a.size===undefined||Number.isFinite(a.size)&&a.size>=0)&&(a.mime===undefined||workTextOK(a.mime,120));
-const myClientEmailOK=em=>em&&workIdOK(em.id)&&dateOK(em.date)&&myClientEmKinds.includes(em.kind)&&workTextOK(em.sender||'',200)&&workTextOK(em.subject,200)&&em.subject.trim()&&workTextOK(em.summary||'',1200)&&workTextOK(em.body||'',12000)&&(em.attachments===undefined||Array.isArray(em.attachments)&&em.attachments.length<=40&&em.attachments.every(myClientAttOK));
-const myClientEventOK=ev=>ev&&workIdOK(ev.id)&&workTextOK(ev.project,80)&&ev.project.trim()&&workTextOK(ev.title,160)&&ev.title.trim()&&myClientEvStatuses.includes(ev.status)&&dateOK(ev.date)&&workTextOK(ev.summary||'',4000)&&(ev.attachments===undefined||Array.isArray(ev.attachments)&&ev.attachments.length<=40&&ev.attachments.every(myClientAttOK))&&Array.isArray(ev.emails)&&ev.emails.length<=60&&ev.emails.every(myClientEmailOK);
+const myClientAttsOK=items=>items===undefined||Array.isArray(items)&&items.length<=40&&items.every(myClientAttOK);
+const myClientEmailOK=em=>em&&workIdOK(em.id)&&dateOK(em.date)&&myClientEmKinds.includes(em.kind)&&workTextOK(em.sender||'',200)&&workTextOK(em.subject,200)&&em.subject.trim()&&workTextOK(em.summary||'',1200)&&workTextOK(em.body||'',12000)&&myClientAttsOK(em.attachments);
+const myClientEventOK=ev=>ev&&workIdOK(ev.id)&&workTextOK(ev.project,80)&&ev.project.trim()&&workTextOK(ev.title,160)&&ev.title.trim()&&myClientEvStatuses.includes(ev.status)&&dateOK(ev.date)&&workTextOK(ev.summary||'',4000)&&myClientAttsOK(ev.attachments)&&Array.isArray(ev.emails)&&ev.emails.length<=60&&ev.emails.every(myClientEmailOK);
 const myClientLogOK=l=>l&&workIdOK(l.id)&&dateOK(l.date)&&myClientLogKinds.includes(l.kind)&&workTextOK(l.title,160)&&l.title.trim()&&workTextOK(l.content||'',6000);
 const myClientOK=r=>r&&workIdOK(r.id)&&workTextOK(r.name,120)&&r.name.trim()&&myClientRoles.includes(r.role)&&myClientStages.includes(r.stage)
  &&workTextOK(r.country||'',80)&&workTextOK(r.ownerNote||'',400)&&workTextOK(r.products||'',800)&&workTextOK(r.opportunities||'',600)
@@ -77,7 +78,7 @@ function contactOK(entry){
   &&(entry.questions===undefined||workTextOK(entry.questions,2000))
   &&workTextOK(entry.body,12000)&&sourceLinkOK(entry.source)
   &&(entry.inquiryFingerprint===undefined||inquiryFingerprintOK(entry.inquiryFingerprint))
-  &&(entry.attachments===undefined||myClientAttsOK(entry.attachments));
+  &&myClientAttsOK(entry.attachments);
 }
 function customerOK(row){
  return row&&workIdOK(row.id)&&workTextOK(row.name,120)&&row.name.trim()
