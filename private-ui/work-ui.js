@@ -426,7 +426,7 @@ function customerView(){
     const replyRaw=entry.recommendedReply||(replyAttachedToMail&&idx===latestIncomingIdx?selected.nextStep:'');
     const hasReply=Boolean(replyRaw&&parseNextStepParts(replyRaw).hasDraft);
     const autoOpen=hasReply&&idx===latestIncomingIdx&&selected.stage==='新询盘';
-    return `<details class="card work-comm-clean" ${autoOpen?'open':''}><summary><div class="work-comm-summary"><span class="work-kind-pill ${entry.kind==='我方回复'?'is-out':'is-in'}">${esc(entry.kind)}</span><b>${esc(entry.subject)}</b></div><div class="work-ev-meta">${hasReply?'<span style="color:#15803d;font-weight:600">✦ 含推荐回复</span>':''}${entry.attachments?.length?`<span>📎 ${entry.attachments.length}</span>`:''}<time class="work-comm-date">${entry.date}</time></div></summary>
+    return `<details id="work-search-inquiry-${esc(entry.id)}" class="card work-comm-clean" ${autoOpen?'open':''}><summary><div class="work-comm-summary"><span class="work-kind-pill ${entry.kind==='我方回复'?'is-out':'is-in'}">${esc(entry.kind)}</span><b>${esc(entry.subject)}</b></div><div class="work-ev-meta">${hasReply?'<span style="color:#15803d;font-weight:600">✦ 含推荐回复</span>':''}${entry.attachments?.length?`<span>📎 ${entry.attachments.length}</span>`:''}<time class="work-comm-date">${entry.date}</time></div></summary>
     <div class="work-comm-content">
      ${entry.questions?renderQuestionsBlock(entry.questions):''}
      ${entry.summary?`<div class="work-comm-lead">${linkifyMailLine(entry.summary).replace(/\n/g,'<br>')}</div>`:''}
@@ -1230,11 +1230,11 @@ function myClientsView(){
     const evAttMap=new Map();
     for(const a of [...(ev.attachments||[]),...ems.flatMap(em=>em.attachments||[])])if(a?.fileId&&!evAttMap.has(a.fileId))evAttMap.set(a.fileId,a);
     const allEvAtts=[...evAttMap.values()];
-    return `<details class="card work-comm-clean work-ev-card"><summary><div class="work-comm-summary"><span class="work-model-chip">${esc(ev.project)}</span><b>${esc(ev.title)}</b><span class="work-stage-badge ${myClientEvTone(ev.status)}">${esc(ev.status)}</span></div><div class="work-ev-meta"><span>${ems.length} 封邮件</span>${allEvAtts.length?`<span>📎 ${allEvAtts.length} 附件</span>`:''}<time class="work-comm-date">${ev.date}</time></div></summary>
+    return `<details id="work-search-event-${esc(ev.id)}" class="card work-comm-clean work-ev-card"><summary><div class="work-comm-summary"><span class="work-model-chip">${esc(ev.project)}</span><b>${esc(ev.title)}</b><span class="work-stage-badge ${myClientEvTone(ev.status)}">${esc(ev.status)}</span></div><div class="work-ev-meta"><span>${ems.length} 封邮件</span>${allEvAtts.length?`<span>📎 ${allEvAtts.length} 附件</span>`:''}<time class="work-comm-date">${ev.date}</time></div></summary>
      <div class="work-comm-content">
       ${ev.summary?`<div class="work-ev-summary"><span class="work-sec-label">事件进展与核心结论</span><p class="work-prose">${linkifyMailLine(ev.summary).replace(/\n/g,'<br>')}</p></div>`:''}
       ${allEvAtts.length?`<div class="work-ev-atts"><span class="work-sec-label">相关附件 · ${allEvAtts.length} 份（已存入私有云盘，点击查看/下载）</span>${renderAttachmentChips(allEvAtts)}</div>`:''}
-      ${ems.length?`<div class="work-ev-emails"><span class="work-sec-label">往来邮件记录 · ${ems.length} 封（按时间倒序，点击展开原文）</span>${ems.map(em=>`<details class="work-sub-mail"><summary><div class="work-comm-summary"><span class="work-kind-pill ${em.kind==='我方回复'?'is-out':em.kind==='内部协调'?'is-mid':'is-in'}">${esc(em.kind)}</span><b>${esc(em.subject)}</b></div><div class="work-ev-meta">${em.attachments?.length?`<span>📎 ${em.attachments.length}</span>`:''}<time class="work-comm-date">${em.date}</time></div></summary>
+      ${ems.length?`<div class="work-ev-emails"><span class="work-sec-label">往来邮件记录 · ${ems.length} 封（按时间倒序，点击展开原文）</span>${ems.map(em=>`<details id="work-search-mail-${esc(ev.id)}-${esc(em.id)}" class="work-sub-mail"><summary><div class="work-comm-summary"><span class="work-kind-pill ${em.kind==='我方回复'?'is-out':em.kind==='内部协调'?'is-mid':'is-in'}">${esc(em.kind)}</span><b>${esc(em.subject)}</b></div><div class="work-ev-meta">${em.attachments?.length?`<span>📎 ${em.attachments.length}</span>`:''}<time class="work-comm-date">${em.date}</time></div></summary>
        <div class="work-sub-mail-body">
         ${em.sender?`<div class="work-sub-mail-from">发件人：${linkifyMailLine(em.sender)}</div>`:''}
         ${em.summary?`<div class="work-comm-lead">${linkifyMailLine(em.summary).replace(/\n/g,'<br>')}</div>`:''}
@@ -1269,7 +1269,7 @@ function myClientsView(){
   ${eventsHtml}
   <section class="work-customer-history">
    <div class="work-customer-head"><h2>随手进展与跟学笔记 <small>${logs.length} 条</small></h2></div>
-   ${logs.map(l=>`<details class="card work-comm-clean" open><summary><div class="work-comm-summary"><span class="work-kind-pill ${l.kind==='跟学心得'?'is-out':'is-in'}">${esc(l.kind)}</span><b>${esc(l.title)}</b></div><time class="work-comm-date">${l.date}</time></summary>
+   ${logs.map(l=>`<details id="work-search-log-${esc(l.id)}" class="card work-comm-clean" open><summary><div class="work-comm-summary"><span class="work-kind-pill ${l.kind==='跟学心得'?'is-out':'is-in'}">${esc(l.kind)}</span><b>${esc(l.title)}</b></div><time class="work-comm-date">${l.date}</time></summary>
     <div class="work-comm-content">
      ${l.content?`<div class="work-comm-lead">${linkifyMailLine(l.content).replace(/\n/g,'<br>')}</div>`:''}
      <div class="actions work-comm-actions"><button type="button" class="work-ghost-btn" onclick="workMyClientLogForm('${l.id}')">编辑记录</button><button type="button" class="work-ghost-btn" onclick="workMyClientLogDelete('${l.id}')">删除</button></div>
@@ -1620,8 +1620,14 @@ window.workOdmDelete=async function(id){
  }catch(e){toast(e?.message||saveFailMsg())}
 };
 
-async function ensureCatalogLoaded(){
- if(catData||catLoading||typeof fetch!=='function')return;
+let catalogLoad;
+function ensureCatalogLoaded(){
+ if(catData)return Promise.resolve(catData);
+ if(catalogLoad)return catalogLoad;
+ catalogLoad=loadCatalog();
+ return catalogLoad;
+}
+async function loadCatalog(){
  catLoading=true;catError='';
  try{
   const tag=window.LouieAssetCommit||'';
@@ -1636,7 +1642,8 @@ async function ensureCatalogLoaded(){
   }
   catData=d;
  }catch(e){catError=e?.message||'产品规格库暂未加载'}
- finally{catLoading=false;if(tab==='catalog')render()}
+ finally{catLoading=false;catalogLoad=null;if(tab==='catalog')render()}
+ return catData;
 }
 window.workTriggerCatalogSync=async function(){
  if(!owner())return;
@@ -1901,6 +1908,7 @@ window.workOpenCatalogProduct=function(id){
  const quick=[
   ['产品大类',p.cat],
   ['处理器 CPU',p.cpu||'官网未单列'],
+  ...(verifiedCatalogChips[p.id]||[]),
   ['内存 RAM',p.ram||'官网未单列'],
   ['闪存 Flash',p.flash||'官网未单列'],
   ['无线规格',[p.wifiGen,p.wifiSpeeds].filter(Boolean).join(' · ')||'—'],
@@ -1934,7 +1942,7 @@ window.workOpenCatalogProduct=function(id){
     <textarea id="workCatDetailNote" rows="2" maxlength="2000" placeholder="自己记录这个型号的专属信息，比如：芯片 MT7981B、专为哪家客户开发、客制化差异、底价区间…（Ctrl/⌘+Enter 保存）" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();workCatalogSaveNote(${esc(JSON.stringify(p.id))},this.value,false)}">${esc(curNote)}</textarea>
     <div class="work-cat-chip-quick"><span>快捷标芯片：</span>${['芯片：MTK ','芯片：高通 Qualcomm ','芯片：博通 Broadcom ','芯片：瑞昱 Realtek ','芯片：达发 Airoha ','芯片：Intel '].map(t=>`<button type="button" class="work-ghost-btn" onclick="workCatalogAppendChip('workCatDetailNote',${esc(JSON.stringify(t))})">＋ ${esc(t.replace('芯片：','').trim())}</button>`).join('')}</div>
    </div>
-   <table class="work-kv-table" style="margin-bottom:16px"><tbody>${quick.map(([k,v])=>`<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table>
+   <table class="work-kv-table" style="margin-bottom:16px"><tbody>${quick.map(([k,v,source])=>`<tr><th>${esc(k)}</th><td>${esc(v)}${source?' · '+externalWorkLink(source,'芯片来源'):''}</td></tr>`).join('')}</tbody></table>
    <h3 style="margin:0 0 10px;font-size:15px">官网完整硬件与软件规格表</h3>
    ${secHtml}
    <div class="work-cat-doc-foot">
@@ -2185,14 +2193,35 @@ function overview(){
  return experienceView();
 }
 
-window.workOpenSearchRecord=function(kind,id){
+const verifiedCatalogChips={
+ 'wr1500-1-0':[['主控','瑞昱 Realtek RTL8197','https://download.axilogi.com/Cudy/Datasheet/WR1500.pdf#page=4']],
+ 'm3000-1-0':[['主控','联发科 MediaTek MT7981BA','https://openwrt.org/toh/views/toh_gluon_supported?s%5B%5D=release'],['Wi-Fi 芯片','联发科 MediaTek MT7976CN','https://openwrt.org/toh/views/toh_gluon_supported?s%5B%5D=release'],['2.5G 网口 PHY','瑞昱 Realtek RTL8221B','https://www.imcopex.shop/files/products/cudy-mesh-solution-m3000-3-pack-m3000-3pack-oem-m3000-3-pack-ean-6971690793258_de.pdf#page=1']]
+};
+window.workSearchCatalog=async function(){
+ if(!owner()||window.LouiePrivatePage)return [];
+ const data=await ensureCatalogLoaded();
+ if(!owner()||window.LouiePrivatePage)return [];
+ if(!data)throw Error('产品规格暂未读取');
+ return data.products.map(p=>({id:p.id,title:p.model,category:p.cat,spec:p.title,fields:[p._search,catalogNote(p.id)],chips:verifiedCatalogChips[p.id]||[]}));
+};
+function revealWorkSearch(id,withOriginal=false){
+ const record=document.getElementById(id);
+ if(!record)return;
+ for(let item=record;item;item=item.parentElement)if(item.tagName==='DETAILS')item.open=true;
+ if(withOriginal){const original=record.querySelector('.work-mail-fold,.work-mail-detail');if(original)original.open=true}
+ record.scrollIntoView({block:'center'});
+}
+window.workOpenSearchRecord=function(kind,id,detailId='',mailId=''){
  if(!owner()||window.LouiePrivatePage)return;
  const note=kind==='note'?state().notes.find(item=>item.id===id&&!item.archived):null;
  if(kind==='note'&&!note)return;
  openTrack(project);
  if(navigationProject!==project||page!=='track')return;
  window.workOpenCompany('');
- if(kind==='customer'){window.workOpenCompany('cudy');window.workTab('customers');window.workOpenCustomer(id);return}
+ if(kind==='customer'){window.workOpenCompany('cudy');window.workTab('customers');window.workOpenCustomer(id);if(detailId)revealWorkSearch('work-search-inquiry-'+detailId,true);return}
+ if(kind==='myClient'||kind==='myClientLog'){window.workOpenCompany('cudy');window.workTab('myClients');window.workOpenMyClient(id);if(detailId)revealWorkSearch(kind==='myClientLog'?'work-search-log-'+detailId:mailId?'work-search-mail-'+detailId+'-'+mailId:'work-search-event-'+detailId,!!mailId);return}
+ if(kind==='catalog'){window.workOpenCompany('cudy');window.workTab('catalog');return window.workOpenCatalogProduct(id)}
+ if(kind==='file'){window.workTab('files');return window.workPreviewMaterial(id)}
  if(kind==='odm'){window.workTab('odm');window.workOdmForm(id);return}
  if(kind==='knowledge'){
   window.workTab('knowledgeCards');
