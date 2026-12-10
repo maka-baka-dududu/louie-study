@@ -1,6 +1,8 @@
 import {getAIKey} from './teacher.mjs';
 
 const source = 'https://github.com/trending?since=weekly';
+const snapshotBase = 'https://raw.githubusercontent.com/maka-baka-dududu/louie-study/';
+const sourceHeaders = {'User-Agent':'Louie-Weekly-Open-Source-Digest', Accept:'text/html', 'Accept-Language':'en-US,en;q=0.9'};
 const day = 86_400_000;
 const names = /^[\w.-]+\/[\w.-]+$/;
 const categories = ['AI / Agent', '开发工具', '数据与基础设施', '网通与自托管', '其他'];
@@ -70,6 +72,38 @@ async function summarize(env, stateCall, projects) {
   };
 }
 
+async function readFeed(ref, week) {
+  const response = await fetch(snapshotBase + ref + '/github-weekly-feed.json', {
+    redirect:'error', signal:AbortSignal.timeout(6_000)
+  });
+  if (!response.ok) return null;
+  const report = await response.json();
+  const date = Date.parse(report?.collectedAt);
+  if (report?.week !== week || !Number.isFinite(date) || githubWeek(date) !== week || !Array.isArray(report.projects)) return null;
+  const projects = report.projects.slice(0,12).filter(project => project && typeof project.repo === 'string'
+    && names.test(project.repo) && !project.repo.includes('..') && Number.isSafeInteger(project.newStars) && project.newStars >= 0)
+    .map(project => ({
+      repo:project.repo, newStars:project.newStars, stars:Number.isSafeInteger(project.stars) ? project.stars : null,
+      language:compact(project.language,30), description:compact(project.description,230),
+      category:categories.includes(project.category) ? project.category : '',
+      summary:compact(project.summary,130), use:compact(project.use,100)
+    }));
+  return projects.length ? {week, collectedAt:report.collectedAt, overview:compact(report.overview,180), projects} : null;
+}
+
+async function collectReport(env, week) {
+  const pinned = typeof env.ASSET_COMMIT === 'string' && /^[a-f0-9]{40}$/.test(env.ASSET_COMMIT)
+    ? readFeed(env.ASSET_COMMIT, week).catch(() => null) : Promise.resolve(null);
+  const [seed, backup] = await Promise.all([pinned, readFeed('github-weekly-feed', week).catch(() => null)]);
+  if (seed?.overview) return seed;
+  if (backup) return backup;
+  const response = await fetch(source, {headers:sourceHeaders, redirect:'error', signal:AbortSignal.timeout(15_000)});
+  if (!response.ok) throw Error('GitHub HTTP ' + response.status);
+  const projects = parseGithubTrending(await response.text());
+  if (!projects.length) throw Error('GitHub Trending returned no readable repositories');
+  return {week, collectedAt:new Date().toISOString(), projects};
+}
+
 export async function refreshGithubWeekly(env, stateCall, now = Date.now()) {
   const week = githubWeek(now);
   const id = crypto.randomUUID();
@@ -82,18 +116,13 @@ export async function refreshGithubWeekly(env, stateCall, now = Date.now()) {
   if (!acquired) return reports;
   let report;
   try {
-    const response = await fetch(source, {
-      headers:{Accept:'text/html', 'Accept-Language':'en-US,en;q=0.9'},
-      redirect:'error', signal:AbortSignal.timeout(15_000)
-    });
-    if (!response.ok) throw Error('GitHub ' + response.status);
-    const projects = parseGithubTrending(await response.text());
-    if (!projects.length) throw Error('榜单没有可读取的项目');
-    const collectedAt = new Date().toISOString();
-    const enriched = await summarize(env, stateCall, projects).catch(() => null);
-    report = {week, collectedAt, projects, ...enriched};
-  } catch {
-    // Keep previous weeks available when GitHub is temporarily unavailable.
+    report = await collectReport(env, week);
+    if (!report.overview) {
+      const enriched = await summarize(env, stateCall, report.projects).catch(() => null);
+      report = {...report, ...enriched};
+    }
+  } catch (error) {
+    console.warn('github_weekly_source_failure', {week, reason:error.name, message:compact(error.message,120)});
   }
   return (await requestState('finish', {id, report})).reports;
 }

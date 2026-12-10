@@ -1,0 +1,127 @@
+{
+  "week": "2026-12-07",
+  "collectedAt": "2026-12-10T06:04:46.980Z",
+  "overview": "本地 AI 推理和编程助手工具上榜较多。界面生成、设计规范复用和跨平台远程桌面也值得一看。",
+  "projects": [
+    {
+      "repo": "stablyai/orca",
+      "newStars": 17969,
+      "stars": 170342,
+      "language": "TypeScript",
+      "description": "Orca lets you run a fleet of bots with your own subscription (e.g. Claude Code, Grok, Agy, Codex). Available on desktop, mobile and remote runtime.",
+      "category": "AI / Agent",
+      "summary": "集中管理多个 AI 编程助手，支持桌面、移动和远程环境。",
+      "use": "在几个开发任务之间切换，统一查看助手运行情况。"
+    },
+    {
+      "repo": "Niko1221/Strata",
+      "newStars": 8593,
+      "stars": 59116,
+      "language": "C++",
+      "description": "Big AI models on any consumer hardware: one-click install for Windows / Linux / Mac. Strata inference engine supports all Intel, AMD, Nvidia and Apple hardware.",
+      "category": "AI / Agent",
+      "summary": "让普通电脑本地运行大模型，覆盖 Windows、Linux 和 macOS。",
+      "use": "评估本地跑模型的门槛。"
+    },
+    {
+      "repo": "VoltAgent/awesome-design-md",
+      "newStars": 7360,
+      "stars": 138296,
+      "language": "",
+      "description": "A collection of DESIGN.md files analysis by popular brand design systems. Drop one into your project and let coding agents generate a matching UI.",
+      "category": "开发工具",
+      "summary": "整理不同产品的设计系统说明，供编程助手生成符合风格的界面。",
+      "use": "给网页原型提供可复用的设计规范。"
+    },
+    {
+      "repo": "thesysdev/openui",
+      "newStars": 6157,
+      "stars": 22174,
+      "language": "TypeScript",
+      "description": "The Open Standard for Generative UI",
+      "category": "开发工具",
+      "summary": "面向生成式界面的开放标准。",
+      "use": "了解 AI 生成界面的实现思路。"
+    },
+    {
+      "repo": "magnitudedev/magnitude",
+      "newStars": 4609,
+      "stars": 15218,
+      "language": "Rust",
+      "description": "Open source inference engine that spreads models across your GPU, RAM, and SSD so they run on everyday Macs and PCs. Works on Apple Silicon, NVIDIA, AMD, Intel, or just a CPU.",
+      "category": "AI / Agent",
+      "summary": "在 GPU、内存和 SSD 间分配模型资源，降低本地运行大模型的硬件门槛。",
+      "use": "显存较小的电脑上尝试本地推理。"
+    },
+    {
+      "repo": "tt-a1i/archify",
+      "newStars": 4378,
+      "stars": 107041,
+      "language": "JavaScript",
+      "description": "Turn any idea, plan, or codebase into an interactive diagram or one-page answer: 10 diagram types, Architecture Diagnosis, Story video and PR walkthroughs. An Agent Skill for Claude Code, Codex, Cursor and more.",
+      "category": "开发工具",
+      "summary": "把想法、计划和代码库转成图解或单页说明。",
+      "use": "讲清系统结构、评审修改或梳理项目。"
+    },
+    {
+      "repo": "mvanhorn/last30days-skill",
+      "newStars": 3451,
+      "stars": 82923,
+      "language": "Python",
+      "description": "The #1 agentic social search engine. AI agent skill that researches any topic across Reddit, X, YouTube, TikTok, HN, Polymarket & 15+ sources.",
+      "category": "AI / Agent",
+      "summary": "让 AI 助手跨多个社区收集近期公开讨论。",
+      "use": "快速找技术话题和社区反馈的线索。"
+    },
+    {
+      "repo": "andrewyng/openworker",
+      "newStars": 2660,
+      "stars": 22645,
+      "language": "Python",
+      "description": "",
+      "category": "其他",
+      "summary": "周榜暂无仓库简介，具体用途可打开仓库查看。",
+      "use": ""
+    },
+    {
+      "repo": "Infisical/infisical",
+      "newStars": 2562,
+      "stars": 33552,
+      "language": "TypeScript",
+      "description": "Infisical is the open-source platform for securing secrets, certificates, access, and AI Agents.",
+      "category": "数据与基础设施",
+      "summary": "集中管理密钥、证书和访问权限。",
+      "use": "给团队和应用管理凭据。"
+    },
+    {
+      "repo": "jesdga95/basalt",
+      "newStars": 2308,
+      "stars": 5246,
+      "language": "C++",
+      "description": "Local inference engine optimized for NVIDIA Blackwell",
+      "category": "AI / Agent",
+      "summary": "面向 NVIDIA Blackwell 优化的本地推理引擎。",
+      "use": "了解这类显卡上的本地推理方案。"
+    },
+    {
+      "repo": "kunkundi/crossdesk",
+      "newStars": 2241,
+      "stars": 13164,
+      "language": "C++",
+      "description": "A lightweight, cross-platform remote desktop software with support for Web Client access | 一款支持 Web 客户端访问的轻量级跨平台远程桌面软件。",
+      "category": "网通与自托管",
+      "summary": "跨平台远程桌面工具，支持从网页客户端连接。",
+      "use": "在不同操作系统之间远程协助。"
+    },
+    {
+      "repo": "cursor/plugins",
+      "newStars": 1758,
+      "stars": 22853,
+      "language": "TypeScript",
+      "description": "Cursor plugin specification and official plugins",
+      "category": "开发工具",
+      "summary": "汇集 Cursor 插件规范和官方插件。",
+      "use": "了解插件结构和官方实现示例。"
+    }
+  ]
+}

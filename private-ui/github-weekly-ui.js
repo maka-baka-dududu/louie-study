@@ -43,11 +43,26 @@
   function load() {
     if (request) return;
     dialog.querySelector('[data-weekly-content]').innerHTML = '<p role="status">正在读取 GitHub 周报…</p>';
-    request = fetch('/api/github-weekly', {cache:'no-store'}).then(response => {
-      if (!response.ok) throw Error('周报暂时无法加载');
-      return response.json();
-    }).then(data => { result = data; loadedAt = Date.now(); }).catch(() => { result = undefined; })
-      .finally(() => { request = undefined; if (dialog.open) display(); });
+    const read = url => fetch(url, {cache:'no-store'}).then(response => response.ok ? response.json() : null).catch(() => null);
+    const backend = read('/api/github-weekly');
+    request = read('/github-weekly-feed.json').then(async seed => {
+      const shanghai = new Date(Date.now() + 8 * 3_600_000);
+      shanghai.setUTCDate(shanghai.getUTCDate() - ((shanghai.getUTCDay() + 6) % 7));
+      const week = shanghai.toISOString().slice(0,10);
+      const currentSeed = seed?.week === week && seed.projects?.length ? seed : null;
+      if (currentSeed) {
+        result = {week, reports:[currentSeed]};
+        if (dialog.open) display();
+      }
+      const data = await backend;
+      if (data?.reports) {
+        result = {...data, reports: currentSeed && !data.reports.some(report => report.week === week)
+          ? [currentSeed, ...data.reports] : data.reports};
+      } else if (!currentSeed) {
+        result = undefined;
+      }
+      loadedAt = Date.now();
+    }).finally(() => { request = undefined; if (dialog.open) display(); });
   }
 
   window.openGithubWeekly = function () {
