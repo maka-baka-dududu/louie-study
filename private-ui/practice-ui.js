@@ -48,7 +48,7 @@ async function toggleMetronome(){if(metro.running){stopMetronome();render();retu
 function metroSchedule(){if(!metro.running||!metro.ctx)return;const ctx=metro.ctx,m=db.practice.metronome,step=60/m.bpm/m.subdivision;let count=0;if(metro.next<ctx.currentTime-0.1)metro.next=ctx.currentTime+0.03;while(metro.next<ctx.currentTime+0.1&&count++<12){const tick=metro.tick++,beat=Math.floor(tick/m.subdivision)%m.beats,isMain=tick%m.subdivision===0,osc=ctx.createOscillator(),gain=ctx.createGain();osc.type='sine';osc.frequency.value=isMain?(beat===0?1200:850):600;gain.gain.setValueAtTime(0.0001,metro.next);gain.gain.exponentialRampToValueAtTime(Math.max(0.0001,m.volume*(isMain?1:0.38)),metro.next+0.002);gain.gain.exponentialRampToValueAtTime(0.0001,metro.next+0.035);osc.connect(gain);gain.connect(ctx.destination);metro.nodes.add(osc);osc.onended=()=>{metro.nodes.delete(osc);osc.disconnect();gain.disconnect()};osc.start(metro.next);osc.stop(metro.next+0.04);if(isMain){const gen=metro.generation;const timer=setTimeout(()=>{metro.timeouts.delete(timer);if(gen===metro.generation&&metro.running){metro.beat=beat;updateMetronomeBeat(beat)}},Math.max(0,(metro.next-ctx.currentTime)*1000));metro.timeouts.add(timer)}metro.next+=step}}
 function updateMetronomeBeat(beat){document.querySelectorAll('#metroBeats i').forEach((node,i)=>node.classList.toggle('on',metro.running&&i===beat))}
 function stopMetronome(){metro.generation++;metro.running=false;clearInterval(metro.interval);metro.interval=null;for(const t of metro.timeouts)clearTimeout(t);metro.timeouts.clear();for(const node of metro.nodes){try{node.stop()}catch(_){}try{node.disconnect()}catch(_){}}metro.nodes.clear();const ctx=metro.ctx;metro.ctx=null;if(ctx)ctx.close().catch(()=>{});updateMetronomeBeat(-1);const button=$('#metroToggle');if(button)button.textContent='开始节拍';const state=$('#metroState');if(state)state.textContent='已停止'}
-function englishPracticeView(){const p=practicePrompt(),draft=db.practice.drafts[p?.id]||{};return `<div class="pagehead"><div><h1>口语练习</h1></div><button class="primary" onclick="speakingPromptForm()">＋ 自建练习题</button></div>${window.englishCoachPanel?.()||''}${!p?`<section class="card"><h2>先选一个题目</h2><p class="muted">这些是练习提示，不是官方雅思题库。</p><div class="speaking-starters">${speakingStarters.map((s,i)=>`<button onclick="useSpeakingStarter(${i})"><span class="tag">${esc(s.type)}</span><b>${esc(s.title)}</b><small>${s.seconds} 秒作答</small></button>`).join('')}</div></section>`:`<div class="practice-layout"><section class="card"><div class="practice-select-row"><label>练习题<select aria-label="口语练习题" onchange="selectPracticePrompt(this.value)">${db.practice.prompts.filter(x=>!x.archived).map(x=>`<option value="${x.id}" ${x.id===p.id?'selected':''}>${esc(x.title)}</option>`).join('')}</select></label><button onclick="speakingPromptForm('${p.id}')">编辑</button></div><span class="tag">${esc(p.type)}</span><h2 class="speaking-question">${esc(p.title)}</h2><p class="speaking-prompt">${esc(p.prompt)}</p><p class="muted practice-caption">建议作答 ${p.seconds} 秒。先说一遍，再回听或整理文字。</p><div class="actions"><b class="practice-clock" id="practiceClock">${practiceClock(practiceElapsed())}</b><button id="practiceTimerToggle" onclick="togglePracticeTimer()">${practiceTimer?'暂停计时':'开始计时'}</button></div><div class="practice-recorder"><div class="actions"><button class="${capture.state==='recording'?'recording':'primary'}" onclick="${capture.state==='recording'?'stopSpeakingRecording()':'startSpeakingRecording()'}" ${['requesting','stopping'].includes(capture.state)?'disabled':''}>${capture.state==='recording'?'■ 停止录音':capture.state==='requesting'?'等待麦克风…':capture.state==='stopping'?'正在整理录音…':'● 开始录音'}</button><span id="speakingRecordingClock" class="muted">${capture.state==='recording'?practiceClock((performance.now()-capture.started)/1000):''}</span>${capture.blob?'<button onclick="discardSpeakingRecording()">丢弃录音</button>':''}</div>${capture.url?`<audio controls preload="metadata" src="${esc(capture.url)}" aria-label="本次录音回听"></audio>`:''}${capture.error?`<p class="practice-error">${esc(capture.error)}</p>`:''}<small class="muted">录音保存到资料后会同步私人云端。也可在保存时选择已有音频。</small></div></section><section class="card"><h2>整理这一次的表达</h2><label>作答文字<textarea id="speakingText" aria-label="口语作答文字" maxlength="6000" placeholder="写下刚才说的内容，或先列出想表达的要点。">${esc(draft.text||'')}</textarea></label><label>回听后的发现<textarea id="speakingReview" aria-label="回听后的发现" maxlength="2000" placeholder="例如：重复用了很多 very，过去时不稳定。">${esc(draft.review||'')}</textarea></label><label>下次只改进一件事<input id="speakingNext" aria-label="下次改进" maxlength="240" value="${esc(draft.nextFocus||'')}"></label><div class="actions"><button class="primary" onclick="speakingLogForm()" ${['recording','requesting','stopping'].includes(capture.state)?'disabled':''}>保存本次练习</button><button onclick="askSpeakingAI()">带文字问 AI</button></div></section></div>`}<details class="card"><summary>更多练习提示 / 已归档</summary><div class="speaking-starters">${speakingStarters.map((s,i)=>`<button onclick="useSpeakingStarter(${i})">${esc(s.title)}</button>`).join('')}</div>${db.practice.prompts.filter(x=>x.archived).map(x=>`<div class="row"><b>${esc(x.title)}</b><button onclick="restorePracticeItem('prompt','${x.id}')">恢复</button></div>`).join('')}</details>${practiceHistory('english',p?.id)}`}
+function englishPracticeView(){const p=practicePrompt(),draft=db.practice.drafts[p?.id]||{};return `<div class="pagehead"><div class="speaking-heading"><h1>口语练习</h1><button type="button" onclick="openTrack('english')">← 返回英语学习</button></div><button class="primary" onclick="speakingPromptForm()">＋ 自建练习题</button></div>${window.englishCoachPanel?.()||''}${!p?`<section class="card"><h2>先选一个题目</h2><p class="muted">这些是练习提示，不是官方雅思题库。</p><div class="speaking-starters">${speakingStarters.map((s,i)=>`<button onclick="useSpeakingStarter(${i})"><span class="tag">${esc(s.type)}</span><b>${esc(s.title)}</b><small>${s.seconds} 秒作答</small></button>`).join('')}</div></section>`:`<div class="practice-layout"><section class="card"><div class="practice-select-row"><label>练习题<select aria-label="口语练习题" onchange="selectPracticePrompt(this.value)">${db.practice.prompts.filter(x=>!x.archived).map(x=>`<option value="${x.id}" ${x.id===p.id?'selected':''}>${esc(x.title)}</option>`).join('')}</select></label><button onclick="speakingPromptForm('${p.id}')">编辑</button></div><span class="tag">${esc(p.type)}</span><h2 class="speaking-question">${esc(p.title)}</h2><p class="speaking-prompt">${esc(p.prompt)}</p><p class="muted practice-caption">建议作答 ${p.seconds} 秒。先说一遍，再回听或整理文字。</p><div class="actions"><b class="practice-clock" id="practiceClock">${practiceClock(practiceElapsed())}</b><button id="practiceTimerToggle" onclick="togglePracticeTimer()">${practiceTimer?'暂停计时':'开始计时'}</button></div><div class="practice-recorder"><div class="actions"><button class="${capture.state==='recording'?'recording':'primary'}" onclick="${capture.state==='recording'?'stopSpeakingRecording()':'startSpeakingRecording()'}" ${['requesting','stopping'].includes(capture.state)?'disabled':''}>${capture.state==='recording'?'■ 停止录音':capture.state==='requesting'?'等待麦克风…':capture.state==='stopping'?'正在整理录音…':'● 开始录音'}</button><span id="speakingRecordingClock" class="muted">${capture.state==='recording'?practiceClock((performance.now()-capture.started)/1000):''}</span>${capture.blob?'<button onclick="discardSpeakingRecording()">丢弃录音</button>':''}</div>${capture.url?`<audio controls preload="metadata" src="${esc(capture.url)}" aria-label="本次录音回听"></audio>`:''}${capture.error?`<p class="practice-error">${esc(capture.error)}</p>`:''}<small class="muted">录音保存到资料后会同步私人云端。也可在保存时选择已有音频。</small></div></section><section class="card"><h2>整理这一次的表达</h2><label>作答文字<textarea id="speakingText" aria-label="口语作答文字" maxlength="6000" placeholder="写下刚才说的内容，或先列出想表达的要点。">${esc(draft.text||'')}</textarea></label><label>回听后的发现<textarea id="speakingReview" aria-label="回听后的发现" maxlength="2000" placeholder="例如：重复用了很多 very，过去时不稳定。">${esc(draft.review||'')}</textarea></label><label>下次只改进一件事<input id="speakingNext" aria-label="下次改进" maxlength="240" value="${esc(draft.nextFocus||'')}"></label><div class="actions"><button class="primary" onclick="speakingLogForm()" ${['recording','requesting','stopping'].includes(capture.state)?'disabled':''}>保存本次练习</button><button onclick="askSpeakingAI()">带文字问 AI</button></div></section></div>`}<details class="card"><summary>更多练习提示 / 已归档</summary><div class="speaking-starters">${speakingStarters.map((s,i)=>`<button onclick="useSpeakingStarter(${i})">${esc(s.title)}</button>`).join('')}</div>${db.practice.prompts.filter(x=>x.archived).map(x=>`<div class="row"><b>${esc(x.title)}</b><button onclick="restorePracticeItem('prompt','${x.id}')">恢复</button></div>`).join('')}</details>${practiceHistory('english',p?.id)}`}
 function useSpeakingStarter(i){const s=speakingStarters[i];if(!s)return;if(!canChangeSpeakingPrompt())return;const existing=db.practice.prompts.find(p=>p.starter===i);if(existing){existing.archived=false;practicePromptId=existing.id}else{if(db.practice.prompts.length>=300)return toast('练习题最多300个。');const p={...s,id:uid(),starter:i,archived:false};db.practice.prompts.push(p);practicePromptId=p.id}resetPracticeTimer();save();render()}
 function canChangeSpeakingPrompt(){if(['recording','ready','requesting','stopping'].includes(capture.state)){if(!confirm('切换题目会丢弃尚未保存的录音，继续？'))return false;discardSpeakingRecording(true)}flushPracticeDraft();return true}
 function selectPracticePrompt(id){if(!canChangeSpeakingPrompt()){render();return}practicePromptId=id;resetPracticeTimer();render()}
@@ -312,10 +312,10 @@ render();window.LouiePracticeReady=true;
             <small class="coach-note">${mic?'语音由浏览器转写，可能使用浏览器的在线语音服务。':''}提交后，AI 根据文字点评表达。</small>`}
           ${current.chatId&&!current.busy?`<div class="coach-actions"><button type="button" onclick="EnglishCoach.openHistory()">查看本次问答</button>${finished?`<button type="button" onclick="EnglishCoach.restart()">再练一次</button>`:''}</div>`:''}
         </div>
-        <aside class="coach-terms"><h3>这轮会用到的词</h3>
+        <div class="coach-terms" role="region" aria-label="本轮词汇和示范"><h3>这轮会用到的词</h3>
           ${topic.terms.map((name,i)=>{const [meaning,example]=terms[name];return `<details><summary><b>${esc(name)}</b><span>${esc(meaning)}</span></summary><p lang="en">${esc(example)}</p><div class="coach-actions"><button type="button" onclick="EnglishCoach.listenTerm(${i})">听例句</button><button type="button" onclick="EnglishCoach.collect(${i})">加入每日句子</button></div></details>`}).join('')}
           <details class="coach-model"><summary>先看一句示范</summary><p lang="en">${esc(topic.model)}</p><button type="button" onclick="EnglishCoach.listenModel()">听示范</button></details>
-        </aside>
+        </div>
       </div>
     </section>`;
   }
@@ -441,13 +441,18 @@ render();window.LouiePracticeReady=true;
   document.addEventListener('input',event=>{if(event.target.id==='coachAnswer'&&edit())session().answer=event.target.value});
   const previousGo=go;
   go=function(target){
-    if(target!==page&&root()&&recognition)stopDictation();
-    return previousGo(target);
+    const leaving=target!==page&&root();
+    const result=previousGo(target);
+    if(leaving&&!root()){
+      if(recognition)stopDictation();
+      window.speechSynthesis?.cancel();
+    }
+    return result;
   };
   window.addEventListener('pagehide',()=>{if(recognition)stopDictation()});
   window.englishCoachPanel=panel;
   window.EnglishCoach={
-    select(i){if(!edit()||!drills[i]||i===drillIndex)return;if(recognition)stopDictation();drillIndex=i;dictationStatus='';paint()},
+    select(i){if(!edit()||!drills[i]||i===drillIndex)return;if(recognition)stopDictation();window.speechSynthesis?.cancel();drillIndex=i;dictationStatus='';paint();root()?.querySelector('.coach-scenes [aria-pressed="true"]')?.focus({preventScroll:true})},
     submit,dictate,
     collect(i){const name=drill().terms[i], entry=terms[name];if(entry)openSentenceDraft(entry[1],entry[2],name+' · '+entry[0])},
     collectFeedback(i){openSentenceDraft(session().turns[i]?.natural,'','来自口语陪练 · '+drill().title)},
@@ -468,9 +473,24 @@ render();window.LouiePracticeReady=true;
   .coach-head p,.coach-goal,.coach-note,.coach-status{color:var(--muted);margin:6px 0}
   .coach-count{color:var(--muted);font-size:13px}
   .coach-scenes{margin-bottom:16px}
-  .coach-scenes button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink,#fff);border-color:var(--accent)}
+  .coach-scenes button[aria-pressed="true"]{background:var(--ink);color:var(--paper);border-color:var(--ink);font-weight:650;box-shadow:none}
   .coach-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,34%);gap:18px}
-  .coach-practice,.coach-terms{min-width:0}
+  .coach-practice,.coach-terms{min-width:0;overflow-wrap:anywhere}
+  .coach .coach-terms{align-self:start;background:var(--bg);color:var(--ink);border:1px solid var(--line);padding:16px;border-radius:14px}
+  .coach .coach-terms h3{font-size:15px;margin-bottom:6px}
+  .coach .coach-terms details:last-child{border:0;padding-bottom:0}
+  .coach .coach-terms summary,.coach .coach-terms summary b{color:var(--ink);cursor:pointer}
+  .coach .coach-terms summary span{margin-left:16px}
+  .coach button{white-space:normal;max-width:100%}
+  .coach .coach-input,.coach .coach-input textarea{display:block;width:100%;min-width:0}
+  .coach .coach-question p,.coach .coach-example p{flex:1 1 220px;min-width:0}
+  .coach .coach-status:empty{display:none}
+  .coach .coach-note{margin-top:12px}
+  .coach .coach-actions{margin-top:10px}
+  .coach .coach-scenes button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+  .speaking-heading{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+  .speaking-heading button{font-size:13px;padding:6px 10px}
+  @media(max-width:560px){.speaking-heading{flex-direction:column-reverse;align-items:flex-start;gap:8px}.coach-scenes button{padding:8px 10px;font-size:13px}.coach .coach-terms{padding:12px}}
   .coach-question,.coach-example{justify-content:space-between;padding:10px 12px;background:var(--bg);border-radius:10px;margin:10px 0}
   .coach-question p,.coach-example p{margin:0;line-height:1.55}
   .coach-input textarea{min-height:85px;resize:vertical}
@@ -479,7 +499,7 @@ render();window.LouiePracticeReady=true;
   .coach-status{min-height:20px}
   .coach-note{display:block;font-size:12px}
   .coach-your-turn{color:var(--muted)}
-  @media(max-width:650px){.coach-grid{grid-template-columns:minmax(0,1fr)}}
+  @media(max-width:1100px){.coach-grid{grid-template-columns:minmax(0,1fr)}}
   `;
   document.head.append(style);
 })();
