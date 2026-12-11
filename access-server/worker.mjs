@@ -1,3 +1,4 @@
+import {manageMeetings,sharedStorage,teamMeetings} from './shared-meetings.mjs';
 import {meetingMinutes} from './meeting-minutes.mjs';
 import {githubWeek,githubWeeklyStorage,refreshGithubWeekly} from './github-weekly.mjs';
 import {teamAttachmentRoute} from './team-attachment.mjs';
@@ -33,6 +34,7 @@ export class AccessState{
  async fetch(request){const path=new URL(request.url).pathname;
   if(path==='/execute-api'){try{const identity=JSON.parse(request.headers.get('X-Louie-Internal-Identity')||'null'),target=request.headers.get('X-Louie-Internal-Path')||'';if(!identity||!['read','edit'].includes(identity.role)||typeof identity.nonce!=='string'||!Number.isSafeInteger(identity.exp)||identity.version!==(this.env.AUTH_VERSION||'1')||identity.exp<=Math.floor(Date.now()/1000)||!allowed(identity.role,request.method))return fail('内部授权无效',403);if(!target.startsWith('/api/')&&!['/site-public.json','/travel-public.json'].includes(target)&&!target.startsWith('/travel-media/'))return fail('无效接口',404);if(identity.privateRoute){const grant=await this.ctx.storage.get('private-grant:'+identity.nonce),meta=await this.ctx.storage.get('private-auth');if(identity.role!=='edit'||!grant||grant.id!==identity.privateGrantId||grant.exp!==identity.privateUntil||grant.exp<=Date.now()||meta?.version!==identity.privateVersion)return fail('请重新解锁私密空间',423)}const localEnv={...this.env,snapshotCache:this.snapshotCache,ACCESS_STATE:{idFromName:()=>0,get:()=>({fetch:(url,opt)=>this.fetch(new Request(url,opt))})}};return await api(request,localEnv,identity,target)}catch(error){return json({error:'云端处理暂未完成，已上传文件保留',code:/^DRIVE_[A-Z_]+_[0-9]{3}$/.test(error.code||'')?error.code:'PRIVATE_STORAGE_UNAVAILABLE'},503)}}
   const body=await request.json();
+  if(path==='/shared-minutes')return sharedStorage(body,this.ctx.storage,json);
   if(path==='/github-weekly-begin'||path==='/github-weekly-finish')return githubWeeklyStorage(path,body,this.ctx.storage,json);
   if(path==='/rate'){return this.ctx.storage.transaction(async tx=>{const key='rate:'+body.key,now=Date.now();let slot=await tx.get(key);if(!slot||now-slot.start>900000)slot={start:now,count:0};if(slot.count>=8)return json({allowed:false});slot.count++;await tx.put(key,slot);return json({allowed:true})})}
   if(path==='/private-grant-get')return json(await this.ctx.storage.get('private-grant:'+body.parent)||null);
@@ -150,6 +152,7 @@ async function api(request,env,identity,path){const current=await head(env);if(c
   if(path.endsWith('/update')&&identity.role!=='edit')return fail('访客模式不能调用 AI',403);
   return examResearchRoute(request,env,identity,path,{json,fail,drive,driveToken,stateCall,readJSON},(await document(env,current)).data.settings);
  }
+ if(path==='/api/work/shared-meetings')return manageMeetings(request,identity,env,{fail,stateCall,readJSON});
  if(path==='/api/work/meeting-minutes')return meetingMinutes(request,env,identity,{json,fail,stateCall,readJSON});
  if(path==='/api/work/inquiry-assist')return inquiryAssistRoute(request,env,identity,{json,fail,stateCall,readJSON});
  if(path==='/api/work/inquiry-inbox')return inquiryInboxRoute(request,env,identity,{json,fail,head,document,storeSnapshot,readJSON});
@@ -231,6 +234,7 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled(
  const publicAsset=/^\/(?:vendor|travel-assets)\//.test(path)||['/judge-host.html','/judge-host.js','/judge-worker.js'].includes(path);
  if(publicAsset&&['GET','HEAD','OPTIONS'].includes(request.method)&&!path.includes('..')&&!path.includes('%')){if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET, HEAD, OPTIONS'}});const r=await fetch(env.SITE_ORIGIN+env.SITE_PREFIX+path.slice(1)+url.search,{redirect:'manual'});
  const h=new Headers(r.headers);h.set('Access-Control-Allow-Origin','*');h.set('Cross-Origin-Resource-Policy','cross-origin');h.delete('Set-Cookie');return new Response(request.method==='HEAD'?null:r.body,{status:r.status,headers:h})}
+ if(path==='/api/team-meetings')return teamMeetings(request,env,{stateCall,json});
  if(path==='/api/team-mail-attachments/ticket'||path==='/team-mail-attachment')return await teamAttachmentRoute(request,env,{head,document,drive,readJSON});
  if(origin&&origin!==url.origin)return fail('不允许此来源',403);
  if(path==='/passkey-ui.js'&&request.method==='GET'){const r=await staticCode('https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+'/private-ui/passkey-ui.js',ctx);return new Response(r.body,{status:r.status,headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})}

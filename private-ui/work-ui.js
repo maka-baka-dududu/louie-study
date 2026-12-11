@@ -2187,7 +2187,7 @@ function view(){
    :tab==='catalog'
     ?'<div><h1>Cudy 产品规格库</h1></div>'
     :`<div><span class="eyebrow">WORKSPACE</span><h1>工作 <span>/ ${esc(section)}</span></h1></div>`;
- return `<section class="work-shell"><div class="work-heading">${headingHtml}<div class="actions">${tab==='meeting'?'<button type="button" onclick="workWeeklyMeeting()">周二 14:00 · AI 纪要</button>':''}${action}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():tab==='catalog'?catalogView():recordList()}</div>`}</section>`;
+ return `<section class="work-shell"><div class="work-heading">${headingHtml}<div class="actions">${tab==='meeting'?'<button type="button" onclick="workWeeklyMeeting()">周二 14:00 · AI 纪要</button><button type="button" onclick="workManageMeetings()">管理分享</button>':''}${action}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():tab==='catalog'?catalogView():recordList()}</div>`}</section>`;
 }
 function overview(){
  return experienceView();
@@ -2337,7 +2337,37 @@ window.workKnowledgeForm=function(id='',noteId=''){
  };
 };
 
-function recordCard(n){return `<details class="card work-note" id="work-note-${esc(n.id)}"><summary><span><b>${esc(n.title)}</b><small>${esc(n.date)} · ${kinds[n.kind]} · ${esc(companyName(n.companyId))}</small></span></summary>${n.content?`<p class="session-note">${esc(n.content)}</p>`:''}${n.actions?`<div class="work-actions"><b>后续行动</b><p class="session-note">${esc(n.actions)}</p></div>`:''}<div class="actions">${n.kind==='study'?`<button type="button" onclick="workKnowledgeForm('', '${n.id}')">＋ 提炼卡片</button>`:''}<button onclick="workNoteForm('${n.id}')">编辑</button><button onclick="archiveWorkNote('${n.id}',true)">移至回收站</button></div></details>`}
+window.workShareMeeting=async function(id){
+ if(!owner())return;
+ const n=state().notes.find(x=>x.id===id&&!x.archived&&x.kind==='meeting');
+ if(!n||!n.content.trim()){toast('请先保存会议正文');return}
+ if(!confirm('将「'+n.title+'」的日期、标题、正文和后续行动发布到 ODM，所有团队成员可见。再次发布会更新同一条。个人站的后续编辑或删除不会改变已发布的副本，请在「管理分享」中撤回。'))return;
+ await changeMeetingShare({op:'publish',id:n.id,date:n.date,title:n.title,content:n.content,actions:n.actions});
+};
+async function changeMeetingShare(value){
+ try{
+  const r=await fetch('/api/work/shared-meetings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...value,confirmed:true})});
+  const data=await r.json();
+  if(!r.ok||!data.ok)throw Error(data.error||'未完成，请重试');
+  toast(value.op==='remove'?'已从 ODM 撤回':'会议纪要已发布至 ODM');return true;
+ }catch(e){toast(e.message||'操作失败，请重试');return false}
+}
+window.workManageMeetings=async function(){
+ if(!owner())return;
+ show('<h2>已分享至 ODM</h2><div id="sharedMeetingList">正在读取…</div>');
+ const list=document.querySelector('#sharedMeetingList');
+ try{
+  const r=await fetch('/api/work/shared-meetings',{cache:'no-store'}),data=await r.json();
+  if(!r.ok||!Array.isArray(data.meetings))throw Error();
+  list.innerHTML=data.meetings.map(n=>`<details class="card"><summary>${esc(n.date)} · ${esc(n.title)}</summary><p class="session-note">${esc(n.content)}</p><p class="session-note">${esc(n.actions)}</p><button data-withdraw="${esc(n.id)}">从 ODM 撤回</button></details>`).join('')||'还没有分享的会议记录。';
+  list.onclick=async e=>{
+   const id=e.target.dataset.withdraw;
+   if(!id||!confirm('撤回这份团队纪要？个人站原件将保留。'))return;
+   if(await changeMeetingShare({op:'remove',id})&&list.isConnected)window.workManageMeetings();
+  };
+ }catch{list.textContent='读取失败，请稍后重试。'}
+};
+function recordCard(n){return `<details class="card work-note" id="work-note-${esc(n.id)}"><summary><span><b>${esc(n.title)}</b><small>${esc(n.date)} · ${kinds[n.kind]} · ${esc(companyName(n.companyId))}</small></span></summary>${n.content?`<p class="session-note">${esc(n.content)}</p>`:''}${n.actions?`<div class="work-actions"><b>后续行动</b><p class="session-note">${esc(n.actions)}</p></div>`:''}<div class="actions">${n.kind==='study'?`<button type="button" onclick="workKnowledgeForm('', '${n.id}')">＋ 提炼卡片</button>`:''}${n.kind==='meeting'&&!n.archived?`<button type="button" onclick="workShareMeeting('${n.id}')">分享至 ODM</button>`:''}<button onclick="workNoteForm('${n.id}')">编辑</button><button onclick="archiveWorkNote('${n.id}',true)">移至回收站</button></div></details>`}
 const matchesQuery=n=>!query||[n.title,n.content,n.actions,n.fileName,n.note].filter(Boolean).join('\n').toLowerCase().includes(query.toLowerCase());
 function recordList(){const rows=sorted(notes().filter(n=>n.kind===tab&&matchesQuery(n)));return rows.map(recordCard).join('')+(rows.length?'':'<section class="card empty">'+(query?'没有找到匹配记录。':'还没有'+kinds[tab]+'。')+'</section>')}
 function trashList(){const rows=sorted(state().notes.filter(n=>n.archived&&matchesCompany(n)&&matchesQuery(n)));return `<section class="card work-trash">${rows.map(n=>`<div class="row"><div><b>${esc(n.title)}</b><small>${esc(n.date)} · ${kinds[n.kind]} · ${esc(companyName(n.companyId))}</small></div><button onclick="archiveWorkNote('${n.id}',false)">恢复</button></div>`).join('')||'<p class="empty">'+(query?'没有找到匹配记录。':'回收站为空。')+'</p>'}</section>`}
