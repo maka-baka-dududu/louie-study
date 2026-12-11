@@ -1,3 +1,4 @@
+import {meetingMinutes} from './meeting-minutes.mjs';
 import {githubWeek,githubWeeklyStorage,refreshGithubWeekly} from './github-weekly.mjs';
 import {teamAttachmentRoute} from './team-attachment.mjs';
 import {pendingUploads} from './pending-uploads.mjs';
@@ -149,6 +150,7 @@ async function api(request,env,identity,path){const current=await head(env);if(c
   if(path.endsWith('/update')&&identity.role!=='edit')return fail('访客模式不能调用 AI',403);
   return examResearchRoute(request,env,identity,path,{json,fail,drive,driveToken,stateCall,readJSON},(await document(env,current)).data.settings);
  }
+ if(path==='/api/work/meeting-minutes')return meetingMinutes(request,env,identity,{json,fail,stateCall,readJSON});
  if(path==='/api/work/inquiry-assist')return inquiryAssistRoute(request,env,identity,{json,fail,stateCall,readJSON});
  if(path==='/api/work/inquiry-inbox')return inquiryInboxRoute(request,env,identity,{json,fail,head,document,storeSnapshot,readJSON});
  if(path==='/api/work/inquiry-trigger')return inquiryTriggerRoute(request,env,identity,{json,fail,stateCall,readJSON});

@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import {meetingMinutes} from './meeting-minutes.mjs';
+const src=fs.readFileSync(new URL('../private-ui/work-ui.js',import.meta.url),'utf8');
+const t=Function(src.slice(src.indexOf('function meetingTuesday'),src.indexOf('window.workWeeklyMeeting='))+'return meetingTuesday')();
+assert.equal(t(Date.parse('2026-12-14T16:01Z')),'2026-12-15');
+assert.equal(t(Date.parse('2026-12-14T15:59Z')),'2026-12-08');
+const input={date:'2026-12-15',consent:true,transcript:'模拟项目周五交样',other:'secret-field'};
+let calls=0,unlock=0;
+const H={readJSON:async()=>input,json:x=>x,fail:(message,status)=>status,stateCall:async(env,url)=>{if(url.endsWith('unlock'))unlock++;return {json:async()=>url.endsWith('lock')?{acquired:true}:null}}};
+globalThis.fetch=async(url,opts)=>{calls++;const payload=JSON.parse(opts.body);assert.equal(url,'https://api.deepseek.com/chat/completions');assert(!opts.body.includes('secret-field'));return Response.json({choices:[{message:{content:JSON.stringify({answer:'项目周五交样',actions:'待确认｜交样｜周五'})}}]})};
+const run=role=>meetingMinutes({method:'POST'},{DEEPSEEK_API_KEY:'mock'},{role},H);
+assert.equal(await run('read'),403);input.consent=false;assert.equal(await run('edit'),400);input.consent=true;
+assert.equal((await run('edit')).actions,'待确认｜交样｜周五');assert.equal(unlock,1);assert.equal(calls,1);
+console.log('meeting tests passed');
