@@ -1,5 +1,6 @@
 import {manageMeetings,sharedStorage,teamMeetings} from './shared-meetings.mjs';
 import {meetingMinutes} from './meeting-minutes.mjs';
+import {translateWorkText} from './translation.mjs';
 import {githubWeek,githubWeeklyStorage,refreshGithubWeekly} from './github-weekly.mjs';
 import {teamAttachmentRoute} from './team-attachment.mjs';
 import {pendingUploads} from './pending-uploads.mjs';
@@ -153,6 +154,7 @@ async function api(request,env,identity,path){const current=await head(env);if(c
   return examResearchRoute(request,env,identity,path,{json,fail,drive,driveToken,stateCall,readJSON},(await document(env,current)).data.settings);
  }
  if(path==='/api/work/shared-meetings')return manageMeetings(request,identity,env,{fail,stateCall,readJSON});
+ if(path==='/api/work/translate')return translateWorkText(request,env,identity,{json,fail,stateCall,readJSON});
  if(path==='/api/work/meeting-minutes')return meetingMinutes(request,env,identity,{json,fail,stateCall,readJSON});
  if(path==='/api/work/inquiry-assist')return inquiryAssistRoute(request,env,identity,{json,fail,stateCall,readJSON});
  if(path==='/api/work/inquiry-inbox')return inquiryInboxRoute(request,env,identity,{json,fail,head,document,storeSnapshot,readJSON});

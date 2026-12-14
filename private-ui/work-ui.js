@@ -673,16 +673,20 @@ window.workInquiryForm=function(){
  const target=customerRows().some(row=>row.id===customerId)?customerId:'';
  show(`<h2>AI 整理询盘</h2><form id="workInquiryEditor">
   <label>邮件内容<textarea name="mail" rows="10" maxlength="12000" required placeholder="粘贴邮件，建议带上发件人和主题"></textarea></label>
-  <label class="check"><input type="checkbox" name="allow" required><span>我可以将这封邮件交给 DeepSeek 整理</span></label>
-  <p role="status"></p><button type="submit" class="primary">生成客户档案</button>
+  ${aiDestinationField()}
+  <p role="status"></p><button type="submit" class="primary">生成客户档案</button><button type="button" data-ai-export hidden></button>
  </form>`);
  const form=document.querySelector('#workInquiryEditor');
+ const destination=bindAiDestination(form,{nativeLabel:'用 DeepSeek 生成客户档案',filename:'询盘整理任务.txt',buildPrompt(){
+  return '站在 Cudy ODM 销售一方，提取客户公司、联系人、市场、型号、数量、交期和待确认问题。区分客户自述和已知事实。给出英文回复草稿和对应中文。\n\n'+form.elements.mail.value.trim();
+ }});
  form.onsubmit=async event=>{
   event.preventDefault();
+  if(destination.value!=='deepseek')return;
   const data=new FormData(form),mail=workField(data,'mail');
   const button=form.querySelector('[type=submit]'),status=form.querySelector('[role=status]');
-  if(!owner()||button.disabled||!mail||!data.has('allow'))return;
-  button.disabled=true;
+  if(!owner()||button.disabled||!mail)return;
+  button.disabled=destination.disabled=true;
   status.textContent='正在提取客户和询盘要点…';
   try{
    const response=await fetch('/api/work/inquiry-assist',{
@@ -693,7 +697,7 @@ window.workInquiryForm=function(){
    if(!inquiryFingerprintOK(result.fingerprint)||!result.draft)throw Error('整理结果不完整，请重试');
    if(form.isConnected&&form.closest('dialog')?.open&&owner())showInquiryDraft(result,target);
   }catch(error){status.textContent=error.message||'整理暂未完成，请重试。'}
-  finally{button.disabled=false}
+  finally{button.disabled=destination.disabled=false}
  };
 };
 
@@ -2187,7 +2191,7 @@ function view(){
    :tab==='catalog'
     ?'<div><h1>Cudy 产品规格库</h1></div>'
     :`<div><span class="eyebrow">WORKSPACE</span><h1>工作 <span>/ ${esc(section)}</span></h1></div>`;
- return `<section class="work-shell"><div class="work-heading">${headingHtml}<div class="actions">${tab==='meeting'?'<button type="button" onclick="workWeeklyMeeting()">周二 14:00 · AI 纪要</button><button type="button" onclick="workManageMeetings()">管理分享</button>':''}${action}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():tab==='catalog'?catalogView():recordList()}</div>`}</section>`;
+ return `<section class="work-shell"><div class="work-heading">${headingHtml}<div class="actions"><button type="button" onclick="workAiTools()">AI 工具</button><button type="button" onclick="workTranslate()">翻译</button>${tab==='meeting'?'<button type="button" onclick="workWeeklyMeeting()">周二 14:00 · AI 纪要</button><button type="button" onclick="workManageMeetings()">管理分享</button>':''}${action}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():tab==='catalog'?catalogView():recordList()}</div>`}</section>`;
 }
 function overview(){
  return experienceView();
@@ -2453,6 +2457,131 @@ function commitOptimistic(change,label='已保存'){
  return true;
 }
 async function commit(change){if(!owner())return false;if(optTimer||optFlushing||optPending.length)await flushOptimisticNow();const applyOnce=async()=>{if(typeof diskQueue!=='undefined')await diskQueue.catch(()=>{});lastCommitError='';if(typeof diskError!=='undefined')diskError='';const previous=db.personal.workSpace,previousMaterials=db.materials,next=structuredClone(state()),materials=db.materials.slice();change(next,materials);db.personal.workSpace=next;db.materials=materials;if(typeof validData==='function'&&!validData(db)){db.materials=previousMaterials;if(previous===undefined)delete db.personal.workSpace;else db.personal.workSpace=previous;lastCommitError='数据校验未通过，未覆盖云端';return false}try{const ok=await save();if(!ok){db.materials=previousMaterials;if(previous===undefined)delete db.personal.workSpace;else db.personal.workSpace=previous;lastCommitError=(typeof diskError==='string'&&diskError)||lastCommitError}return ok}catch(e){db.materials=previousMaterials;if(previous===undefined)delete db.personal.workSpace;else db.personal.workSpace=previous;lastCommitError=e?.message||(typeof diskError==='string'&&diskError)||'';throw e}};const run=async()=>{for(let attempt=0;attempt<3;attempt++){const ok=await applyOnce();if(ok)return true;const err=String(lastCommitError||(typeof diskError==='string'?diskError:''));if(/409|其他设备已更新|快照整理中/.test(err)){if(/快照整理中/.test(err))await new Promise(r=>setTimeout(r,800));if(await refreshWorkFromCloud())continue;return false}if(/私人记录未保存|502|503|服务暂时未就绪/.test(err)&&attempt<2){await new Promise(r=>setTimeout(r,700*(attempt+1)));continue}return false}return false};const job=queue.then(run,run);queue=job.catch(()=>{});return job}
+const aiDestinations=[
+ ['deepseek','站内 DeepSeek'],['chatgpt','ChatGPT / Codex'],['antigravity','Antigravity'],['copy','其他 AI']
+];
+const destinationKey='louie-ai-destination';
+function aiDestinationOptions(){return aiDestinations.map(([id,label])=>`<option value="${id}">${label}</option>`).join('');}
+function saveAiText(text,name){
+ const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'})),a=document.createElement('a');
+ a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function bindAiDestination(form,{nativeLabel,buildPrompt,filename,allowNative=true}){
+ const destination=form.querySelector('[data-ai-destination]');
+ const submit=form.querySelector('[type=submit]');
+ const exportButton=form.querySelector('[data-ai-export]');
+ const chat=document.createElement('a');
+ chat.href='https://chatgpt.com/';chat.target='_blank';chat.rel='noopener noreferrer';chat.textContent='打开 ChatGPT';
+ exportButton.after(chat);
+ const label=form.querySelector('[data-ai-note]');
+ const status=form.querySelector('[role=status]');
+ try{
+  const saved=localStorage.getItem(destinationKey);
+  if(aiDestinations.some(([id])=>id===saved))destination.value=saved;
+ }catch{}
+ if(!allowNative){
+  destination.querySelector('[value=deepseek]').disabled=true;
+  if(destination.value==='deepseek')destination.value='chatgpt';
+ }
+ function update(){
+  const mode=destination.value;
+  submit.hidden=mode!=='deepseek';
+  submit.textContent=nativeLabel||'生成';
+  exportButton.hidden=mode==='deepseek';
+  chat.hidden=mode!=='chatgpt';
+  exportButton.textContent=mode==='antigravity'?'下载任务给 Antigravity':'复制任务';
+  label.textContent=({
+   deepseek:'点击生成后，本站用你配置的 DeepSeek API 处理下方文字。',
+   chatgpt:'复制任务后，可在 ChatGPT 或 Codex 的对话中粘贴。',
+   antigravity:'下载 TXT 后，在 Antigravity 中打开或上传。',
+   copy:'复制任务后，粘贴到你选择的 AI。'
+  })[mode];
+ }
+ destination.onchange=()=>{
+  status.textContent='';
+  try{localStorage.setItem(destinationKey,destination.value);}catch{}
+  update();
+ };
+ exportButton.onclick=async()=>{
+  if(!form.reportValidity())return;
+  const prompt=buildPrompt();
+  if(!prompt)return;
+  if(destination.value==='antigravity'){saveAiText(prompt,filename);status.textContent='已生成任务文件。';return;}
+  try{await navigator.clipboard.writeText(prompt);status.textContent='任务已复制，可以粘贴到对应对话。';}
+  catch{saveAiText(prompt,filename);status.textContent='已生成任务文件，可打开并复制。';}
+ };
+ update();
+ return destination;
+}
+function aiDestinationField(){
+ return `<label>处理方式<select data-ai-destination>${aiDestinationOptions()}</select></label><small class="muted" data-ai-note></small>`;
+}
+const translationLanguages=['简体中文','繁體中文','English','日本語','한국어','Русский','Français','Deutsch','Español','Português','Italiano','العربية','हिन्दी','Bahasa Indonesia','ภาษาไทย','Tiếng Việt','Türkçe','Polski','Nederlands'];
+window.workTranslate=function(){
+ if(!owner())return;
+ show(`<h2>AI 翻译</h2>
+ <form id="workTranslation">
+  <div class="formgrid"><label>目标语言<input name="target" list="translationLanguages" required maxlength="48" value="English"></label>
+  <datalist id="translationLanguages">${translationLanguages.map(name=>`<option value="${esc(name)}"></option>`).join('')}</datalist>
+  <label>语气<select name="tone"><option value="business">商务自然</option><option value="plain">忠实原文</option><option value="formal">正式技术</option><option value="casual">自然口语</option></select></label></div>
+  <label>原文<textarea name="original" rows="7" required maxlength="10000" placeholder="粘贴要翻译的文字。目标语言可直接填写。"></textarea></label>
+  ${aiDestinationField()}
+  <div class="actions"><button class="primary" type="submit">翻译</button><button type="button" data-ai-export hidden></button></div>
+  <p role="status"></p>
+  <div data-translation-result hidden><label>译文<textarea name="result" rows="7" readonly></textarea></label><button type="button" data-copy-result>复制译文</button></div>
+ </form>`);
+ const form=document.querySelector('#workTranslation'),fields=form.elements,status=form.querySelector('[role=status]');
+ const button=form.querySelector('[type=submit]'),result=form.querySelector('[data-translation-result]');
+ const destination=bindAiDestination(form,{nativeLabel:'用 DeepSeek 翻译',filename:'翻译任务.txt',buildPrompt(){
+  return `翻译成 ${fields.target.value.trim()}，采用「${fields.tone.selectedOptions[0].textContent}」语气。自动识别原文语言，保留原文格式、型号、金额、数字和日期。只输出译文。\n\n${fields.original.value.trim()}`;
+ }});
+ form.oninput=()=>{result.hidden=true;};
+ form.querySelector('[data-copy-result]').onclick=async()=>{
+  try{await navigator.clipboard.writeText(fields.result.value);status.textContent='译文已复制。';}
+  catch{fields.result.select();status.textContent='译文已选中，可以手动复制。';}
+ };
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  if(!owner()||destination.value!=='deepseek'||button.disabled)return;
+  button.disabled=destination.disabled=fields.target.disabled=fields.tone.disabled=fields.original.readOnly=true;
+  status.textContent='正在翻译…';
+  try{
+   const r=await fetch('/api/work/translate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text:fields.original.value,target:fields.target.value,tone:fields.tone.value})});
+   const data=await r.json().catch(()=>({}));
+   if(!r.ok||typeof data.translation!=='string')throw Error(data.error||'翻译未完成，请重试。');
+   fields.result.value=data.translation;
+   result.hidden=false;status.textContent='';
+  }catch(error){status.textContent=error.message;}
+  finally{button.disabled=destination.disabled=fields.target.disabled=fields.tone.disabled=fields.original.readOnly=false;}
+ };
+};
+window.workAiTools=function(){
+ if(!owner())return;
+ show(`<h2>AI 工具</h2>
+ <div class="actions"><button type="button" onclick="workWeeklyMeeting()">会议纪要</button><button type="button" onclick="workTranslate()">多语言翻译</button></div>
+ <form id="aiHandoff">
+   <label>要交给 AI 的任务<textarea name="task" rows="7" required maxlength="10000" placeholder="写下任务和要处理的内容"></textarea></label>
+   ${aiDestinationField()}<button type="submit" hidden></button><button type="button" data-ai-export></button><p role="status"></p>
+ </form>`);
+ const form=document.querySelector('#aiHandoff');
+ const destination=bindAiDestination(form,{nativeLabel:'用 DeepSeek 处理',filename:'AI任务.txt',buildPrompt:()=>form.elements.task.value.trim()});
+ const status=form.querySelector('[role=status]'),button=form.querySelector('[type=submit]'),result=form.querySelector('[data-answer]');
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  if(!owner()||destination.value!=='deepseek'||button.disabled)return;
+  button.disabled=destination.disabled=form.elements.task.readOnly=true;
+  result.hidden=true;status.textContent='正在处理…';
+  try{
+   const r=await fetch('/api/work/translate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({operation:'task',text:form.elements.task.value})});
+   const data=await r.json().catch(()=>({}));
+   if(!r.ok||typeof data.translation!=='string')throw Error(data.error||'处理未完成，请重试。');
+   result.querySelector('textarea').value=data.translation;result.hidden=false;status.textContent='';
+  }catch(error){status.textContent=error.message;}
+  finally{button.disabled=destination.disabled=form.elements.task.readOnly=false;}
+ };
+};
+
+
 function meetingTuesday(now=Date.now()){
  const day=new Date(now+8*3600000);
  day.setUTCDate(day.getUTCDate()-(day.getUTCDay()+5)%7);
@@ -2460,17 +2589,23 @@ function meetingTuesday(now=Date.now()){
 }
 window.workWeeklyMeeting=function(){
  if(!owner())return;
- const date=meetingTuesday();
+ const urlDate=new URLSearchParams(location.search).get('date');
+ const date=dateOK(urlDate)?urlDate:meetingTuesday();
  show(`<div class="eyebrow">周二 · 14:00 · 北京时间</div><h2>部门例会纪要</h2>
  <form id="weeklyMinutes">
  <label>会议日期<input type="date" name="day" required value="${date}"></label>
  <p class="muted">iPhone「语音备忘录」→ 选中录音 →「…」→「拷贝听写文本」。请先取得录音和处理许可，删去敏感信息。</p>
- <label>会议转写<textarea rows="9" required name="transcript" placeholder="粘贴听写文本或会议笔记，也可导入 TXT"></textarea></label>
+ <label>会议转写<textarea rows="9" maxlength="60000" required name="transcript" placeholder="粘贴听写文本或会议笔记，也可导入 TXT"></textarea></label>
  <div class="actions"><button type="button" id="minutesImport">导入 TXT</button><input type="file" hidden accept=".txt,text/plain" id="minutesText"><small id="minutesCount"></small></div>
- <p>点击生成会将日期和上方文字发送给 DeepSeek。核对后只保存纪要和行动项到个人工作区。</p>
- <p role="status" id="minutesStatus"></p><button class="primary" type="submit">用 DeepSeek 生成纪要</button>
+ ${aiDestinationField()}
+ <p role="status" id="minutesStatus"></p>
+ <div class="actions"><button class="primary" type="submit">用 DeepSeek 生成纪要</button><button type="button" data-ai-export hidden></button><button type="button" data-paste-minutes>粘贴外部纪要</button></div>
  </form>`);
  const form=document.querySelector('#weeklyMinutes'),text=form.elements.transcript,day=form.elements.day,button=form.querySelector('[type=submit]'),file=form.querySelector('#minutesText'),status=form.querySelector('#minutesStatus'),pick=form.querySelector('#minutesImport');
+ const destination=bindAiDestination(form,{nativeLabel:'用 DeepSeek 生成纪要',filename:'会议纪要任务.txt',buildPrompt(){
+  return `会议日期 ${day.value}。按网通 ODM 部门周会整理这段转写。输出「本周结论」「客户与项目进展」「风险与待确认」「后续行动」。行动项写负责人、任务、截止时间，缺失写待确认。保留原文的型号、数字、币种和版本，区分建议与决议。\n\n${text.value.trim()}`;
+ }});
+ form.querySelector('[data-paste-minutes]').onclick=()=>window.workNoteForm(undefined,'meeting',{date:day.value||date,title:'部门例会 · '+(day.value||date)+' 14:00',content:'',actions:''});
  const count=()=>{form.querySelector('#minutesCount').textContent=text.value.length.toLocaleString()+' / 60,000 字'};
  text.oninput=count;count();
  pick.onclick=()=>file.click();
@@ -2480,11 +2615,11 @@ window.workWeeklyMeeting=function(){
   try{const value=await f.text();if(text.value&&!confirm('替换当前转写？'))return;text.value=value;count()}catch{status.textContent='读取失败，请直接粘贴文本'}
  };
  form.onsubmit=async e=>{
-  e.preventDefault();if(button.disabled||!owner())return;
+  e.preventDefault();if(button.disabled||!owner()||destination.value!=='deepseek')return;
   const transcript=text.value.trim(),date=day.value;
   if(!transcript||transcript.length>60000||!dateOK(date)){status.textContent='请核对日期，转写需为 1 至 60,000 字，可分段整理。';return}
   if(state().notes.some(n=>n.kind==='meeting'&&!n.archived&&n.date===date&&matchesCompany(n))&&!confirm('当天已有会议记录，继续创建另一份？'))return;
-  button.disabled=day.disabled=text.readOnly=pick.disabled=true;status.textContent='正在整理项目进展和行动项，请保持页面打开…';
+  button.disabled=day.disabled=text.readOnly=pick.disabled=destination.disabled=true;status.textContent='正在整理项目进展和行动项，请保持页面打开…';
   try{
    const r=await fetch('/api/work/meeting-minutes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({date,transcript,consent:true})});
    const data=await r.json().catch(()=>({}));
@@ -2492,7 +2627,7 @@ window.workWeeklyMeeting=function(){
    if(!form.isConnected||!form.closest('dialog')?.open||!owner())return;
    window.workNoteForm(undefined,'meeting',{date,title:'部门例会 · '+date+' 14:00',content:data.content,actions:data.actions});
   }catch(err){status.textContent=err.message+'（转写仍在，暂未保存）'}
-  finally{button.disabled=day.disabled=text.readOnly=pick.disabled=false}
+  finally{button.disabled=day.disabled=text.readOnly=pick.disabled=destination.disabled=false}
  };
 };
 window.workNoteForm=function(id,kind='study',draft=null){if(!owner())return;const old=state().notes.find(n=>n.id===id);if(id&&!old)return;const n=old||{id:uid(),kind:Object.hasOwn(kinds,kind)?kind:'study',date:today(),title:'',content:'',actions:'',archived:false,updatedAt:'',companyId:defaultCompany(),notebookId:notebook==='_unfiled'?'':notebook,...(draft?{date:draft.date,title:draft.title,content:draft.content,actions:draft.actions,notebookId:''}:{})};show(`<div class="work-editor-heading"><span class="eyebrow">${n.kind==='study'?'NOTEBOOK':'WORK NOTES'}</span><h2>${old?'编辑':n.kind==='study'?'写':'新增'}${n.kind==='study'?'笔记':'会议记录'}</h2></div><form id="workNoteForm" class="work-editor"><details class="work-editor-settings"><summary><span>笔记设置</span><small>${esc(notebooks().find(b=>b.id===n.notebookId)?.title||companyName(n.companyId))} · ${esc(n.date)}</small></summary><div class="work-editor-meta"><label>所属公司<select name="companyId">${companyOptions(n.companyId||'',false,true)}</select></label><label>笔记本<select name="notebookId"><option value="">未归入笔记本</option>${notebooks().map(b=>`<option value="${b.id}" ${n.notebookId===b.id?'selected':''}>${esc(b.title)}</option>`).join('')}</select></label><label>分类<select name="kind">${Object.entries(kinds).filter(([key])=>key!=='reflection'||old?.kind==='reflection').map(([key,label])=>`<option value="${key}" ${n.kind===key?'selected':''}>${label}</option>`).join('')}</select></label><label>日期<input name="date" type="date" value="${esc(n.date)}" required></label></div></details><div class="work-editor-paper"><label class="work-editor-title"><span class="work-editor-sr">标题</span><input name="title" maxlength="160" value="${esc(n.title)}" required placeholder="给这篇笔记起个标题" aria-label="笔记标题"></label><label class="work-editor-content"><span class="work-editor-sr">正文</span><textarea name="content" maxlength="30000" placeholder="从这里开始记录知识、想法与心得…" aria-label="笔记正文">${esc(n.content)}</textarea></label><details class="work-editor-followup" ${n.actions?'open':''}><summary>后续行动 <small>选填</small></summary><label><span class="work-editor-sr">后续行动</span><textarea name="actions" rows="2" maxlength="5000" placeholder="需要继续了解或实践的事…">${esc(n.actions)}</textarea></label></details></div><div class="work-editor-footer"><p id="workNoteStatus" role="status"></p><button class="primary" type="submit">保存笔记</button></div></form>`);let busy=false;document.querySelector('#workNoteForm').onsubmit=async e=>{e.preventDefault();if(busy)return;const f=new FormData(e.target),value={...n,companyId:String(f.get('companyId')||''),notebookId:String(f.get('notebookId')||''),kind:String(f.get('kind')),date:String(f.get('date')),title:String(f.get('title')||'').trim(),content:String(f.get('content')||'').trim(),actions:String(f.get('actions')||'').trim(),updatedAt:new Date().toISOString()},status=document.querySelector('#workNoteStatus'),button=e.target.querySelector('button');if(!noteOK(value)){status.textContent='请检查分类、标题和日期。';return}if(!old&&state().notes.length>=5000){status.textContent='记录已达上限，请先备份整理。';return}busy=true;button.disabled=true;try{if(await commit(w=>{const i=w.notes.findIndex(x=>x.id===n.id);if(i<0)w.notes.push(value);else w.notes[i]=value})){closeModal();render()}else status.textContent='未保存，请重试。'}catch{status.textContent='未保存，请重试。'}finally{busy=false;button.disabled=false}}};
@@ -3102,4 +3237,16 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
  .work-entrance,.work-customer-row {padding:12px;gap:8px}
 }
 `;document.head.append(css);window.LouieWorkReady=true;
+if(typeof location!=='undefined'){
+ const aiMode=new URLSearchParams(location.search).get('ai');
+ const onOpen={meeting:window.workWeeklyMeeting,translate:window.workTranslate,tools:window.workAiTools};
+ if(Object.hasOwn(onOpen,aiMode)){
+  let tries=0;
+  const timer=setInterval(()=>{
+   if(owner()&&window.LouieAccessReady){
+    clearInterval(timer);onOpen[aiMode]();
+   }else if(++tries>=100)clearInterval(timer);
+  },200);
+ }
+}
 })();
