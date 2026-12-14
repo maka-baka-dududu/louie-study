@@ -2587,9 +2587,9 @@ function meetingTuesday(now=Date.now()){
  day.setUTCDate(day.getUTCDate()-(day.getUTCDay()+5)%7);
  return day.toISOString().slice(0,10);
 }
-window.workWeeklyMeeting=function(){
+window.workWeeklyMeeting=function(preferredDate){
  if(!owner())return;
- const urlDate=new URLSearchParams(location.search).get('date');
+ const urlDate=typeof preferredDate==='string'?preferredDate:new URLSearchParams(location.search).get('date');
  const date=dateOK(urlDate)?urlDate:meetingTuesday();
  show(`<div class="eyebrow">周二 · 14:00 · 北京时间</div><h2>部门例会纪要</h2>
  <form id="weeklyMinutes">
@@ -3238,13 +3238,25 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 }
 `;document.head.append(css);window.LouieWorkReady=true;
 if(typeof location!=='undefined'){
- const aiMode=new URLSearchParams(location.search).get('ai');
+ const query=new URLSearchParams(location.search);
+ let aiMode=query.get('ai'),aiDate=query.get('date');
+ if(!aiMode)try{
+  const pending=JSON.parse(sessionStorage.getItem('louie-ai-after-login')||'null');
+  if(pending){aiMode=pending.ai;aiDate=pending.date;}
+ }catch{}
  const onOpen={meeting:window.workWeeklyMeeting,translate:window.workTranslate,tools:window.workAiTools};
  if(Object.hasOwn(onOpen,aiMode)){
   let tries=0;
   const timer=setInterval(()=>{
    if(owner()&&window.LouieAccessReady){
-    clearInterval(timer);onOpen[aiMode]();
+    clearInterval(timer);
+    try{
+     sessionStorage.removeItem('louie-ai-after-login');
+     const url=new URL(location.href);
+     url.searchParams.delete('ai');url.searchParams.delete('date');
+     history.replaceState(history.state,'',url);
+    }catch{}
+    onOpen[aiMode](aiDate);
    }else if(++tries>=100)clearInterval(timer);
   },200);
  }
