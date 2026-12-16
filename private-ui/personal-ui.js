@@ -386,7 +386,58 @@ async function ensureRates(){if(!editable()||!needsRates()||fxLoading||Date.now(
 function dates(){const now=new Date(today()+'T12:00:00'),d=now.getDay()||7;now.setDate(now.getDate()-d+1);const start=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}-${String(now.getDate()).padStart(2,'0')}`;return {start,end:today()}}
 const isInternal=x=>Boolean(x&&(x.internal===true||x.category?.trim()==='内部划转'));
 function totals(){const entries=live('entries'),real=entries.filter(x=>!isInternal(x)),week=dates(),current=today().slice(0,7),budgets=Object.entries(data().budgets).filter(([k])=>k.startsWith(current+'|')).map(([k,amount])=>({amount,currency:k.split('|')[1]})),expense=cnyTotal(real.filter(x=>x.kind==='expense'&&x.date.startsWith(current))),income=cnyTotal(real.filter(x=>x.kind==='income'&&x.date.startsWith(current)));return {assets:cnyTotal(live('assets')),expense,income,balance:income===null||expense===null?null:income-expense,weekly:cnyTotal(real.filter(x=>x.kind==='expense'&&x.date>=week.start&&x.date<=week.end)),budget:cnyTotal(budgets)}}
-function assetsView(){const assets=list('assets'),sum=cnyTotal(assets);return `<section class="card"><div class="finance-section"><h2>资产结构</h2>${action('添加资产',"financeForm('assets')",true)}</div>${assets.length?`${sum!==null&&sum>0?`<div class="finance-allocation">${categories.map((c,i)=>{const n=cnyTotal(assets.filter(x=>x.category===c));return n?`<span style="flex:${n};background:${['#5c8c80','#829ebd','#ae9264','#ac7180','#8c81b0','#c4a24d','#85939a'][i]}" title="${c} ${money(n)}"></span>`:''}).join('')}</div>`:''}${categories.map(c=>{const group=assets.filter(x=>x.category===c),value=cnyTotal(group);return group.length?`<details open><summary>${c}<span class="finance-sum">${converted(value)}${sum&&value!==null?' · '+Math.round(value/sum*100)+'%':''}</span></summary>${group.map(x=>row('assets',x,esc(x.name),money(x.amount,x.currency))).join('')}</details>`:''}).join('')}`:'<p class="empty">添加现金、存款或投资资产，查看当前结构。</p>'}${ratesNote()}<p class="muted finance-caption">填写当前余额或估值，收支记账不自动调整资产。</p></section>`}
+const assetColors={'现金':'#528273','活期存款':'#5c86b2','定期存款':'#a68444','股票':'#b85e6c','基金':'#7d6fa8','黄金':'#d4a238','其他':'#7f8c93'};
+window.financeHoverAsset=(cat,label,val)=>{
+ const wrap=document.getElementById('financeAssetChart');
+ if(!wrap)return;
+ const lbl=wrap.querySelector('#financeDonutLabel'),num=wrap.querySelector('#financeDonutValue');
+ wrap.querySelectorAll('[data-donut-cat]').forEach(el=>{
+  el.classList.toggle('is-active',!!cat&&el.dataset.donutCat===cat);
+  el.classList.toggle('is-dim',!!cat&&el.dataset.donutCat!==cat);
+ });
+ if(lbl&&num){
+  lbl.textContent=cat?label:(wrap.dataset.totalLabel||'总资产');
+  num.textContent=cat?val:(wrap.dataset.totalVal||'');
+ }
+};
+window.financeJumpAssetCat=cat=>{
+ const box=document.querySelector(`details[data-asset-cat="${CSS.escape(cat)}"]`);
+ if(!box)return;
+ box.open=true;
+ box.scrollIntoView({behavior:'smooth',block:'nearest'});
+ box.classList.remove('bi-flash');void box.offsetWidth;box.classList.add('bi-flash');
+};
+function assetDonutChart(assets,sum){
+ if(sum===null||sum<=0)return '';
+ const slices=categories.map(c=>{const n=cnyTotal(assets.filter(x=>x.category===c));return {cat:c,n:n||0,color:assetColors[c]||'#7f8c93'}}).filter(s=>s.n>0).sort((a,b)=>b.n-a.n);
+ if(!slices.length)return '';
+ const r=76,C=2*Math.PI*r,gap=slices.length>1?2.8:0;
+ let offset=0;
+ const segs=slices.map(s=>{
+  const pct=s.n/sum*100,pctText=(pct>=10?pct.toFixed(1):pct.toFixed(1)).replace(/\.0$/,'')+'%';
+  const len=C*(s.n/sum),dash=slices.length===1?C:Math.max(2,len-gap),off=-offset;
+  offset+=len;
+  const valText=money(s.n),lblText=s.cat+' · '+pctText;
+  return {...s,pct,pctText,valText,lblText,
+   svg:`<circle class="finance-donut-seg" data-donut-cat="${esc(s.cat)}" cx="110" cy="110" r="${r}" fill="none" stroke="${s.color}" stroke-width="26" stroke-dasharray="${dash.toFixed(2)} ${(C-dash).toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}" onmouseenter="financeHoverAsset(${esc(JSON.stringify(s.cat))},${esc(JSON.stringify(lblText))},${esc(JSON.stringify(valText))})" onmouseleave="financeHoverAsset('')" onclick="financeJumpAssetCat(${esc(JSON.stringify(s.cat))})"><title>${esc(s.cat)} · ${esc(valText)} (${pctText})</title></circle>`};
+ });
+ const totalVal=money(sum),totalLabel=archived?'已归档资产':'总资产';
+ const compact=totalVal.length>11?' is-compact':'';
+ return `<div class="finance-donut-wrap" id="financeAssetChart" data-total-label="${esc(totalLabel)}" data-total-val="${esc(totalVal)}" onmouseleave="financeHoverAsset('')">
+  <div class="finance-donut-box">
+   <svg viewBox="0 0 220 220" role="img" aria-label="资产结构分布环形图">
+    <circle cx="110" cy="110" r="${r}" fill="none" stroke="var(--accent-soft,#efe7d4)" stroke-width="26"/>
+    <g transform="rotate(-90 110 110)">${segs.map(s=>s.svg).join('')}</g>
+   </svg>
+   <div class="finance-donut-center">
+    <span id="financeDonutLabel">${esc(totalLabel)}</span>
+    <strong id="financeDonutValue" class="${compact}">${esc(totalVal)}</strong>
+   </div>
+  </div>
+  <div class="finance-donut-legend">${segs.map(s=>`<button type="button" class="finance-legend-item" data-donut-cat="${esc(s.cat)}" onmouseenter="financeHoverAsset(${esc(JSON.stringify(s.cat))},${esc(JSON.stringify(s.lblText))},${esc(JSON.stringify(s.valText))})" onmouseleave="financeHoverAsset('')" onclick="financeJumpAssetCat(${esc(JSON.stringify(s.cat))})"><i class="finance-cat-dot" style="background:${s.color}"></i><span class="finance-legend-name">${esc(s.cat)}</span><span class="finance-legend-pct">${s.pctText}</span><strong>${esc(s.valText)}</strong></button>`).join('')}</div>
+ </div>`;
+}
+function assetsView(){const assets=list('assets'),sum=cnyTotal(assets);return `<section class="card"><div class="finance-section"><h2>资产结构</h2>${action('添加资产',"financeForm('assets')",true)}</div>${assets.length?`${assetDonutChart(assets,sum)}${categories.map(c=>{const group=assets.filter(x=>x.category===c),value=cnyTotal(group),color=assetColors[c]||'#7f8c93';return group.length?`<details open data-asset-cat="${esc(c)}"><summary><i class="finance-cat-dot" style="background:${color}"></i>${c}<span class="finance-sum">${converted(value)}${sum&&value!==null?' · '+Math.round(value/sum*100)+'%':''}</span></summary>${group.map(x=>row('assets',x,esc(x.name),money(x.amount,x.currency))).join('')}</details>`:''}).join('')}`:'<p class="empty">添加现金、存款或投资资产，查看当前结构。</p>'}${ratesNote()}</section>`}
 function row(key,x,label,value){return `<div class="row finance-row"><div>${label}${x.note?`<small>${esc(x.note)}</small>`:''}</div><div class="actions"><strong>${value}</strong>${action(archived?'恢复':'编辑',archived?`financeArchive('${key}','${x.id}',false)`:`financeForm('${key}','${x.id}')`)}</div></div>`}
 function ledgerTotals(entries){
  const real=entries.filter(x=>!isInternal(x)),internals=entries.filter(isInternal);
@@ -872,6 +923,27 @@ const style=document.createElement('style');style.textContent=`
 .finance-dining .finance-caption{margin:10px 0 0}
 .finance-over-budget .finance-ledger-values div:last-child dd{color:var(--danger,#a34538)}
 .finance-over-budget .finance-progress i{background:var(--danger,#a34538)}
-.finance-trend svg{display:block;width:100%;height:auto;max-height:280px;margin:12px 0}.finance-trend svg text{fill:var(--muted);font:12px system-ui,sans-serif}.finance-trend-ranges{display:flex;gap:6px}.finance-trend-ranges button{padding:6px 11px;font-size:12px}.finance-trend-change{margin:12px 0 0;color:var(--muted);font-size:13px}.finance-trend-change strong{color:var(--ink);margin-left:10px;font-variant-numeric:tabular-nums}.finance-planning-summary{display:flex;gap:40px;flex-wrap:wrap;margin:22px 0}.finance-planning-summary strong{display:block;font-size:25px;font-variant-numeric:tabular-nums}.finance-plan{padding:20px 0;border-bottom:1px solid var(--line)}.finance-plan:last-of-type{border-bottom:0}.finance-plan h3{margin:0 0 6px}.finance-plan p{margin:12px 0;white-space:pre-wrap}.finance-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:20px}.finance-stats .card{margin:0;padding:22px}.finance-stats strong{display:block;font-size:clamp(20px,2.1vw,30px);font-variant-numeric:tabular-nums;letter-spacing:-.5px;margin-top:10px}.finance-section{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.finance-section h2,.finance-section h3{margin:0 0 10px}.finance-progress{height:8px;background:var(--accent-soft);border-radius:8px;overflow:hidden;margin:16px 0}.finance-progress i{display:block;height:100%;background:var(--green);border-radius:8px}.finance-allocation{display:flex;gap:3px;height:14px;border-radius:6px;overflow:hidden;margin:22px 0}.finance-sum{float:right;font-weight:500;font-size:14px}.finance-row small{display:block;margin-top:6px}.finance-goal{padding:20px 0;border-bottom:1px solid var(--line)}.finance-goal:last-child{border-bottom:0}.finance-caption{font-size:13px;line-height:1.7}.finance-tabs{flex-wrap:wrap}.finance-row strong{font-variant-numeric:tabular-nums;white-space:nowrap}@media(max-width:750px){.finance-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.finance-stats .card{padding:16px}.finance-sum{float:none;display:block;margin-top:8px}}`;document.head.appendChild(style);
+.finance-trend svg{display:block;width:100%;height:auto;max-height:280px;margin:12px 0}.finance-trend svg text{fill:var(--muted);font:12px system-ui,sans-serif}.finance-trend-ranges{display:flex;gap:6px}.finance-trend-ranges button{padding:6px 11px;font-size:12px}.finance-trend-change{margin:12px 0 0;color:var(--muted);font-size:13px}.finance-trend-change strong{color:var(--ink);margin-left:10px;font-variant-numeric:tabular-nums}.finance-planning-summary{display:flex;gap:40px;flex-wrap:wrap;margin:22px 0}.finance-planning-summary strong{display:block;font-size:25px;font-variant-numeric:tabular-nums}.finance-plan{padding:20px 0;border-bottom:1px solid var(--line)}.finance-plan:last-of-type{border-bottom:0}.finance-plan h3{margin:0 0 6px}.finance-plan p{margin:12px 0;white-space:pre-wrap}.finance-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:20px}.finance-stats .card{margin:0;padding:22px}.finance-stats strong{display:block;font-size:clamp(20px,2.1vw,30px);font-variant-numeric:tabular-nums;letter-spacing:-.5px;margin-top:10px}.finance-section{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}.finance-section h2,.finance-section h3{margin:0 0 10px}.finance-progress{height:8px;background:var(--accent-soft);border-radius:8px;overflow:hidden;margin:16px 0}.finance-progress i{display:block;height:100%;background:var(--green);border-radius:8px}.finance-allocation{display:flex;gap:3px;height:14px;border-radius:6px;overflow:hidden;margin:22px 0}
+.finance-donut-wrap{display:grid;grid-template-columns:210px minmax(0,1fr);align-items:center;gap:28px;margin:18px 0 22px;padding:18px 20px;border:1px solid var(--line);border-radius:16px;background:var(--bg,#faf7ef)}
+.finance-donut-box{position:relative;width:210px;height:210px;margin:0 auto}
+.finance-donut-box svg{display:block;width:100%;height:100%;overflow:visible}
+.finance-donut-seg{cursor:pointer;transition:opacity .18s,stroke-width .18s}
+.finance-donut-seg.is-active{stroke-width:30}
+.finance-donut-seg.is-dim{opacity:.28}
+.finance-donut-center{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;pointer-events:none;padding:24px}
+.finance-donut-center span{font-size:12px;color:var(--muted);line-height:1.3;max-width:128px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.finance-donut-center strong{margin-top:4px;font-size:19px;font-weight:700;letter-spacing:-.4px;font-variant-numeric:tabular-nums;color:var(--ink);line-height:1.2}
+.finance-donut-center strong.is-compact{font-size:15px}
+.finance-donut-legend{display:grid;gap:7px;min-width:0}
+.finance-legend-item{display:grid;grid-template-columns:10px minmax(0,1fr) auto auto;align-items:center;gap:10px;width:100%;padding:9px 12px;border-radius:10px;border:1px solid transparent;background:var(--card,#fff);color:var(--ink);text-align:left;font-size:13.5px;cursor:pointer;transition:border-color .15s,background .15s,opacity .18s}
+.finance-legend-item:hover,.finance-legend-item.is-active,body.access-editing #view .finance-legend-item:hover,body.access-editing #view .finance-legend-item.is-active{border-color:var(--green);background:var(--accent-soft)}
+.finance-legend-item.is-dim{opacity:.45}
+.finance-legend-name{font-weight:550;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.finance-legend-pct{font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.finance-legend-item strong{font-variant-numeric:tabular-nums;font-size:13.5px}
+.finance-cat-dot{display:inline-block;width:9px;height:9px;border-radius:50%;flex:none;vertical-align:0;margin-right:8px}
+.finance-legend-item .finance-cat-dot{margin-right:0}
+details[data-asset-cat].bi-flash{animation:biFlash .9s ease-out;border-radius:10px}
+@media(max-width:720px){.finance-donut-wrap{grid-template-columns:minmax(0,1fr);gap:16px;padding:14px}.finance-donut-box{width:186px;height:186px}}.finance-sum{float:right;font-weight:500;font-size:14px}.finance-row small{display:block;margin-top:6px}.finance-goal{padding:20px 0;border-bottom:1px solid var(--line)}.finance-goal:last-child{border-bottom:0}.finance-caption{font-size:13px;line-height:1.7}.finance-tabs{flex-wrap:wrap}.finance-row strong{font-variant-numeric:tabular-nums;white-space:nowrap}@media(max-width:750px){.finance-stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.finance-stats .card{padding:16px}.finance-sum{float:none;display:block;margin-top:8px}}`;document.head.appendChild(style);
 if(page==='track'&&personalTrackId==='savings')render();
 })();
