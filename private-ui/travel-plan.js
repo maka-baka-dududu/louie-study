@@ -354,8 +354,11 @@ function updateTripOverview(plan, stages) {
   }).join('') : '<p class="muted">添加第一天后，路线分段会显示在这里。</p>';
 }
 
+let tripPlanFocused = false;
+function resetTripPlanCamera() { tripPlanFocused = false; }
 function sendTripMap(focus = false) {
   if (page !== 'travelPlan' || !travelIsReady) return;
+  if (focus) tripPlanFocused = true;
   const days = filteredTripDays().filter(day => day.points.length).map(day => ({
     id: day.id, mode: day.mode, points: day.points, ...tripModes[day.mode]
   }));
@@ -368,7 +371,7 @@ function sendTripMap(focus = false) {
   sendTravel({kind:'plan-route', days, selected:tripSelected, overviewStops:overviewStops.filter(Boolean), focus});
 }
 
-function renderTravelPlan() {
+function renderTravelPlan(host = globeHost, reuseGlobe = false) {
   $('#view').innerHTML = `
     <article class="trip-plan" id="tripPlanner">
       <div class="trip-toolbar">
@@ -385,23 +388,27 @@ function renderTravelPlan() {
           <button type="button" id="tripAll">全程地图</button>
         </div>
       </div>
-      <div class="trip-layout">
-        <section class="trip-map-card" aria-label="旅行星球路线">
-          <div class="trip-map-wrap"><p id="travelFrameLoading" class="travel-frame-loading">正在加载地图，首次打开可能稍慢…</p></div>
-          <div class="trip-map-caption"><div class="trip-map-actions">
-              <button type="button" id="tripZoomOut" aria-label="缩小地图">−</button>
-              <button type="button" id="tripZoomIn" aria-label="放大地图">＋</button>
-              <button type="button" id="tripOverview">全段视角</button>
-            </div></div>
-        </section>
-        <section id="tripDaysPanel" class="trip-list-panel" aria-label="每日行程" hidden>
-          <div class="trip-list-heading"><h2>每日行程</h2><span id="tripCount" class="muted"></span><button type="button" id="tripDaysClose" aria-label="收起每日行程">×</button></div>
-          ${window.LouiePublicSite ? '' : `<div class="trip-drawer-actions"><button type="button" id="tripSettings">计划与预算</button><button type="button" id="tripNew">新建计划</button><button type="button" class="primary" id="tripAdd">＋ 新增一天</button></div>`}
-          <div id="tripDetail" class="trip-detail" aria-live="polite" hidden></div>
-          <div id="tripList" class="trip-list"></div>
-        </section>
-      </div>
     </article>`;
+  let overlay = host.querySelector('#tripPlanOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'tripPlanOverlay';
+    overlay.className = 'trip-plan-overlay';
+    host.append(overlay);
+  }
+  overlay.hidden = false;
+  overlay.innerHTML = `
+    <div class="trip-map-caption"><div class="trip-map-actions">
+      <button type="button" id="tripZoomOut" aria-label="缩小地图">−</button>
+      <button type="button" id="tripZoomIn" aria-label="放大地图">＋</button>
+      <button type="button" id="tripOverview">全段视角</button>
+    </div></div>
+    <section id="tripDaysPanel" class="trip-list-panel" aria-label="每日行程" hidden>
+      <div class="trip-list-heading"><h2>每日行程</h2><span id="tripCount" class="muted"></span><button type="button" id="tripDaysClose" aria-label="收起每日行程">×</button></div>
+      ${window.LouiePublicSite ? '' : `<div class="trip-drawer-actions"><button type="button" id="tripSettings">计划与预算</button><button type="button" id="tripNew">新建计划</button><button type="button" class="primary" id="tripAdd">＋ 新增一天</button></div>`}
+      <div id="tripDetail" class="trip-detail" aria-live="polite" hidden></div>
+      <div id="tripList" class="trip-list"></div>
+    </section>`;
   $('#tripPlanSelect').onchange = event => switchTravelPlan(event.target.value);
   if (!window.LouiePublicSite) {
     $('#tripNew').onclick = openNewTravelPlan;
@@ -418,7 +425,9 @@ function renderTravelPlan() {
   $('#tripAll').onclick = showFullTripMap;
   $('#tripDaysToggle').onclick=()=>toggleTripDays($('#tripDaysPanel').hidden);
   $('#tripDaysClose').onclick=()=>{toggleTripDays(false);$('#tripDaysToggle').focus()};
-  $('#tripPlanner').onkeydown=e=>{if(e.key==='Escape'&&!$('#tripDaysPanel').hidden){toggleTripDays(false);$('#tripDaysToggle').focus()}};
+  const onEsc=e=>{if(e.key==='Escape'&&!$('#tripDaysPanel').hidden){toggleTripDays(false);$('#tripDaysToggle').focus()}};
+  $('#tripPlanner').onkeydown=onEsc;
+  overlay.onkeydown=onEsc;
   $('#tripStages').onclick = e => {
     const button = e.target.closest('[data-group]');
     if (!button) return;
@@ -437,8 +446,8 @@ function renderTravelPlan() {
     const button = e.target.closest('[data-day]');
     if (button) selectTripDay(button.dataset.day, true);
   };
-  refreshTripPlanner();
-  mountTravelFrame($('.trip-map-wrap'), 'plan');
+  if (reuseGlobe && travelIsReady) sendTravel({kind:'navigate', view:'plan'});
+  refreshTripPlanner({focus: reuseGlobe && travelIsReady && !tripPlanFocused});
 }
 
 function refreshTripPlanner({focus = false} = {}) {

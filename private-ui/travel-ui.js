@@ -63,39 +63,9 @@ projectNavItems = function () {
 };
 const travelLegacyPages = ['track', 'today', 'library', 'tracking', 'teacher'];
 function isTravelPage(p=page){return projectTools.travel.includes(p)}
-// Keep the sandbox attached outside #view, which other routes replace.
+// Keep one shared sandboxed globe attached outside #view across globe, journal and plan views.
 let globeHost=null, globeData=null;
-// Keep at most one initialized globe while the route planner has its own camera.
-let parkedGlobe=null;
-function parkGlobe(){
-  if(!globeHost||!travelIsReady||navigator.deviceMemory<=2){
-    releaseTravelFrame();
-    return;
-  }
-  sendTravel({kind:'suspend'});
-  globeHost.hidden=true;
-  parkedGlobe={host:globeHost,data:globeData,frame:travelFrame,nonce:travelNonce};
-  globeHost=globeData=travelFrame=travelNonce=null;
-  travelIsReady=false;
-  travelPhotoCache.clear();
-}
-function resumeParkedGlobe(){
-  const cached=parkedGlobe;
-  parkedGlobe=null;
-  releaseTravelFrame();
-  if(!cached.frame.isConnected||cached.data!==db.travel){
-    cached.host.remove();
-    return;
-  }
-  globeHost=cached.host;
-  globeData=cached.data;
-  travelFrame=cached.frame;
-  travelNonce=cached.nonce;
-  travelIsReady=true;
-}
 function releaseTravelFrame(){
-  parkedGlobe?.host.remove();
-  parkedGlobe=null;
   globeHost?.remove();
   globeHost=null;
   globeData=null;
@@ -105,6 +75,24 @@ function releaseTravelFrame(){
   travelIsReady=false;
   travelEditing=false;
   travelPhotoCache.clear();
+  if(typeof resetTripPlanCamera==='function')resetTripPlanCamera();
+}
+function ensureTravelHost(view){
+  if (globeHost && (globeData!==db.travel || !travelFrame?.isConnected)) releaseTravelFrame();
+  if (!globeHost) {
+    globeHost=document.createElement('section');
+    globeHost.className='travel-frame-wrap';
+    $('#view').after(globeHost);
+    globeData=db.travel;
+    globeHost.innerHTML=`<p class="travel-frame-loading" id="travelFrameLoading">正在加载地图，首次打开可能稍慢…</p>`;
+    mountTravelFrame(globeHost,view);
+  } else {
+    globeHost.hidden=false;
+  }
+  globeHost.dataset.view=view;
+  const overlay=globeHost.querySelector('#tripPlanOverlay');
+  if(overlay)overlay.hidden=view!=='plan';
+  return globeHost;
 }
 // Opaque sandbox origins cannot reliably share the HTTP cache across navigations.
 // Only these public, versioned files may be requested through the host.
@@ -148,11 +136,11 @@ function warmTravel(event){
 for(const type of ['pointerover','focusin','pointerdown'])document.addEventListener(type,warmTravel,{passive:true});
 function sendTravel(message){
   if(message.kind==='reload'){
-    if(!travelFrame)return;
-    const container=travelFrame.parentElement;
+    if(!travelFrame||!globeHost)return;
     travelEditing=false;
     travelFrame.remove();
-    mountTravelFrame(container,page==='travelJournal'?'journal':'travel');
+    if(typeof resetTripPlanCamera==='function')resetTripPlanCamera();
+    mountTravelFrame(globeHost,page==='travelPlan'?'plan':page==='travelJournal'?'journal':'travel');
     return;
   }
   travelFrame?.contentWindow?.postMessage({channel:'louie-travel',nonce:travelNonce,...message},'*');
@@ -194,41 +182,48 @@ render = function () {
   normalizeTravel();
   if (navigationProject === 'travel' && travelLegacyPages.includes(page)) page = 'travelGlobe';
   const target = page;
-  if(parkedGlobe&&target!=='travelPlan')resumeParkedGlobe();
   if (globeHost && (globeData!==db.travel || !travelFrame?.isConnected)) releaseTravelFrame();
   if (!isTravelPage(target)) {
     if (globeHost && !globeHost.hidden) {
       sendTravel({kind:'suspend'});
       globeHost.hidden=true;
+      const overlay=globeHost.querySelector('#tripPlanOverlay');
+      if(overlay)overlay.hidden=true;
       travelPhotoCache.clear();
     } else if (!globeHost && travelFrame) releaseTravelFrame();
-    document.body.classList.remove('travel-page');
+    document.body.classList.remove('travel-page','travel-plan-page');
     renderBeforeTravel();
     return;
   }
   if (target === 'travelPlan') {
-    document.body.classList.remove('travel-page');
-    if ($('#tripPlanner')) {
+    document.body.classList.add('travel-page','travel-plan-page');
+    if ($('#tripPlanner') && globeHost && !globeHost.hidden && globeHost.dataset.view==='plan' && $('#tripPlanOverlay')) {
       refreshTripPlanner();
       renderPersonalNav();
       renderNavigationContext();
       return;
     }
-    if (travelFrame) parkGlobe();
     page = 'directions';
     renderBeforeTravel();
     page = target;
-    renderTravelPlan();
+    const existed = Boolean(globeHost && globeData===db.travel && travelFrame?.isConnected);
+    const host = ensureTravelHost('plan');
+    renderTravelPlan(host, existed);
     renderPersonalNav();
     renderNavigationContext();
     return;
   }
   document.body.classList.add('travel-page');
-  if (globeHost && !globeHost.hidden) {
+  document.body.classList.remove('travel-plan-page');
+  const view=target==='travelJournal'?'journal':'travel';
+  if (globeHost && !globeHost.hidden && $('#travelPageTitle')) {
+    globeHost.dataset.view=view;
+    const overlay=globeHost.querySelector('#tripPlanOverlay');
+    if(overlay)overlay.hidden=true;
     updateTravelHeading();
     renderPersonalNav();
     renderNavigationContext();
-    sendTravel({kind:'navigate', view:target === 'travelJournal' ? 'journal' : 'travel'});
+    sendTravel({kind:'navigate', view});
     return;
   }
   if (!globeHost && travelFrame) releaseTravelFrame();
@@ -253,18 +248,9 @@ render = function () {
       `}
     </div>
   </div>`;
-  const view=target==='travelJournal'?'journal':'travel';
-  if (globeHost) {
-    globeHost.hidden=false;
-    sendTravel({kind:'navigate',view});
-  } else {
-    globeHost=document.createElement('section');
-    globeHost.className='travel-frame-wrap';
-    $('#view').after(globeHost);
-    globeData=db.travel;
-    globeHost.innerHTML=`<p class="travel-frame-loading" id="travelFrameLoading">正在加载地图，首次打开可能稍慢…</p>`;
-    mountTravelFrame(globeHost,view);
-  }
+  const existed = Boolean(globeHost && globeData===db.travel && travelFrame?.isConnected);
+  ensureTravelHost(view);
+  if (existed) sendTravel({kind:'navigate',view});
   updateTravelHeading();
   renderPersonalNav();
   renderNavigationContext();
@@ -272,14 +258,14 @@ render = function () {
 
 function mountTravelFrame(container, view) {
   const frame = document.createElement('iframe');
-  frame.title = view === 'plan' ? '旅行计划地球仪' : '旅行星球';
+  frame.title = '旅行星球';
   frame.sandbox = 'allow-scripts allow-forms allow-modals';
   frame.referrerPolicy = 'no-referrer';
   travelIsReady = false;
   travelNonce = uid();
   frame.src = travelFrameURL(view);
   travelFrame = frame;
-  container.append(frame);
+  container.prepend(frame);
   if(view!=='journal'){
     readGlobeFile('world-natural-preview.jpg').catch(()=>{});
   }
@@ -304,7 +290,7 @@ const saveBeforeTravel=save;
 // Other app writers may still finish a focus session while photos are uploading.
 // Defer their disk snapshots; patch only travel-owned fields after a successful write.
 save=function(){return travelBusy?travelQueue.catch(()=>{}).then(()=>saveBeforeTravel()):saveBeforeTravel()};
-function travelCommit(change, nextPlan){if(publicTravel)return Promise.reject(Error('公开旅行记录只能查看。'));travelBusy++;const job=travelQueue.catch(()=>{}).then(async()=>{await diskQueue;if(diskError)throw Error('本地记录尚未保存，请先处理保存问题。');const candidate=JSON.parse(JSON.stringify(db)),originalMaterialIds=new Set(candidate.materials.map(m=>m.id)),staged=[];try{const result=change ? await change(candidate,staged) : undefined;if(!Travel.canonical(candidate.travel))throw Error('旅行数据未通过检查，原记录未修改。');const added=candidate.materials.filter(m=>!originalMaterialIds.has(m.id)),latest=JSON.parse(JSON.stringify(db));latest.travel=candidate.travel;if(nextPlan)latest.travelPlan=nextPlan;latest.materials.push(...added.filter(m=>!latest.materials.some(x=>x.id===m.id)));await persistCandidate(latest);db.travel=candidate.travel;if(parkedGlobe&&!change)parkedGlobe.data=db.travel;if(globeHost)globeData=db.travel;if(nextPlan)db.travelPlan=nextPlan;db.materials.push(...added.filter(m=>!db.materials.some(x=>x.id===m.id)));travelPhotoCache.clear();return result}catch(error){for(const fileId of staged)await fileOp('delete',fileId).catch(()=>{});throw error}});travelQueue=job;return job.finally(()=>travelBusy--)}
+function travelCommit(change, nextPlan){if(publicTravel)return Promise.reject(Error('公开旅行记录只能查看。'));travelBusy++;const job=travelQueue.catch(()=>{}).then(async()=>{await diskQueue;if(diskError)throw Error('本地记录尚未保存，请先处理保存问题。');const candidate=JSON.parse(JSON.stringify(db)),originalMaterialIds=new Set(candidate.materials.map(m=>m.id)),staged=[];try{const result=change ? await change(candidate,staged) : undefined;if(!Travel.canonical(candidate.travel))throw Error('旅行数据未通过检查，原记录未修改。');const added=candidate.materials.filter(m=>!originalMaterialIds.has(m.id)),latest=JSON.parse(JSON.stringify(db));latest.travel=candidate.travel;if(nextPlan)latest.travelPlan=nextPlan;latest.materials.push(...added.filter(m=>!latest.materials.some(x=>x.id===m.id)));await persistCandidate(latest);db.travel=candidate.travel;if(globeHost)globeData=db.travel;if(nextPlan)db.travelPlan=nextPlan;db.materials.push(...added.filter(m=>!db.materials.some(x=>x.id===m.id)));travelPhotoCache.clear();return result}catch(error){for(const fileId of staged)await fileOp('delete',fileId).catch(()=>{});throw error}});travelQueue=job;return job.finally(()=>travelBusy--)}
 async function travelBridge(op,data){
  if(op==='globe-file')return readGlobeFile(data.name);
  // Display preferences belong to this browser, including on the read-only public site.
@@ -339,11 +325,8 @@ return entry});return hydrateRecord(result)}
 window.addEventListener('message',async event=>{
 const m=event.data;
 if(event.origin!=='null'||m?.channel!=='louie-travel')return;
-const parked=parkedGlobe&&event.source===parkedGlobe.frame.contentWindow&&m.nonce===parkedGlobe.nonce;
-if(parked){
-  if(m.kind!=='request'||m.op!=='globe-file')return;
-}else if(!travelFrame||event.source!==travelFrame.contentWindow||m.nonce!==travelNonce)return;
-if(m.kind==='outside-pointer'){dismissSiteOverlays(null);return}if(m.kind==='ready'){travelIsReady=true;$('#travelFrameLoading')?.remove();if(page==='travelPlan')sendTripMap(true);
+if(!travelFrame||event.source!==travelFrame.contentWindow||m.nonce!==travelNonce)return;
+if(m.kind==='outside-pointer'){dismissSiteOverlays(null);return}if(m.kind==='ready'){travelIsReady=true;$('#travelFrameLoading')?.remove();if(globeHost?.hidden){sendTravel({kind:'suspend'});return}if(page==='travelPlan'){if(m.view!=='plan')sendTravel({kind:'navigate',view:'plan'});sendTripMap(true)}
 else if(globeHost&&!globeHost.hidden){
   const view=page==='travelJournal'?'journal':'travel';
   if(m.view!==view)sendTravel({kind:'navigate',view});
