@@ -39,7 +39,30 @@ go=function(target){
  if(page!==before){flushStudioDraft();stopRestTimer();releaseStudioImages()}
 };
 function releaseStudioImages(){studioImageGeneration++;for(const url of studioImageURLs.values())URL.revokeObjectURL(url);studioImageURLs.clear()}
-async function loadStudioImages(){const generation=++studioImageGeneration;for(const img of document.querySelectorAll('[data-studio-image]')){const id=img.dataset.studioImage,m=db.materials.find(m=>m.id===id);if(!m?.fileId)continue;try{let url=studioImageURLs.get(id);if(!url){const raw=await fileOp('get',m.fileId);if(generation!==studioImageGeneration)return;url=URL.createObjectURL(new Blob([raw],{type:m.mime||'image/jpeg'}));studioImageURLs.set(id,url)}if(img.isConnected&&generation===studioImageGeneration)img.src=url}catch(_){if(img.isConnected){img.alt='图片未能读取，可检查资料附件或恢复完整备份。';img.classList.add('image-error')}}}}
+async function loadStudioImages(){
+ const generation=++studioImageGeneration;
+ const images=[...document.querySelectorAll('[data-studio-image]')];
+ if(!images.length)return;
+ const materials=new Map(db.materials.map(m=>[m.id,m]));
+ let next=0;
+ async function load(){
+  while(generation===studioImageGeneration&&next<images.length){
+   const img=images[next++],id=img.dataset.studioImage,m=materials.get(id);
+   if(!m?.fileId)continue;
+   try{
+    let url=studioImageURLs.get(id);
+    if(!url){
+     const raw=await fileOp('get',m.fileId);
+     if(generation!==studioImageGeneration)return;
+     url=studioImageURLs.get(id)||URL.createObjectURL(new Blob([raw],{type:m.mime||'image/jpeg'}));
+     studioImageURLs.set(id,url);
+    }
+    if(img.isConnected){img.decoding='async';img.src=url}
+   }catch(_){if(img.isConnected&&generation===studioImageGeneration){img.alt='图片未能读取，可检查资料附件或恢复完整备份。';img.classList.add('image-error')}}
+  }
+ }
+ await Promise.all(Array.from({length:Math.min(3,images.length)},load));
+}
 const scriptModels={
  sheng:{title:'怀仁集王羲之《圣教序》',meta:'唐刻集字 · 国立故宫博物院藏拓本',focus:'单字结构',task:'选同一页里 4–6 个字，先看主笔、重心和疏密。临一遍，合帖背写一遍，再打开原帖比较。',source:'https://digitalarchive.npm.gov.tw/Collection/Detail/36283?dep=P',credit:'唐懷仁集王聖教序',pages:['sheng-1','sheng-2','sheng-3']},
  lanting:{title:'王羲之《兰亭序》定武本',meta:'定武拓本 · 国立故宫博物院藏',focus:'字组与行气',task:'挑一组相邻的字，先标出每字的倾斜方向，再连着写。选几个字换顺序，在新字组里练呼应。',source:'https://digitalarchive.npm.gov.tw/Collection/Detail/31280?dep=P',credit:'晉王羲之定武蘭亭序墨拓本　冊　晉王羲之蘭亭序',pages:['lanting-1','lanting-2']},

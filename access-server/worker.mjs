@@ -1,3 +1,4 @@
+import {readStateWrite,expandStateChange} from './state-sync.mjs';
 import {manageMeetings,sharedStorage,teamMeetings} from './shared-meetings.mjs';
 import {meetingMinutes} from './meeting-minutes.mjs';
 import {translateWorkText} from './translation.mjs';
@@ -181,17 +182,28 @@ async function api(request,env,identity,path){const current=await head(env);if(c
   return storeSnapshot({...fullDoc,vault:next},current,env,auth);
  }
  const doc=identity.role==='read'?visitorDocument(fullDoc):identity.privateRoute?fullDoc:lockedOwnerDocument(fullDoc);
- if(path==='/api/bootstrap'&&request.method==='GET')return json({data:doc.data,revision:current.revision,role:identity.role,token:'gateway-session',...(identity.privateRoute?{privateUntil:identity.privateUntil,...(fullDoc.vault?{vault:fullDoc.vault}:{privateFileMap:fullDoc.files})}: {})});
+ if(path==='/api/bootstrap'&&request.method==='GET')return json({data:doc.data,revision:current.revision,role:identity.role,token:'gateway-session',...(!identity.privateRoute&&identity.role==='edit'?{stateSync:1}:{}),...(identity.privateRoute?{privateUntil:identity.privateUntil,...(fullDoc.vault?{vault:fullDoc.vault}:{privateFileMap:fullDoc.files})}: {})});
  if(path==='/site-public.json'&&request.method==='GET')return json({version:1,data:doc.data,files:Object.fromEntries(Object.entries(doc.files).map(([key,value])=>[key,{url:'api/files/'+encodeURIComponent(key),mime:value.mime}]))});
  if(path==='/travel-public.json'&&request.method==='GET'){const materials=new Map((doc.data.materials||[]).map(m=>[m.id,m]));return json({version:1,entries:(doc.data.travel?.entries||[]).map(e=>({...e,photos:(e.photoIds||[]).map(id=>materials.get(id)).filter(m=>m?.photoHash&&m.fileId).map(m=>'travel-media/'+m.photoHash+'.'+(m.mime==='image/png'?'png':m.mime==='image/webp'?'webp':'jpg'))}))})}
  if(path.startsWith('/travel-media/')&&request.method==='GET'){const hash=path.split('/').pop().split('.')[0];const material=doc.data.materials.find(m=>m.photoHash===hash);return material?fileResponse(request,env,material.fileId,doc):fail('不存在',404)}
  if(path.startsWith('/api/files/')&&['GET','HEAD'].includes(request.method)){const id=decodeURIComponent(path.slice('/api/files/'.length));if(identity.privateRoute&&fullDoc.vault?.files?.[id])return fileResponse(request,env,id,{files:fullDoc.vault.files,data:{materials:[{fileId:id}]}});return fileResponse(request,env,id,doc)}
  if(path==='/api/state'&&request.method==='PUT'){
-  const body=await readJSON(request,32000000);if(body.revision!==current.revision)return fail('其他设备已更新，未覆盖记录',409);if(!validData(body.data)||Object.keys(doc.data).some(k=>!(k in body.data)))return fail('记录格式不完整');
+  const compact=identity.role==='edit'&&!identity.privateRoute;
+  let body;
+  try{body=await readStateWrite(request,readJSON,compact)}
+  catch{return fail('同步数据无效或过大，未覆盖记录',400)}
+  if(body?.revision!==current.revision)return fail('其他设备已更新，未覆盖记录',409);
+  if(body.change){
+   if(!compact||'data' in body||'vault' in body)return fail('同步格式无效',400);
+   try{body.data=await expandStateChange(doc.data,body.change)}
+   catch{return fail('同步数据无效，未覆盖记录',400)}
+   if(body.data===null)return json({code:'STATE_BASE_MISMATCH',error:'同步基准不一致，未写入'},412);
+  }
+  if(!validData(body.data)||Object.keys(doc.data).some(k=>!(k in body.data)))return fail('记录格式不完整');
   let vault=fullDoc.vault;
   if(body.vault){if(!identity.privateRoute||!validVault(body.vault)||plainPrivate(body.data,fullDoc.files))return fail('加密记录格式无效');if(vault&&JSON.stringify(body.vault.config)!==JSON.stringify(vault.config))return fail('密钥配置只能通过恢复流程修改',409);try{vault={...body.vault,files:await vaultFiles(body.vault,vault,async id=>(await stateCall(env,'/file-get',{id})).json()),legacyPlaintextRetained:true,blockedPlainFileIds:vault?.blockedPlainFileIds||Object.keys(fullDoc.files).filter(id=>!lockedOwnerDocument(fullDoc).files[id])}}catch{return fail('加密附件未核验完成',409)}}
   else if(identity.privateRoute&&vault)return fail('已启用加密，拒绝明文保存',423);
-  if(!identity.privateRoute){try{body.data=mergeLockedOwnerWrite(body.data,fullDoc)}catch{return fail('私密内容只能在独立解锁页面修改，请刷新个人模式后重试',423)}}
+  if(!identity.privateRoute){try{body.data=mergeLockedOwnerWrite(body.data,fullDoc,doc)}catch{return fail('私密内容只能在独立解锁页面修改，请刷新个人模式后重试',423)}}
   const files=vault?{...lockedOwnerDocument(fullDoc).files}:{...fullDoc.files};for(const material of body.data.materials||[]){if(vault?.blockedPlainFileIds?.includes(material.fileId))return fail('旧私密附件只能通过加密迁移访问',423);if(material.fileId&&!files[material.fileId]){const info=await(await stateCall(env,'/file-get',{id:material.fileId})).json();if(!info)return fail('附件未上传完成，未保存新记录',409);if(info.encrypted)return fail('加密附件不能关联到普通资料',423);files[material.fileId]=info}}
   return storeSnapshot({...fullDoc,data:body.data,files,...(vault?{vault}:{})},current,env,undefined,fullDoc);
 
@@ -227,7 +239,7 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled(
   // Serve the pinned document with a map-specific policy and keep its opaque sandbox.
   return new Response(request.method==='HEAD'?null:asset.body,{status:asset.status,headers:{
    'Content-Type':asset.ok?'text/html; charset=utf-8':'text/plain; charset=utf-8',
-   'Cache-Control':'no-store',
+   'Cache-Control':asset.status===200&&env.ASSET_COMMIT&&url.searchParams.get('v')===env.ASSET_COMMIT.slice(0,12)?'private, max-age=31536000, immutable':'no-store',
    'X-Content-Type-Options':'nosniff',
    'X-Frame-Options':'SAMEORIGIN',
    'Content-Security-Policy':"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob: "+url.origin+"/travel-media/; connect-src "+url.origin+"/travel-assets/; base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts allow-forms allow-modals"
@@ -235,7 +247,10 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled(
  }
  const publicAsset=/^\/(?:vendor|travel-assets)\//.test(path)||['/judge-host.html','/judge-host.js','/judge-worker.js'].includes(path);
  if(publicAsset&&['GET','HEAD','OPTIONS'].includes(request.method)&&!path.includes('..')&&!path.includes('%')){if(request.method==='OPTIONS')return new Response(null,{status:204,headers:{'Access-Control-Allow-Origin':'*','Access-Control-Allow-Methods':'GET, HEAD, OPTIONS'}});const r=await fetch(env.SITE_ORIGIN+env.SITE_PREFIX+path.slice(1)+url.search,{redirect:'manual'});
- const h=new Headers(r.headers);h.set('Access-Control-Allow-Origin','*');h.set('Cross-Origin-Resource-Policy','cross-origin');h.delete('Set-Cookie');return new Response(request.method==='HEAD'?null:r.body,{status:r.status,headers:h})}
+ const h=new Headers(r.headers);
+ if(r.status===200&&/^\/travel-assets\/data\/[a-f0-9]{16}\/[\w/-]+\.(?:jpg|png|json|bin)$/.test(path))
+   h.set('Cache-Control','public, max-age=31536000, immutable');
+ h.set('Access-Control-Allow-Origin','*');h.set('Cross-Origin-Resource-Policy','cross-origin');h.delete('Set-Cookie');return new Response(request.method==='HEAD'?null:r.body,{status:r.status,headers:h})}
  if(path==='/api/team-meetings')return teamMeetings(request,env,{stateCall,json});
  if(path==='/api/team-mail-attachments/ticket'||path==='/team-mail-attachment')return await teamAttachmentRoute(request,env,{head,document,drive,readJSON});
  if(origin&&origin!==url.origin)return fail('不允许此来源',403);

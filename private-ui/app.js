@@ -3,6 +3,12 @@ const KEY='louie-study-pages:'+new URL('.',location.href).pathname;
 const subjects=['数据结构','计算机组成原理','操作系统','计算机网络','数学二','英语二','政治'];
 const chapters=[['数据结构',['复杂度与递归','线性表','栈与队列','串与模式匹配','树与二叉树','图与遍历','查找与散列表','排序']],['计算机组成原理',['计算机系统概述','数据表示与运算','存储系统与Cache','指令系统','CPU与流水线','总线','输入输出系统']],['操作系统',['操作系统概述','进程与线程','同步互斥与信号量','调度与死锁','内存管理','虚拟内存与页面置换','文件系统','设备与I/O']],['计算机网络',['网络体系结构','物理层','数据链路层','网络层与IP','传输层与TCP','应用层']]];
 const blank=()=>({version:1,settings:{school:'南京理工大学（可更换）',major:'计算机专硕 · 22408',date:'',budget:240,focus:25},tasks:[],errors:[],mastery:{},sessions:[],mocks:[],attempts:[]});
+// Capture the unmodified owner view before extensions normalize the live database.
+const compactState=window.LouieGateway&&window.LouieAccessRole==='edit'&&!window.LouiePrivatePage&&
+  location.pathname!=='/private-recovery'&&window.LouieLocal?.stateSync===1;
+let syncBase=compactState&&window.LouieLocal.data
+  ?{revision:window.LouieLocal.revision,text:JSON.stringify(window.LouieLocal.data)}:null;
+let lastQueuedState=null;
 let db=blank(),storageOK=true;try{if(window.LouiePublicSite&&window.LouiePublished?.data){db=structuredClone(window.LouiePublished.data)}else if(window.LouieLocal?.data){db=window.LouieLocal.data}else if(!window.LouieLocal){const raw=localStorage.getItem(KEY);if(raw)db=JSON.parse(raw)}}catch(e){storageOK=false}
 let page='today',filter='全部',timer=null,endAt=0,remaining=0,focusTask=null;
 const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -158,7 +164,68 @@ const localDisk=window.LouieLocal;
 let diskQueue=Promise.resolve(),diskPending=0,diskError='';
 function paintSaveStatus(){let status=document.querySelector('#saveStatus');if(!diskError){status?.remove?.();return}if(!status){status=document.createElement('span');status.id='saveStatus';document.querySelector('header').appendChild(status)}status.textContent='未保存 · '+diskError;status.className='save-error'}
 async function diskRequest(url,options={}){if(window.LouiePrivatePage&&/^\/api\/(?:state|files|uploads)(?:\/|$)/.test(url))url=url.replace('/api/','/api/private/');if(window.LouiePrivatePage&&window.LouieVault)options=await window.LouieVault.wrapWrite(url,options);let response;try{response=await fetch(url,{...options,headers:{'X-Louie-Token':localDisk.token,...options.headers}})}catch(error){if(!window.LouieGateway)throw error;throw Object.assign(Error('网络连接中断，改动尚未保存到云端；请保留页面后重试。'),{code:'CLOUD_CONNECTION_FAILED'})}if(!response.ok){const result=await response.json().catch(()=>({}));if(window.LouieGateway){const message=response.status===401?'登录已过期，改动尚未保存；请保留页面并重新验证。':response.status===423?'私密空间已锁定或授权过期，改动尚未保存；请保留页面并重新解锁。':response.status===403?'当前权限不能保存，请检查个人模式登录状态。':response.status>=500?'云端服务暂时未响应（HTTP '+response.status+'），改动尚未保存；请保留页面后重试。':result.error||'云端保存失败（HTTP '+response.status+'），请保留页面。';throw Object.assign(Error(message),{status:response.status,code:result.code||'CLOUD_SAVE_FAILED'})}throw Error(result.error||'本地保存服务未连接')}return response}
-function persistCandidate(data){if(window.LouieAccessRole==='read')return Promise.resolve();if(!localDisk){localStorage.setItem(KEY,JSON.stringify(data));return Promise.resolve()}const snapshot=JSON.stringify(data);diskPending++;paintSaveStatus();const write=diskQueue.catch(()=>{}).then(async()=>{const response=await diskRequest('/api/state',{method:'PUT',headers:{'Content-Type':'application/json'},body:'{"revision":'+localDisk.revision+',"data":'+snapshot+'}'});const result=await response.json();localDisk.revision=result.revision;window.LouieVault?.noteSaved?.(snapshot);diskError=''});diskQueue=write;write.then(()=>{diskPending--;paintSaveStatus()},error=>{diskPending--;diskError=error.message;paintSaveStatus()});return write}
+function persistCandidate(data){
+ if(window.LouieAccessRole==='read')return Promise.resolve();
+ if(!localDisk){localStorage.setItem(KEY,JSON.stringify(data));return Promise.resolve()}
+ const snapshot=JSON.stringify(data);
+ // Only identical adjacent writes may share an acknowledgement. Never skip A → B → A.
+ if(compactState&&lastQueuedState?.snapshot===snapshot)return lastQueuedState.write;
+ diskPending++;
+ paintSaveStatus();
+ const write=diskQueue.catch(()=>{}).then(async()=>{
+  const revision=localDisk.revision;
+  const result=await writeSnapshot(revision,snapshot);
+  if(!Number.isSafeInteger(result.revision))throw Error('未收到云端版本确认，请重试。');
+  localDisk.revision=result.revision;
+  if(compactState)syncBase={revision:result.revision,text:snapshot};
+  window.LouieVault?.noteSaved?.(snapshot);
+  diskError='';
+ });
+ diskQueue=write;
+ if(compactState)lastQueuedState={snapshot,write};
+ function finish(){
+  if(lastQueuedState?.write===write)lastQueuedState=null;
+  diskPending--;
+  paintSaveStatus();
+ }
+ write.then(finish,error=>{diskError=error.message;finish()});
+ return write;
+}
+async function stateChange(revision,snapshot){
+ if(!syncBase||syncBase.revision!==revision||snapshot.length<2048||!globalThis.crypto?.subtle)return null;
+ const before=syncBase.text;
+ const n=before.length,m=snapshot.length;
+ let start=0,tail=0;
+ while(start<n&&start<m&&before.charCodeAt(start)===snapshot.charCodeAt(start))start++;
+ while(tail<n-start&&tail<m-start&&before.charCodeAt(n-tail-1)===snapshot.charCodeAt(m-tail-1))tail++;
+ if(m-start-tail>m*.7)return null;
+ const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(snapshot));
+ const digest=Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');
+ return JSON.stringify({revision,change:{start,end:n-tail,insert:snapshot.slice(start,m-tail),digest}});
+}
+async function writeSnapshot(revision,snapshot){
+ const change=compactState?await stateChange(revision,snapshot).catch(()=>null):null;
+ async function send(raw){
+  let body=raw,type='application/json';
+  if(compactState&&raw.length>=16384&&typeof CompressionStream==='function'){
+   try{
+    const source=new Blob([raw]);
+    const compressed=await new Response(source.stream().pipeThrough(new CompressionStream('gzip'))).blob();
+    if(compressed.size<source.size*.9){body=compressed;type='application/vnd.louie.state+gzip'}
+   }catch{ /* Plain JSON remains supported on older browsers. */ }
+  }
+  const response=await diskRequest('/api/state',{method:'PUT',headers:{'Content-Type':type},body});
+  return response.json();
+ }
+ if(change){
+  try{return await send(change)}
+  catch(error){
+   // A rejected reconstruction did not write anything. A revision conflict must propagate.
+   if(error.status!==412||error.code!=='STATE_BASE_MISMATCH')throw error;
+  }
+ }
+ return send('{"revision":'+revision+',"data":'+snapshot+'}');
+}
 save=function(){if(!localDisk){try{localStorage.setItem(KEY,JSON.stringify(db));storageOK=true;return Promise.resolve(true)}catch(e){storageOK=false;toast('浏览器记录未保存，请先导出。');return Promise.resolve(false)}}return persistCandidate(db).then(()=>true,error=>{toast((window.LouieGateway?'云端未保存：':'未写入本地：')+error.message);return false})};
 const browserFileOp=fileOp;
 fileOp=async function(mode,key,value){

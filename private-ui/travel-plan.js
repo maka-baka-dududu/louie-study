@@ -316,7 +316,7 @@ function showFullTripMap() {
   if(!days.length)return;
   const frame=document.createElement('iframe'),nonce=uid(),modal=$('#modal');
   frame.title='全程二维路线地图';frame.sandbox='allow-scripts';frame.referrerPolicy='no-referrer';
-  frame.src='travel-assets/frame.html?view=plan&readonly=1&v=travel-nav-stats#'+nonce;
+  frame.src=travelFrameURL('plan',nonce,true);
   const send=message=>frame.contentWindow?.postMessage({channel:'louie-travel',nonce,...message},'*');
   const fit=()=>send({kind:'plan-route',days,selected:'',overviewStops:[...new Set(days.flatMap(day=>day.points.map(p=>p.name)))],focus:true,mapView:'flat'});
   let ready=false,closed=false;
@@ -328,7 +328,7 @@ function showFullTripMap() {
     if(m.kind!=='request'||typeof m.id!=='string'||m.id.length>100)return;
     // This secondary map can read existing records but cannot write or remove them.
     try{
-      if(!(m.op==='read-store'||m.op==='api'&&m.data?.path==='/api/entries'&&(!m.data.options?.method||m.data.options.method==='GET')))throw Error('全程地图仅供查看。');
+      if(!(m.op==='globe-file'||m.op==='read-store'||m.op==='api'&&m.data?.path==='/api/entries'&&(!m.data.options?.method||m.data.options.method==='GET')))throw Error('全程地图仅供查看。');
       const result=await travelBridge(m.op,m.data||{});
       if(!closed)send({kind:'response',id:m.id,result});
     }catch(error){if(!closed)send({kind:'response',id:m.id,error:String(error.message||error).slice(0,300)})}

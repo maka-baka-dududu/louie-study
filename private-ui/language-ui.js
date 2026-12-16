@@ -232,7 +232,8 @@ async function loadWordBooks() {
   wordDataStatus = 'loading';
   render();
   try {
-    const response = await fetch('language-vocab.json');
+    const tag=window.LouieAssetCommit;
+    const response = await fetch('language-vocab.json'+(tag?'?v='+encodeURIComponent(tag):''),{signal:AbortSignal.timeout(30000)});
     if (!response.ok) throw Error('词库未能加载');
     const data = await response.json();
     if (!Object.keys(wordBooks).every(key => Array.isArray(data[key]) && data[key].length)) throw Error('词库格式不正确');

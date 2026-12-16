@@ -63,7 +63,100 @@ projectNavItems = function () {
 };
 const travelLegacyPages = ['track', 'today', 'library', 'tracking', 'teacher'];
 function isTravelPage(p=page){return projectTools.travel.includes(p)}
-function sendTravel(message){if(message.kind==='reload'){travelIsReady=false;travelEditing=false;if(travelFrame){travelNonce=uid();travelFrame.src='travel-assets/frame.html?view='+(page==='travelJournal'?'journal':'travel')+'&v=responsive-1'+(publicTravel?'&readonly=1':'')+'#'+travelNonce;}return}travelFrame?.contentWindow?.postMessage({channel:'louie-travel',nonce:travelNonce,...message},'*')}
+// Keep the sandbox attached outside #view, which other routes replace.
+let globeHost=null, globeData=null;
+// Keep at most one initialized globe while the route planner has its own camera.
+let parkedGlobe=null;
+function parkGlobe(){
+  if(!globeHost||!travelIsReady||navigator.deviceMemory<=2){
+    releaseTravelFrame();
+    return;
+  }
+  sendTravel({kind:'suspend'});
+  globeHost.hidden=true;
+  parkedGlobe={host:globeHost,data:globeData,frame:travelFrame,nonce:travelNonce};
+  globeHost=globeData=travelFrame=travelNonce=null;
+  travelIsReady=false;
+  travelPhotoCache.clear();
+}
+function resumeParkedGlobe(){
+  const cached=parkedGlobe;
+  parkedGlobe=null;
+  releaseTravelFrame();
+  if(!cached.frame.isConnected||cached.data!==db.travel){
+    cached.host.remove();
+    return;
+  }
+  globeHost=cached.host;
+  globeData=cached.data;
+  travelFrame=cached.frame;
+  travelNonce=cached.nonce;
+  travelIsReady=true;
+}
+function releaseTravelFrame(){
+  parkedGlobe?.host.remove();
+  parkedGlobe=null;
+  globeHost?.remove();
+  globeHost=null;
+  globeData=null;
+  travelFrame?.remove();
+  travelFrame=null;
+  travelNonce=null;
+  travelIsReady=false;
+  travelEditing=false;
+  travelPhotoCache.clear();
+}
+// Opaque sandbox origins cannot reliably share the HTTP cache across navigations.
+// Only these public, versioned files may be requested through the host.
+const globeFiles=new Map([
+  ['world-natural-preview.jpg','high'],
+  ['world-natural.jpg','low'],
+  ['world-elevation.bin','auto']
+]);
+const pendingGlobeFiles=new Map();
+function readGlobeFile(name){
+  const layer=typeof name==='string'&&/^(?:physical-50m|map-places|places|admin|admin-places|province-boundaries|city-boundaries|district-boundaries\/\d{2})\.json$/.test(name);
+  if(!layer&&!globeFiles.has(name))throw Error('未知地图资料');
+  if(!pendingGlobeFiles.has(name)){
+    const request=fetch('travel-assets/data/0442cb7361cd8012/'+name,{
+      credentials:'omit',cache:'force-cache',priority:globeFiles.get(name)||'auto',signal:AbortSignal.timeout(layer?45000:20000)
+    }).then(response=>{
+      if(!response.ok)throw Error('无法加载地图资料');
+      return response.blob();
+    }).catch(error=>{pendingGlobeFiles.delete(name);throw error});
+    // Coalesce simultaneous readers. Let the browser evict large layers from disk.
+    if(layer)request.then(()=>pendingGlobeFiles.delete(name),()=>{});
+    pendingGlobeFiles.set(name,request);
+  }
+  return pendingGlobeFiles.get(name);
+}
+function travelDocumentURL(){
+  return 'travel-assets/frame.html?v='+encodeURIComponent(window.LouieAssetCommit||'globe-3');
+}
+function travelFrameURL(view,nonce=travelNonce,flat=false){
+  return travelDocumentURL()+'#'+new URLSearchParams({
+    nonce,view,hostMap:'1',readonly:publicTravel||flat?'1':'0',...(flat?{flat:'1'}:{})
+  });
+}
+function warmTravel(event){
+  if(travelFrame||pendingGlobeFiles.has('world-natural-preview.jpg')||
+     navigator.connection?.saveData||/2g/.test(navigator.connection?.effectiveType||''))return;
+  if(!event.target.closest?.('[data-page="travelGlobe"],[data-page="travelPlan"]'))return;
+  // Prefetching a sandboxed document can double-download it. Warm only the shared image.
+  readGlobeFile('world-natural-preview.jpg').catch(()=>{});
+}
+for(const type of ['pointerover','focusin','pointerdown'])document.addEventListener(type,warmTravel,{passive:true});
+function sendTravel(message){
+  if(message.kind==='reload'){
+    if(!travelFrame)return;
+    const container=travelFrame.parentElement;
+    travelEditing=false;
+    travelFrame.remove();
+    mountTravelFrame(container,page==='travelJournal'?'journal':'travel');
+    return;
+  }
+  travelFrame?.contentWindow?.postMessage({channel:'louie-travel',nonce:travelNonce,...message},'*');
+}
 window.travelOpenSearchEntry=function(id){
  if(!db.travel.entries.some(entry=>entry.id===id))return;
  go('travelJournal');
@@ -88,13 +181,6 @@ go = function (target) {
   const toolsMenu = $('#travelTools');
   if (toolsMenu && target !== before) toolsMenu.open = false;
   goBeforeTravel(target);
-  if (isTravelPage(before) && !isTravelPage(page)) {
-    travelFrame?.remove();
-    travelFrame = null;
-    travelNonce = null;
-    travelEditing = false;
-    travelPhotoCache.clear();
-  }
 };
 const navigationContextBeforeTravel = renderNavigationContext;
 renderNavigationContext = function () {
@@ -108,7 +194,14 @@ render = function () {
   normalizeTravel();
   if (navigationProject === 'travel' && travelLegacyPages.includes(page)) page = 'travelGlobe';
   const target = page;
+  if(parkedGlobe&&target!=='travelPlan')resumeParkedGlobe();
+  if (globeHost && (globeData!==db.travel || !travelFrame?.isConnected)) releaseTravelFrame();
   if (!isTravelPage(target)) {
+    if (globeHost && !globeHost.hidden) {
+      sendTravel({kind:'suspend'});
+      globeHost.hidden=true;
+      travelPhotoCache.clear();
+    } else if (!globeHost && travelFrame) releaseTravelFrame();
     document.body.classList.remove('travel-page');
     renderBeforeTravel();
     return;
@@ -121,13 +214,7 @@ render = function () {
       renderNavigationContext();
       return;
     }
-    if (travelFrame) {
-      travelFrame.remove();
-      travelFrame = null;
-      travelNonce = null;
-      travelIsReady = false;
-      travelPhotoCache.clear();
-    }
+    if (travelFrame) parkGlobe();
     page = 'directions';
     renderBeforeTravel();
     page = target;
@@ -137,19 +224,14 @@ render = function () {
     return;
   }
   document.body.classList.add('travel-page');
-  if (travelFrame?.isConnected && !$('#tripPlanner')) {
+  if (globeHost && !globeHost.hidden) {
     updateTravelHeading();
     renderPersonalNav();
     renderNavigationContext();
     sendTravel({kind:'navigate', view:target === 'travelJournal' ? 'journal' : 'travel'});
     return;
   }
-  if (travelFrame?.isConnected) {
-    travelFrame.remove();
-    travelFrame = null;
-    travelNonce = null;
-    travelIsReady = false;
-  }
+  if (!globeHost && travelFrame) releaseTravelFrame();
   page = 'directions';
   renderBeforeTravel();
   page = target;
@@ -170,9 +252,20 @@ render = function () {
       <input id="travelImportFile" type="file" accept="application/json,.json" hidden onchange="importTravelBackup(this.files[0]);this.value=''">
       `}
     </div>
-  </div><section class="travel-frame-wrap"><p class="travel-frame-loading" id="travelFrameLoading">正在加载地图，首次打开可能稍慢…</p></section>`;
+  </div>`;
+  const view=target==='travelJournal'?'journal':'travel';
+  if (globeHost) {
+    globeHost.hidden=false;
+    sendTravel({kind:'navigate',view});
+  } else {
+    globeHost=document.createElement('section');
+    globeHost.className='travel-frame-wrap';
+    $('#view').after(globeHost);
+    globeData=db.travel;
+    globeHost.innerHTML=`<p class="travel-frame-loading" id="travelFrameLoading">正在加载地图，首次打开可能稍慢…</p>`;
+    mountTravelFrame(globeHost,view);
+  }
   updateTravelHeading();
-  mountTravelFrame($('.travel-frame-wrap'), target === 'travelJournal' ? 'journal' : 'travel');
   renderPersonalNav();
   renderNavigationContext();
 };
@@ -184,12 +277,16 @@ function mountTravelFrame(container, view) {
   frame.referrerPolicy = 'no-referrer';
   travelIsReady = false;
   travelNonce = uid();
-  frame.src = 'travel-assets/frame.html?view=' + view + '&v=responsive-1'+(publicTravel?'&readonly=1':'')+'#' + travelNonce;
+  frame.src = travelFrameURL(view);
   travelFrame = frame;
   container.append(frame);
+  if(view!=='journal'){
+    readGlobeFile('world-natural-preview.jpg').catch(()=>{});
+  }
 }
 
 function updateTravelHeading() {
+  if(globeHost)globeHost.dataset.view=page==='travelJournal'?'journal':'travel';
   $('#travelPageTitle').textContent = labels[page];
   if (!publicTravel) $('#travelJournalAdd').hidden = page !== 'travelJournal';
 }
@@ -207,8 +304,9 @@ const saveBeforeTravel=save;
 // Other app writers may still finish a focus session while photos are uploading.
 // Defer their disk snapshots; patch only travel-owned fields after a successful write.
 save=function(){return travelBusy?travelQueue.catch(()=>{}).then(()=>saveBeforeTravel()):saveBeforeTravel()};
-function travelCommit(change, nextPlan){if(publicTravel)return Promise.reject(Error('公开旅行记录只能查看。'));travelBusy++;const job=travelQueue.catch(()=>{}).then(async()=>{await diskQueue;if(diskError)throw Error('本地记录尚未保存，请先处理保存问题。');const candidate=JSON.parse(JSON.stringify(db)),originalMaterialIds=new Set(candidate.materials.map(m=>m.id)),staged=[];try{const result=change ? await change(candidate,staged) : undefined;if(!Travel.canonical(candidate.travel))throw Error('旅行数据未通过检查，原记录未修改。');const added=candidate.materials.filter(m=>!originalMaterialIds.has(m.id)),latest=JSON.parse(JSON.stringify(db));latest.travel=candidate.travel;if(nextPlan)latest.travelPlan=nextPlan;latest.materials.push(...added.filter(m=>!latest.materials.some(x=>x.id===m.id)));await persistCandidate(latest);db.travel=candidate.travel;if(nextPlan)db.travelPlan=nextPlan;db.materials.push(...added.filter(m=>!db.materials.some(x=>x.id===m.id)));travelPhotoCache.clear();return result}catch(error){for(const fileId of staged)await fileOp('delete',fileId).catch(()=>{});throw error}});travelQueue=job;return job.finally(()=>travelBusy--)}
+function travelCommit(change, nextPlan){if(publicTravel)return Promise.reject(Error('公开旅行记录只能查看。'));travelBusy++;const job=travelQueue.catch(()=>{}).then(async()=>{await diskQueue;if(diskError)throw Error('本地记录尚未保存，请先处理保存问题。');const candidate=JSON.parse(JSON.stringify(db)),originalMaterialIds=new Set(candidate.materials.map(m=>m.id)),staged=[];try{const result=change ? await change(candidate,staged) : undefined;if(!Travel.canonical(candidate.travel))throw Error('旅行数据未通过检查，原记录未修改。');const added=candidate.materials.filter(m=>!originalMaterialIds.has(m.id)),latest=JSON.parse(JSON.stringify(db));latest.travel=candidate.travel;if(nextPlan)latest.travelPlan=nextPlan;latest.materials.push(...added.filter(m=>!latest.materials.some(x=>x.id===m.id)));await persistCandidate(latest);db.travel=candidate.travel;if(parkedGlobe&&!change)parkedGlobe.data=db.travel;if(globeHost)globeData=db.travel;if(nextPlan)db.travelPlan=nextPlan;db.materials.push(...added.filter(m=>!db.materials.some(x=>x.id===m.id)));travelPhotoCache.clear();return result}catch(error){for(const fileId of staged)await fileOp('delete',fileId).catch(()=>{});throw error}});travelQueue=job;return job.finally(()=>travelBusy--)}
 async function travelBridge(op,data){
+ if(op==='globe-file')return readGlobeFile(data.name);
  // Display preferences belong to this browser, including on the read-only public site.
  if(data.name==='meta' && data.key==='markerDisplay'){
    const key='louie-travel-marker-display';
@@ -238,7 +336,19 @@ if(entry.status==='visited'&&entry.visitCount){
 return entry});return hydrateRecord(result)}
  if(op==='read-store'){if(data.name==='notes')return Promise.all(t.legacyNotes.map(hydrateRecord));if(data.name==='meta'){if(data.key==='routes')return t.routes;if(data.key==='profile')return hydrateProfile(t.legacyProfile);if(['globeScene','markerMetric'].includes(data.key))return t.preferences[data.key]}throw Error('旅行读取范围不正确。')}
  if(op==='write-store'&&data.name==='meta'){if(data.key==='routes'){const routes=data.value;if(!Array.isArray(routes)||routes.length>4000||!routes.every(Travel.route)||new Set(routes.map(r=>r.id)).size!==routes.length)throw Error('行程格式不正确。');return travelCommit(c=>{const removed=c.travel.routes.filter(r=>!routes.some(x=>x.id===r.id));c.travel.trash.routes=mergeIds(c.travel.trash.routes,removed);c.travel.routes=JSON.parse(JSON.stringify(routes));return routes})}if(data.key==='globeScene'&&['space','day','dusk'].includes(data.value)||data.key==='markerMetric'&&['smart','frequency','recency','duration'].includes(data.value))return travelCommit(c=>{c.travel.preferences[data.key]=data.value;return data.value})}throw Error('此页面只能修改旅行记录。')}
-window.addEventListener('message',async event=>{const m=event.data;if(!travelFrame||event.source!==travelFrame.contentWindow||event.origin!=='null'||m?.channel!=='louie-travel'||m.nonce!==travelNonce)return;if(m.kind==='outside-pointer'){dismissSiteOverlays(null);return}if(m.kind==='ready'){travelIsReady=true;$('#travelFrameLoading')?.remove();if(page==='travelPlan')sendTripMap(true);if(page==='travelJournal'&&travelSearchEntry)sendTravel({kind:'search-entry',id:travelSearchEntry});travelSearchEntry=null;return}if(page==='travelPlan'&&m.kind==='plan-select'){selectTripDay(m.id);return}if(m.kind==='editing'){travelEditing=m.value===true;return}if(m.kind==='view'&&isTravelPage()&&page!=='travelPlan'){page=m.view==='journal'?'travelJournal':'travelGlobe';updateTravelHeading();renderPersonalNav();renderNavigationContext();rememberProjectRoute();return}if(m.kind!=='request'||!['api','read-store','write-store','remove-store'].includes(m.op)||typeof m.id!=='string'||m.id.length>100)return;const source=event.source,nonce=travelNonce;try{const result=await travelBridge(m.op,m.data||{});source.postMessage({channel:'louie-travel',nonce,kind:'response',id:m.id,result},'*')}catch(error){source.postMessage({channel:'louie-travel',nonce,kind:'response',id:m.id,error:String(error.message||error).slice(0,1000)},'*')}});
+window.addEventListener('message',async event=>{
+const m=event.data;
+if(event.origin!=='null'||m?.channel!=='louie-travel')return;
+const parked=parkedGlobe&&event.source===parkedGlobe.frame.contentWindow&&m.nonce===parkedGlobe.nonce;
+if(parked){
+  if(m.kind!=='request'||m.op!=='globe-file')return;
+}else if(!travelFrame||event.source!==travelFrame.contentWindow||m.nonce!==travelNonce)return;
+if(m.kind==='outside-pointer'){dismissSiteOverlays(null);return}if(m.kind==='ready'){travelIsReady=true;$('#travelFrameLoading')?.remove();if(page==='travelPlan')sendTripMap(true);
+else if(globeHost&&!globeHost.hidden){
+  const view=page==='travelJournal'?'journal':'travel';
+  if(m.view!==view)sendTravel({kind:'navigate',view});
+}
+if(page==='travelJournal'&&travelSearchEntry)sendTravel({kind:'search-entry',id:travelSearchEntry});travelSearchEntry=null;return}if(page==='travelPlan'&&m.kind==='plan-select'){selectTripDay(m.id);return}if(globeHost?.hidden&&m.kind!=='request')return;if(m.kind==='editing'){travelEditing=m.value===true;return}if(m.kind==='view'&&travelIsReady&&isTravelPage()&&page!=='travelPlan'){page=m.view==='journal'?'travelJournal':'travelGlobe';updateTravelHeading();renderPersonalNav();renderNavigationContext();rememberProjectRoute();return}if(m.kind!=='request'||!['globe-file','api','read-store','write-store','remove-store'].includes(m.op)||typeof m.id!=='string'||m.id.length>100)return;const source=event.source,nonce=m.nonce;try{const result=await travelBridge(m.op,m.data||{});source.postMessage({channel:'louie-travel',nonce,kind:'response',id:m.id,result},'*')}catch(error){source.postMessage({channel:'louie-travel',nonce,kind:'response',id:m.id,error:String(error.message||error).slice(0,1000)},'*')}});
 async function importTravelBackup(file){if(!file||!guardTravelLeave())return;try{if(file.size>200*1024*1024)throw Error('旅行备份超过200MB。');const data=JSON.parse(await file.text());if(!Travel.backup(data))throw Error('不是完整、有效的旅行备份。');if(!confirm(`合并 ${data.entries.length} 枚足迹、${data.routes?.length||0} 段行程？相同 ID 会使用备份内容替换。本站个人介绍和其他项目保留。`))return;await travelCommit(async(c,staged)=>{const entries=[];for(const e of data.entries)entries.push(await canonicalEntry(e,c,staged));c.travel.entries=mergeIds(c.travel.entries,entries);c.travel.routes=mergeIds(c.travel.routes,data.routes||[]);if(data.notes){const notes=[];for(const n of data.notes)notes.push(await canonicalNote(n,c,staged));c.travel.legacyNotes=mergeIds(c.travel.legacyNotes,notes)}if(data.profile){const {avatar,...profile}=data.profile;c.travel.legacyProfile={...profile,avatarId:avatar?await stageTravelPhoto(avatar,c,staged):''}}if(data.louieTrash){const removed=[];for(const e of data.louieTrash.entries)removed.push(await canonicalEntry(e,c,staged));c.travel.trash.entries=mergeIds(c.travel.trash.entries,removed);c.travel.trash.routes=mergeIds(c.travel.trash.routes,data.louieTrash.routes)}if(data.louieTravelPreferences){const prefs=data.louieTravelPreferences;if(['space','day','dusk'].includes(prefs.globeScene))c.travel.preferences.globeScene=prefs.globeScene;if(['smart','frequency','recency','duration'].includes(prefs.markerMetric))c.travel.preferences.markerMetric=prefs.markerMetric}});sendTravel({kind:'reload'});toast('旅行记录已合并。')}catch(error){toast('未完成导入：'+error.message)}}
 async function exportTravelBackup(){try{await travelQueue.catch(()=>{});const t=db.travel,profile=await hydrateProfile(t.legacyProfile)||{name:db.personal.profile.name||'Louie',bio:'',headline:'',location:'',tags:[],email:'',link:'',avatar:''};downloadJSON({app:'我的小站',version:3,exportedAt:new Date().toISOString(),entries:await Promise.all(t.entries.map(hydrateRecord)),routes:t.routes,notes:await Promise.all(t.legacyNotes.map(hydrateRecord)),profile,louieTravelPreferences:t.preferences,louieTrash:{entries:await Promise.all(t.trash.entries.map(hydrateRecord)),routes:t.trash.routes}},'旅行星球备份-'+today()+'.json')}catch(error){toast('旅行备份未生成：'+error.message)}}
 function travelTrashForm(){if(!guardTravelLeave())return;const t=db.travel.trash;show(`<h2>已删除的旅行记录</h2>${[['entries','足迹'],['routes','行程']].map(([key,title])=>`<h3>${title}</h3>${t[key].map(e=>`<div class="row"><div><b>${esc(e.title||e.label||e.place||e.from?.place||title)}</b><small>${esc(e.date||e.start||'')}</small></div><button onclick="restoreTravelItem('${key}','${e.id}')">恢复</button></div>`).join('')||'<p class="muted">暂无</p>'}`).join('')}`)}
@@ -247,7 +357,7 @@ const validBeforeTravel=validData;
 validData=function(d){if(!validBeforeTravel(d))return false;if(d.travelPlan!==undefined&&window.LouieTravelPlanReady&&!validTravelPlans(d.travelPlan))return false;if(d.travel===undefined)return true;if(!Travel.canonical(d.travel))return false;return Travel.photoIds(d.travel).every(id=>d.materials?.some(m=>m.id===id&&m.fileId&&/^image\/(jpeg|png|webp)$/.test(m.mime||'')))};
 const deleteMaterialBeforeTravel=deleteMaterial;deleteMaterial=async function(id){if(Travel.photoIds(db.travel).includes(id))return toast('照片仍关联旅行记录，请先在旅行日记中移除相应照片。');return deleteMaterialBeforeTravel(id)};
 const importBeforeTravel=importData;
-importData=async function(file){if(!guardTravelLeave())return;await travelQueue.catch(()=>{});await importBeforeTravel(file);normalizeTravel();travelPhotoCache.clear();travelFrame?.remove();travelFrame=null;travelNonce=null;travelEditing=false;render()};
+importData=async function(file){if(!guardTravelLeave())return;await travelQueue.catch(()=>{});await importBeforeTravel(file);normalizeTravel();releaseTravelFrame();render()};
 window.addEventListener('beforeunload',event=>{if(travelEditing||travelBusy){event.preventDefault();event.returnValue=''}});
 try{const route=JSON.parse(window.sessionStorage?.getItem('louie-project-route-v1')||'null');if(route?.project==='travel'){
   if(navigationProject!=='travel')setProjectContext('travel');

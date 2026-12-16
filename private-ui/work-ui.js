@@ -2451,8 +2451,8 @@ function commitOptimistic(change,label='已保存'){
  render();
  setWorkSavePill('saving','正在同步云端…');
  if(!optFlushing){
-  if(optTimer)clearTimeout(optTimer);
-  optTimer=setTimeout(()=>{optTimer=null;void flushOptimisticNow()},220);
+  // Start the first sync promptly even if the user keeps editing.
+  if(!optTimer)optTimer=setTimeout(()=>{optTimer=null;void flushOptimisticNow()},100);
  }
  return true;
 }

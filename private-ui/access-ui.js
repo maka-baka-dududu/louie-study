@@ -36,8 +36,21 @@ const originalPersist=persistCandidate;persistCandidate=function(data){if(readOn
 const originalSave=save;save=function(){return readOnly?Promise.resolve(false):originalSave()};
 // Let the browser stream large ordinary attachments instead of creating a full-memory Blob.
 const previousLargeOpen=openMaterial;openMaterial=function(id){const m=db.materials.find(m=>m.id===id);if(!window.LouiePrivatePage&&m?.fileId&&m.size>128*1024*1024){const a=document.createElement('a');a.href='/api/files/'+encodeURIComponent(m.fileId);a.target='_blank';a.rel='noopener noreferrer';a.click();return}return previousLargeOpen(id)};
+const pendingFileReads=new Map();
+async function readStoredFile(key){
+ try{const cached=await browserFileOp('get',key);if(cached)return cached}catch{}
+ const response=await diskRequest('/api/files/'+encodeURIComponent(key));
+ const blob=await response.blob(),material=db.materials.find(x=>x.fileId===key);
+ const typed=blob.slice(0,blob.size,material?.mime||blob.type);
+ if(typed.size<=50*1024*1024)await browserFileOp('put',key,typed).catch(()=>{});
+ return typed;
+}
 const originalFile=fileOp;fileOp=async function(mode,key,value){
- if(mode==='get'){if(readOnly&&!db.materials.some(m=>m.fileId===key))throw Error('访客模式不可访问该附件');try{const cached=await browserFileOp('get',key);if(cached)return cached}catch{}const r=await diskRequest('/api/files/'+encodeURIComponent(key));const blob=await r.blob(),m=db.materials.find(x=>x.fileId===key),typed=new Blob([blob],{type:m?.mime||blob.type});if(typed.size<=50*1024*1024)await browserFileOp('put',key,typed).catch(()=>{});return typed}
+ if(mode==='get'){
+  if(readOnly&&!db.materials.some(m=>m.fileId===key))throw Error('访客模式不可访问该附件');
+  if(!pendingFileReads.has(key))pendingFileReads.set(key,readStoredFile(key).finally(()=>pendingFileReads.delete(key)));
+  return pendingFileReads.get(key);
+ }
  if(readOnly)throw Error('当前只有查看权限');
  if(mode==='delete'){await diskRequest('/api/files/'+encodeURIComponent(key),{method:'DELETE'});return}
  if(mode!=='put'||!(value instanceof Blob)||!value.size||value.size>20*1024*1024*1024)throw Error('单个文件上限为20 GiB');
