@@ -2174,11 +2174,19 @@ function view(){
  const section=tab==='company'?companyLabel:tab==='overview'?'全部公司':(inCompany?companyLabel+' · ':'')+(workSections.find(s=>s[1]===tab)?.[2]||'总览');
  const backBtn=tab==='company'?`<button onclick="workOpenCompany('')">← 全部公司</button>${company!=='_unassigned'?`<button onclick="workCompanyForm('${company}')">编辑经历</button>`:''}`:inCompany&&tab!=='overview'?`<button onclick="workOpenCompany('${company}')">← ${esc(companyLabel)}</button>`:'';
  const agyButton='<button type="button" onclick="workTriggerAntigravityInquiries()">让 Antigravity 整理新邮件</button>';
+ const customerExtras=tab==='customers'&&!customerId&&!inboxViewId
+  ?`<button type="button" onclick="this.closest('details').open=false;workTriggerAntigravityInquiries()">让 Antigravity 整理新邮件</button><button type="button" onclick="this.closest('details').open=false;workTriggerFollowupScan()">查邮箱跟进（批量）</button><button type="button" onclick="this.closest('details').open=false;workShowFollowupReport()">查看上次跟进排查</button><button type="button" onclick="this.closest('details').open=false;workInquiryForm()">粘贴单封整理</button><button type="button" onclick="this.closest('details').open=false;workOpenDueDiligence()">客户背调 SOP</button><button type="button" onclick="this.closest('details').open=false;workCheckInquiryTrigger()">检查桥接状态</button><button type="button" onclick="this.closest('details').open=false;workCopyBridgeHint()">复制桥接刷新指令</button>`:'';
+ const moreMenu=`<details class="work-more-menu"><summary>更多 ▾</summary>
+  <div class="work-more-pop">
+   <button type="button" onclick="this.closest('details').open=false;workAiTools()">AI 工具</button>
+   <button type="button" onclick="this.closest('details').open=false;workTranslate()">翻译</button>
+   ${customerExtras}
+  </div></details>`;
  const customerActions=inboxViewId
   ?`<button onclick="workOpenInboxMail('')">← 返回列表</button>${agyButton}`
   :customerId
    ?`<button onclick="workOpenCustomer()">← 返回列表</button><button type="button" onclick="workCustomerQuestion()">奶蛙问答</button><button type="button" onclick="workCustomerForm('${customerId}')">编辑客户</button><button type="button" class="primary" onclick="workContactForm()">＋ 记录沟通</button>`
-   :`<button type="button" onclick="workCustomerForm()">＋ 新增客户</button><details class="work-more-menu"><summary>更多 ▾</summary><div class="work-more-pop"><button type="button" onclick="this.closest('details').open=false;workTriggerAntigravityInquiries()">让 Antigravity 整理新邮件</button><button type="button" onclick="this.closest('details').open=false;workTriggerFollowupScan()">查邮箱跟进（批量）</button><button type="button" onclick="this.closest('details').open=false;workShowFollowupReport()">查看上次跟进排查</button><button type="button" onclick="this.closest('details').open=false;workInquiryForm()">粘贴单封整理</button><button type="button" onclick="this.closest('details').open=false;workOpenDueDiligence()">客户背调 SOP</button><button type="button" onclick="this.closest('details').open=false;workCheckInquiryTrigger()">检查桥接状态</button><button type="button" onclick="this.closest('details').open=false;workCopyBridgeHint()">复制桥接刷新指令</button></div></details>`;
+   :`<button type="button" onclick="workCustomerForm()">＋ 新增客户</button>`;
  const myClientActions=myClientId
   ?`<button type="button" onclick="workOpenMyClient()">← 返回列表</button><button type="button" onclick="workCustomerQuestion()">奶蛙问答</button><button type="button" onclick="workMyClientForm('${myClientId}')">编辑客户</button><button type="button" onclick="workMyClientEventForm()">＋ 新建项目事件</button><button type="button" class="primary" onclick="workMyClientLogForm()">＋ 记录进展 / 心得</button>`
   :`<button type="button" class="primary" onclick="workMyClientForm()">＋ 新增客户</button>`;
@@ -2191,7 +2199,7 @@ function view(){
    :tab==='catalog'
     ?'<div><h1>Cudy 产品规格库</h1></div>'
     :`<div><span class="eyebrow">WORKSPACE</span><h1>工作 <span>/ ${esc(section)}</span></h1></div>`;
- return `<section class="work-shell"><div class="work-heading">${headingHtml}<div class="actions"><button type="button" onclick="workAiTools()">AI 工具</button><button type="button" onclick="workTranslate()">翻译</button>${tab==='meeting'?'<button type="button" onclick="workWeeklyMeeting()">周二 14:00 · AI 纪要</button><button type="button" onclick="workManageMeetings()">管理分享</button>':''}${action}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():tab==='catalog'?catalogView():recordList()}</div>`}</section>`;
+ return `<section class="work-shell"><div class="work-heading">${headingHtml}<div class="actions">${tab==='meeting'?'<button type="button" onclick="workWeeklyMeeting()">周二 14:00 · AI 纪要</button><button type="button" onclick="workManageMeetings()">管理分享</button>':''}${action}${moreMenu}</div></div>${filter}${tab==='overview'?overview():tab==='company'?companyHomeView():`<div id="workResults">${tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():tab==='catalog'?catalogView():recordList()}</div>`}</section>`;
 }
 function overview(){
  return experienceView();
@@ -2954,10 +2962,10 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-mail-fold > summary::before {content:'▸';font-size:11px;transition:transform .15s}
 .work-mail-fold[open] > summary::before {transform:rotate(90deg)}
 .work-mail-fold .work-mail-box {border-top:0;padding-top:10px}
-.work-more-menu {position:relative;display:inline-block}
+.work-more-menu {position:relative;display:inline-block;margin-inline-start:auto}
 .work-more-menu > summary {list-style:none;cursor:pointer;padding:8px 13px;border-radius:10px;border:1px solid var(--line);background:var(--card,#fff);font-size:13.5px;font-weight:500;color:var(--ink)}
 .work-more-menu > summary::-webkit-details-marker {display:none}
-.work-more-pop {position:absolute;right:0;top:calc(100% + 6px);min-width:168px;background:var(--card,#fff);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 28px rgba(15,23,42,.12);padding:6px;display:grid;gap:2px;z-index:20}
+.work-more-pop {position:absolute;right:0;top:calc(100% + 6px);min-width:168px;width:max-content;max-width:calc(100vw - 36px);max-height:60dvh;overflow-y:auto;background:var(--card,#fff);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 28px rgba(15,23,42,.12);padding:6px;display:grid;gap:2px;z-index:20}
 .work-more-pop button {width:100%;text-align:left;border:0!important;background:transparent!important;box-shadow:none!important;padding:8px 10px!important;border-radius:8px!important;font-size:13px;color:var(--ink)}
 .work-more-pop button:hover {background:var(--bg,#f3f4f6)!important}
 .work-sec-label {margin:0 0 10px!important;font-size:12px;font-weight:600;color:var(--muted);letter-spacing:.05em}
