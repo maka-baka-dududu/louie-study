@@ -1,10 +1,38 @@
-/* Local statement import. Never send files, ZIP passwords or raw order IDs to the server. */
+/* Local statement parsing & optional owner-only original file archiving. Never send ZIP passwords or raw order IDs. */
 (()=>{
 'use strict';
 const clean=v=>String(v??'').replace(/^\uFEFF/,'').trim();
 const fail=message=>{throw Error(message)};
 const channels={wx:'微信支付',ali:'支付宝'};
 const MAX=32*1024*1024;
+function mimeForName(name){
+ const ext=(String(name||'').match(/\.([a-z0-9]+)$/i)?.[1]||'').toLowerCase();
+ return ({csv:'text/csv',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',zip:'application/zip'})[ext]||'application/octet-stream';
+}
+function cleanFileName(name,fallback='账单原文件.csv'){
+ const raw=String(name||'').split(/[\\/]/).pop().replace(/[\r\n\0:*?"<>|]/g,'').trim();
+ return (raw||fallback).slice(0,240);
+}
+function cleanInnerName(entryName,outerName){
+ const raw=String(entryName||'').split(/[\\/]/).pop().replace(/[\r\n\0:*?"<>|]/g,'').trim();
+ const ext=(raw.match(/\.(xlsx|csv)$/i)?.[1]||'csv').toLowerCase();
+ const bad=!raw||raw.includes('\uFFFD')||/[\x00-\x1f\x80-\x9f]/.test(raw);
+ const base=String(outerName||'账单原文件').replace(/\.zip$/i,'').replace(/[\r\n\0:*?"<>|]/g,'').trim()||'账单原文件';
+ return (bad?(base+'.'+ext):raw).slice(0,240);
+}
+function formatBytes(n){
+ if(!Number.isFinite(n)||n<0)return '';
+ if(n<1024)return n+' B';
+ if(n<1024*1024)return (n/1024).toFixed(1)+' KB';
+ return (n/(1024*1024)).toFixed(2)+' MB';
+}
+function periodLabel(dates){
+ const sorted=dates.filter(Boolean).sort();
+ if(!sorted.length)return '';
+ const first=sorted[0],last=sorted.at(-1);
+ if(first.slice(0,7)===last.slice(0,7))return first.slice(0,7);
+ return (first+' ~ '+last).slice(0,40);
+}
 function csv(bytes){
  let s;
  try{s=new TextDecoder('utf-8',{fatal:true}).decode(bytes)}catch{s=new TextDecoder('gb18030',{fatal:true}).decode(bytes)}
@@ -51,7 +79,7 @@ function worksheet(bytes,strings){
   return fields;
  });
 }
-async function unpack(bytes,passwordFor,label,depth=0){
+async function unpack(bytes,passwordFor,label,depth=0,extracted=null){
  if(bytes[0]!==80||bytes[1]!==75){if(bytes.length>12*1024*1024)fail('单个 CSV 请控制在 12 MB 以内。');return [csv(bytes)]}
  if(!window.zip)fail('解压组件未加载，请重新打开导入。');
  const z=window.zip;
@@ -85,7 +113,15 @@ async function unpack(bytes,passwordFor,label,depth=0){
   const bills=entries.filter(e=>/\.(xlsx|csv)$/i.test(e.filename));
   if(depth||!bills.length||bills.length>6)fail('请选择包含 CSV 或 XLSX 的原始账单压缩包。');
   const tables=[];
-  for(const e of bills)tables.push(...await unpack(await read(e),passwordFor,label,depth+1));
+  for(const e of bills){
+   const inner=await read(e);
+   const start=tables.length;
+   tables.push(...await unpack(inner,passwordFor,label,depth+1));
+   if(extracted&&tables.length>start){
+    const name=cleanInnerName(e.filename,label),mime=mimeForName(name);
+    extracted.push({name,mime,size:inner.byteLength,blob:new Blob([inner],{type:mime}),fromZip:true,tableStart:start,tableEnd:tables.length});
+   }
+  }
   return tables;
  }finally{await reader.close()}
 }
@@ -161,15 +197,32 @@ function parseTable(table,forced){
  return rows;
 }
 const hash=async text=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text))).slice(0,16),b=>b.toString(16).padStart(2,'0')).join('');
-async function prepare(files,existing,passwordFor,forced=''){
+async function prepare(files,existing,passwordFor,forced='',archiveOut=null){
  if(!files.length||files.length>8||files.reduce((n,f)=>n+f.size,0)>MAX)fail('请每次选择 1–8 个文件，合计不超过 32 MB。');
  const rows=[];
  for(const file of files){
   if(!/\.(csv|xlsx|zip)$/i.test(file.name))fail('请选择 CSV、XLSX 或 ZIP 文件。');
-  const tables=await unpack(new Uint8Array(await file.arrayBuffer()),passwordFor,file.name);
-  const list=tables.map(t=>parseTable(t,forced)).filter(Boolean);
-  if(!list.length||!list.flat().length)fail('未找到交易明细。请使用「用于个人对账」导出的原始文件。');
-  for(const row of list.flat()){row.file=file.name;rows.push(row)}
+  const extracted=[];
+  const tables=await unpack(new Uint8Array(await file.arrayBuffer()),passwordFor,file.name,0,archiveOut?extracted:null);
+  const parsed=tables.map((t,ti)=>({ti,rows:parseTable(t,forced)})).filter(x=>x.rows&&x.rows.length);
+  if(!parsed.length)fail('未找到交易明细。请使用「用于个人对账」导出的原始文件。');
+  if(archiveOut){
+   if(extracted.length){
+    for(const ex of extracted){
+     const matched=parsed.filter(p=>p.ti>=ex.tableStart&&p.ti<ex.tableEnd);
+     if(!matched.length)continue;
+     const idx=archiveOut.length;
+     archiveOut.push({name:ex.name,mime:ex.mime,size:ex.size,blob:ex.blob,fromZip:true});
+     for(const p of matched)for(const r of p.rows)r.archiveIndex=idx;
+    }
+   }else{
+    const idx=archiveOut.length;
+    const name=cleanFileName(file.name),mime=mimeForName(name);
+    archiveOut.push({name,mime,size:file.size,blob:file,fromZip:false});
+    for(const p of parsed)for(const r of p.rows)r.archiveIndex=idx;
+   }
+  }
+  for(const p of parsed)for(const row of p.rows){row.file=file.name;rows.push(row)}
   if(rows.length>25000)fail('一次最多核对 25,000 行，请分批导入。');
  }
  const keys=new Set(existing.map(e=>e.billKey).filter(Boolean));
@@ -222,30 +275,44 @@ const yuan=new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'});
 const money=n=>yuan.format(n/100);
 const kinds={expense:'支出',income:'收入',refund:'退款冲减',internal:'内部划转'};
 const pageSize=40;
-function open({get,commit,finish,uid,show}){
+function open({get,getFiles,commit,finish,uid,show,today,uploadFile,downloadFile}){
  show('<section id="billApp"></section>');
  const root=document.getElementById('billApp'),dialog=root.closest('dialog');
- let items=[],filter='all',sort='date-desc',page=0,query='',busy=false,closed=false,cancelPassword;
+ const canUpload=typeof uploadFile==='function';
+ const todayDate=()=>typeof today==='function'?today():new Date().toISOString().slice(0,10);
+ let items=[],sourceFiles=[],stagedUploads=new Map(),saveOriginals=canUpload,filter='all',sort='date-desc',page=0,query='',busy=false,closed=false,cancelPassword;
  const $=id=>root.querySelector('#'+id);
  const active=()=>!closed&&root.isConnected&&dialog.open;
  const stop=e=>{if(busy)e.preventDefault()};
  dialog.addEventListener('cancel',stop);
- dialog.addEventListener('close',()=>{closed=true;items=[];cancelPassword?.();root.remove();dialog.removeEventListener('cancel',stop)},{once:true});
+ dialog.addEventListener('close',()=>{closed=true;items=[];sourceFiles=[];stagedUploads.clear();cancelPassword?.();root.remove();dialog.removeEventListener('cancel',stop)},{once:true});
  function saving(value){
   busy=value;
   dialog.querySelectorAll('button,select,input').forEach(el=>{if(value){if(!el.disabled)el.dataset.unlock='1';el.disabled=true}else if(el.dataset.unlock){delete el.dataset.unlock;el.disabled=false}});
  }
  function message(text){if(active())$('billMessage').textContent=text}
  function start(error=''){
-  items=[];page=0;query='';filter='all';sort='date-desc';
+  items=[];sourceFiles=[];stagedUploads.clear();saveOriginals=canUpload;page=0;query='';filter='all';sort='date-desc';
   const groups=new Map();
   for(const e of get())if(e.billBatch){
-   if(!groups.has(e.billBatch))groups.set(e.billBatch,{id:e.billBatch,at:e.billAt,count:0,platforms:new Set()});
-   const group=groups.get(e.billBatch);group.count++;group.platforms.add(channels[e.billSource]);
+   if(!groups.has(e.billBatch))groups.set(e.billBatch,{id:e.billBatch,at:e.billAt,count:0,platforms:new Set(),files:[]});
+   const group=groups.get(e.billBatch);group.count++;if(channels[e.billSource])group.platforms.add(channels[e.billSource]);
   }
-  const batches=[...groups.values()].sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+  const savedFiles=(typeof getFiles==='function'?getFiles():[]).filter(x=>x&&!x.archived);
+  for(const bf of savedFiles){
+   const gid=bf.billBatch||('file-'+bf.id);
+   if(!groups.has(gid))groups.set(gid,{id:gid,at:bf.at,count:0,platforms:new Set(),files:[]});
+   const group=groups.get(gid);
+   for(const p of bf.platforms||[])if(channels[p])group.platforms.add(channels[p]);
+   if(!group.at||(bf.at&&String(bf.at)>String(group.at)))group.at=bf.at;
+   group.files.push(bf);
+  }
+  const batches=[...groups.values()].sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
+  const privacyNote=canUpload
+   ?'账单明细与勾选保存的原文件仅同步到你的私人账号与云盘，访客不可见，也不会发送给 AI；ZIP 解压码只在本机临时使用，永不上传或保存。账本与资产余额分开统计。'
+   :'原文件和解压码只在此设备使用。确认的收支记录将同步到个人账户，不会发送给 AI。账本与资产余额分开统计。';
   root.innerHTML=`<span class="eyebrow">个人账户 / 收支账本</span><h2>导入账单</h2>
-   <p class="muted">微信和支付宝可以一起选。先核对明细，确认后才会写入账本。</p>
+   <p class="muted">微信和支付宝可以一起选。先核对明细，确认后才会写入账本${canUpload?'，并可自动把账单原文件存到私人云盘':''}。</p>
    <div class="bi-drop"><b>微信支付 · 支付宝</b><p>支持 XLSX、CSV 和带解压码的 ZIP</p>
    <button type="button" class="primary" id="biChoose">选择账单文件</button>
    <input type="file" multiple hidden id="biFile" accept=".xlsx,.csv,.zip,application/zip,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
@@ -254,15 +321,19 @@ function open({get,commit,finish,uid,show}){
    <details><summary>如何导出？</summary><p>微信 → 我 → 服务 → 钱包 → 账单 → 下载账单。支付宝 → 我的 → 账单 → 右上角更多 → 开具交易流水证明。</p>
    <p>选择「用于个人对账」。在 iPhone 上把文件存到「文件」后选择即可。若解压失败，请先解压再选 CSV 或 XLSX。</p>
    <label>文件没有平台标识时<select id="biPlatform"><option value="">自动识别</option><option value="wx">微信支付</option><option value="ali">支付宝</option></select></label></details>
-   <p class="muted bi-small">原文件和解压码只在此设备使用。确认的收支记录将同步到个人账户，不会发送给 AI。账本与资产余额分开统计。</p>
-   <h3>导入历史</h3>${batches.map((g,i)=>`<div class="bi-history"><div><b>${h([...g.platforms].join('、'))} · ${g.count} 笔</b><small>${h(new Date(g.at).toLocaleString('zh-CN'))}</small></div><button data-undo="${i}">撤销本批</button></div>`).join('')||'<p class="muted">还没有导入记录。</p>'}`;
+   <p class="muted bi-small">${privacyNote}</p>
+   <h3>导入历史</h3>${batches.map((g,i)=>`<div class="bi-history"><div class="bi-wrap"><b>${h([...g.platforms].join('、')||'账单原文件')} · ${g.count?g.count+' 笔':'仅存档原文件'}</b><small>${h(g.at?new Date(g.at).toLocaleString('zh-CN'):'')}</small>${g.files.length?`<div class="bi-file-chips">${g.files.map(bf=>`<button type="button" class="bi-file-chip" data-dl-file="${h(bf.id)}" title="下载原文件：${h(bf.name)}">📎 ${h(bf.name)}${bf.size?' · '+h(formatBytes(bf.size)):''}</button>`).join('')}</div>`:''}</div>${g.count?`<button type="button" data-undo="${i}">撤销本批</button>`:''}</div>`).join('')||'<p class="muted">还没有导入记录。</p>'}`;
   $('biChoose').onclick=()=>$('biFile').click();
   $('biFile').onchange=()=>read([...$('biFile').files]);
   const drop=root.querySelector('.bi-drop');
   drop.ondragover=e=>e.preventDefault();drop.ondrop=e=>{e.preventDefault();void read([...e.dataTransfer.files])};
+  if(typeof downloadFile==='function'){
+   for(const b of root.querySelectorAll('[data-dl-file]'))b.onclick=()=>void downloadFile(b.dataset.dlFile);
+  }
   for(const b of root.querySelectorAll('[data-undo]'))b.onclick=async()=>{
    const g=batches[+b.dataset.undo];
-   if(busy||!confirm('撤销这批 '+g.count+' 笔记录？本批后来编辑和归档的记录也会移除，不影响手记和其他批次。'))return;
+   const extra=g.files.length?'\n已保存的账单原文件会保留在「账单原文件」列表中，可随时下载或归档。':'';
+   if(busy||!confirm('撤销这批 '+g.count+' 笔记录？本批后来编辑和归档的记录也会移除，不影响手记和其他批次。'+extra))return;
    saving(true);message('正在撤销…');
    try{
     if(!await commit(f=>{f.entries=f.entries.filter(e=>e.billBatch!==g.id)}))fail('未撤销，请重试。');
@@ -285,9 +356,10 @@ function open({get,commit,finish,uid,show}){
   if(!files.length||busy||!active())return;
   const forced=$('biPlatform').value;loading();
   try{
-   const rows=await prepare(files,get(),passwordFor,forced);
+   const archived=[];
+   const rows=await prepare(files,get(),passwordFor,forced,canUpload?archived:null);
    if(!active())return;
-   items=rows;preview();
+   items=rows;sourceFiles=archived;stagedUploads.clear();saveOriginals=canUpload&&sourceFiles.length>0;preview();
   }catch(e){if(active())start(e.message==='已取消'?'':e.message||'读取失败，请检查文件格式。')}
  }
  function preview(){
@@ -295,6 +367,9 @@ function open({get,commit,finish,uid,show}){
   const internalCount=valid.filter(r=>r.kind==='internal').length;
   const uncat=valid.filter(r=>!r.exclude&&r.kind!=='internal'&&(r.category==='其他'||r.category==='转账'||r.isTransfer));
   const dates=items.map(r=>r.stamp.slice(0,10)).filter(Boolean).sort();
+  const totalBytes=sourceFiles.reduce((n,s)=>n+(s.size||0),0);
+  const hasZip=sourceFiles.some(s=>s.fromZip);
+  const archiveOption=canUpload&&sourceFiles.length?`<label class="bi-archive-opt"><input type="checkbox" id="biSaveFiles" ${saveOriginals?'checked':''}><span>同时保存账单原文件到私人云盘（${sourceFiles.length} 个文件 · ${h(formatBytes(totalBytes))}${hasZip?' · 压缩包已解包为免密原表':''}）</span></label>`:'';
   root.innerHTML=`<span class="eyebrow">导入前核对</span><h2>${[...new Set(items.map(r=>channels[r.platform]))].join(' + ')} · ${items.length} 笔</h2>
   <div class="muted">${dates.length?dates[0]+' 至 '+dates.at(-1):'未识别日期'} · 金额均为人民币</div>
   <div class="bi-amounts" id="biTotals"></div>
@@ -304,8 +379,9 @@ function open({get,commit,finish,uid,show}){
   <input type="search" id="biQuery" aria-label="搜索账单" placeholder="商户、类型、分类或金额"></div>
   <div class="actions"><button id="biAuto">恢复默认全选</button><button id="biNone">清空勾选</button></div>
   <div id="biRows"></div><div id="biPager" class="actions"></div>
-  <div class="bi-footer"><div id="billMessage" role="status"></div><div class="actions"><button id="biReset">重选文件</button><button id="biSave" class="primary">确认导入</button></div></div>`;
+  <div class="bi-footer">${archiveOption}<div id="billMessage" role="status"></div><div class="actions"><button id="biReset">重选文件</button><button id="biSave" class="primary">确认导入</button></div></div>`;
   $('biReset').onclick=()=>start();
+  if($('biSaveFiles'))$('biSaveFiles').onchange=e=>{saveOriginals=e.target.checked;totals()};
   $('biAuto').onclick=()=>{for(const r of items)r.selected=!r.skip&&!r.exclude&&!!r.kind;draw()};
   $('biNone').onclick=()=>{for(const r of items)r.selected=false;draw()};
   $('biFilter').onchange=e=>{filter=e.target.value;page=0;draw()};
@@ -324,7 +400,9 @@ function open({get,commit,finish,uid,show}){
   let plus=0,minus=0,count=0,internal=0;
   for(const r of items)if(r.selected){count++;if(r.kind==='internal')internal++;else if(r.kind==='income')plus+=r.amount;else minus+=r.kind==='refund'?-r.amount:r.amount}
   $('biTotals').innerHTML=`<div>已选<b>${count} 笔</b>${internal?`<small>含内部划转 ${internal} 笔</small>`:''}</div><div>真实收入<b>${money(plus)}</b></div><div>真实净支出<b>${money(minus)}</b></div>`;
-  $('biSave').textContent='确认导入 '+count+' 笔';$('biSave').disabled=!count||busy;
+  const archiveOnly=!count&&canUpload&&saveOriginals&&sourceFiles.length>0;
+  $('biSave').textContent=archiveOnly?('仅保存原文件 ('+sourceFiles.length+' 个)'):('确认导入 '+count+' 笔'+(canUpload&&saveOriginals&&sourceFiles.length?' 并存原文件':''));
+  $('biSave').disabled=(!count&&!archiveOnly)||busy;
  }
  function draw(){
   const indices=[];
@@ -357,24 +435,58 @@ function open({get,commit,finish,uid,show}){
  async function saveRows(){
   if(busy||!active())return;
   const selected=items.filter(r=>r.selected&&!r.skip&&r.kind);
-  if(!selected.length)return;
+  const wantFiles=canUpload&&saveOriginals&&sourceFiles.length>0;
+  if(!selected.length&&!wantFiles)return;
   if(selected.some(r=>!r.category.trim()))return message('请补齐已选记录的分类。');
   const payments=new Set(selected.filter(r=>r.kind==='expense').map(r=>r.key));
   if(selected.some(r=>r.kind==='refund'&&r.pairedWith&&!payments.has(r.pairedWith))&&!confirm('已选退款的原消费未勾选。仍要单独冲减支出吗？'))return;
-  const batch=uid(),at=new Date().toISOString();
+  const batch=uid(),at=new Date().toISOString(),created=todayDate();
   const entries=selected.map(r=>({id:uid(),kind:r.kind==='refund'?'expense':r.kind==='internal'?(r.rawFlow==='收入'?'income':'expense'):r.kind,...(r.kind==='refund'?{refund:true}:{}),...(r.kind==='internal'?{internal:true}:{}),amount:r.amount,currency:'CNY',date:r.stamp.slice(0,10),category:r.category||(r.kind==='internal'?'内部划转':'其他'),note:r.note,goalId:'',archived:false,
    billSource:r.platform,billKey:r.key,billBatch:batch,billAt:at,...(r.merchant?{billMerchant:r.merchant}:{})}));
-  saving(true);message('正在同步到个人账户…');
+  saving(true);
   try{
-   const ok=await commit(f=>{
+   const newMaterials=[],newBillFiles=[];
+   if(wantFiles){
+    for(let i=0;i<sourceFiles.length;i++){
+     const src=sourceFiles[i];
+     let uploaded=stagedUploads.get(i);
+     if(!uploaded){
+      message('正在保存账单原文件到私人云盘（'+(i+1)+'/'+sourceFiles.length+'）…');
+      uploaded=await uploadFile(src.blob,src.name,src.mime);
+      if(!uploaded?.fileId||!uploaded?.materialId)fail('原文件上传结果不完整，请重试。');
+      stagedUploads.set(i,uploaded);
+     }
+     const fileRows=items.filter(r=>r.archiveIndex===i);
+     const fileSelected=selected.filter(r=>r.archiveIndex===i);
+     const platforms=[...new Set(fileRows.map(r=>r.platform).filter(p=>p==='wx'||p==='ali'))];
+     const period=periodLabel(fileRows.map(r=>r.stamp.slice(0,10)));
+     const note=[platforms.map(p=>channels[p]).filter(Boolean).join(' / '),period].filter(Boolean).join(' · ');
+     newMaterials.push({id:uploaded.materialId,trackId:'savings',title:uploaded.name,subject:'收支记录',tags:'账单原文件',fileId:uploaded.fileId,fileName:uploaded.name,mime:uploaded.mime,size:uploaded.size,current:0,total:0,unit:'份',status:'已完成',created,note,archived:false});
+     newBillFiles.push({id:uid(),materialId:uploaded.materialId,billBatch:batch,name:uploaded.name,size:uploaded.size,at,platforms,period,count:fileSelected.length,archived:false});
+    }
+   }
+   message('正在同步到个人账户…');
+   const ok=await commit((f,materials)=>{
     if(f.entries.length+entries.length>20000)fail('账本最多容纳 20,000 笔，请减少勾选。');
     const known=new Set(f.entries.map(e=>e.billKey).filter(Boolean));
     if(selected.some(r=>r.orderOK&&known.has(r.key)))fail('账本已更新，请重新选择文件并查重。');
-    f.entries.push(...entries);
+    if(newBillFiles.length){
+     f.billFiles??=[];
+     if(f.billFiles.length+newBillFiles.length>2000)fail('已存账单原文件已达上限（2,000 份），请先整理。');
+     if(Array.isArray(materials)&&materials.length+newMaterials.length>10000)fail('站点资料附件已达上限，请先整理。');
+     f.billFiles.push(...newBillFiles);
+     if(Array.isArray(materials))materials.push(...newMaterials);
+    }
+    if(entries.length)f.entries.push(...entries);
    });
    if(!ok)fail('同步未完成，未写入本批。请保留页面重试。');
+   stagedUploads.clear();sourceFiles=[];
    saving(false);
-   finish(entries.map(e=>e.date.slice(0,7)).sort().at(-1),'已导入 '+entries.length+' 笔，可在导入历史中撤销');
+   const targetMonth=entries.length?entries.map(e=>e.date.slice(0,7)).sort().at(-1):items.map(r=>r.stamp.slice(0,7)).filter(Boolean).sort().at(-1)||'';
+   const msg=entries.length
+    ?('已导入 '+entries.length+' 笔'+(newBillFiles.length?'，并已保存 '+newBillFiles.length+' 份账单原文件':'，可在导入历史中撤销'))
+    :('已保存 '+newBillFiles.length+' 份账单原文件到私人云盘');
+   finish(targetMonth,msg);
   }catch(e){saving(false);message(e.message||'未保存，请重试。')}
  }
  start();

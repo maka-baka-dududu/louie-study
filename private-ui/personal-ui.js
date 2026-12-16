@@ -361,7 +361,7 @@ const currencies=['CNY','USD','HKD','EUR','GBP','JPY','SGD'];
 const monthPattern=/^\d{4}-(0[1-9]|1[0-2])$/;
 let tab='overview',currency='CNY',month=today().slice(0,7),archived=false;
 const empty=()=>({assets:[],entries:[],goals:[],plans:[],budgets:{}});
-const data=()=>{const f=db.personal.finance||empty();return {...f,plans:f.plans||[]}};
+const data=()=>{const f=db.personal.finance||empty();return {...f,plans:f.plans||[],billFiles:f.billFiles||[]}};
 const editable=()=>window.LouieAccessRole?window.LouieAccessRole==='edit':!window.LouiePublicSite;
 const money=(n,code='CNY')=>new Intl.NumberFormat('zh-CN',{style:'currency',currency:code,maximumFractionDigits:2}).format(n/100);
 const amount=v=>{if(!/^\d{1,10}(\.\d{1,2})?$/.test(String(v)))throw Error('金额最多保留两位小数');const n=Math.round(Number(v)*100);if(!Number.isSafeInteger(n))throw Error('金额无效');return n};
@@ -414,12 +414,52 @@ function diningBudgetView(spent){
   <p class="muted finance-caption">按账本月份统计，支出分类填「聚餐」即计入。</p>
  </section>`;
 }
-let billScripts,ledgerLimit=60,sourceFilter='all',categoryFilter='all',kindFilter='all',sortOrder='date-desc',entryQuery='',hideInternal=true;
+let billScripts,ledgerLimit=60,sourceFilter='all',categoryFilter='all',kindFilter='all',sortOrder='date-desc',entryQuery='',hideInternal=true,billFilesExpanded=false;
 try{if(localStorage.getItem('louie-finance-hide-internal')==='0')hideInternal=false}catch{}
 const sources={wx:'微信支付',ali:'支付宝',manual:'手动记录'};
 const sourceKeys={微信支付:'wx',支付宝:'ali',手动记录:'manual'};
 const sortLabels={'date-desc':'时间：从新到旧','date-asc':'时间：从旧到新','amount-desc':'金额：从高到低','amount-asc':'金额：从低到高'};
 const kindLabels={all:'全部类型',expense:'支出',income:'收入',refund:'退款冲减',saving:'攒钱存入',internal:'内部划转（自己倒手）'};
+const billFileBytes=n=>!Number.isFinite(n)||n<0?'':n<1024?n+' B':n<1024*1024?(n/1024).toFixed(1)+' KB':(n/(1024*1024)).toFixed(2)+' MB';
+async function uploadBillFile(blob,name,mime){
+ if(!editable()||typeof fileOp!=='function')throw Error('当前模式不支持保存原文件');
+ const cleanName=String(name||'账单原文件').replace(/[\r\n\0]/g,'').trim().slice(0,240)||'账单原文件';
+ const safeMime=/^[\w.+-]+\/[\w.+-]+$/.test(mime||'')?mime:'application/octet-stream';
+ if(!blob?.size)throw Error('原文件为空，无法保存');
+ if(blob.size>64*1024*1024)throw Error('单个账单原文件不能超过 64 MB');
+ const uploadBlob=typeof File==='function'?new File([blob],cleanName,{type:safeMime}):Object.assign(blob.slice(0,blob.size,safeMime),{name:cleanName});
+ const fileId=uid(),materialId=uid();
+ await fileOp('put',fileId,uploadBlob);
+ return {fileId,materialId,name:cleanName,mime:safeMime,size:uploadBlob.size};
+}
+window.financeDownloadBillFile=async id=>{
+ if(!editable())return;
+ const bf=data().billFiles.find(x=>x.id===id);
+ if(!bf)return toast('未找到该账单原文件记录。');
+ const m=(db.materials||[]).find(x=>x.id===bf.materialId);
+ if(!m?.fileId)return toast('原文件附件暂缺，请检查备份。');
+ toast('正在准备下载原文件…');
+ try{await openMaterial(m.id)}catch(e){toast(e?.message||'下载失败，请重试。')}
+};
+window.financeArchiveBillFile=async(id,value=true)=>{
+ if(!editable())return;
+ const ok=await commit((d,materials)=>{
+  d.billFiles??=[];
+  const bf=d.billFiles.find(x=>x.id===id);
+  if(!bf)return;
+  bf.archived=!!value;
+  const mi=materials.findIndex(x=>x.id===bf.materialId);
+  if(mi>=0)materials[mi]={...materials[mi],archived:!!value};
+ });
+ if(ok){render();toast(value?'已归档该账单原文件（可在「已归档」恢复）':'已恢复该账单原文件')}
+};
+window.financeMoreBillFiles=()=>{billFilesExpanded=!billFilesExpanded;render()};
+window.financeJumpBillFiles=()=>{
+ const el=document.getElementById('financeBillFilesCard');
+ if(!el)return;
+ el.scrollIntoView({behavior:'smooth',block:'start'});
+ el.classList.remove('bi-flash');void el.offsetWidth;el.classList.add('bi-flash');
+};
 function loadBillScript(name){
  return new Promise((resolve,reject)=>{
   const s=document.createElement('script');
@@ -437,10 +477,13 @@ window.financeImport=async()=>{
   if(!billScripts)billScripts=Promise.all([window.zip?.ZipReader||loadBillScript('bill-zip'),window.LouieBillImport||loadBillScript('bill-import')]);
   await billScripts;
   if(!slot.isConnected||!slot.closest('dialog')?.open)return;
-  window.LouieBillImport.open({get:()=>data().entries,commit,uid,show,finish:(target,msg)=>{
-   closeModal();if(target){month=target;archived=false;tab='entries'}
-   sourceFilter='all';categoryFilter='all';kindFilter='all';sortOrder='date-desc';entryQuery='';ledgerLimit=60;render();toast(msg);
-  }});
+  window.LouieBillImport.open({get:()=>data().entries,getFiles:()=>data().billFiles,commit,uid,show,today,
+   uploadFile:typeof fileOp==='function'?uploadBillFile:null,
+   downloadFile:id=>window.financeDownloadBillFile(id),
+   finish:(target,msg)=>{
+    closeModal();if(target){month=target;archived=false;tab='entries'}
+    sourceFilter='all';categoryFilter='all';kindFilter='all';sortOrder='date-desc';entryQuery='';ledgerLimit=60;render();toast(msg);
+   }});
  }catch(e){billScripts=null;slot.textContent=e.message||'读取组件未加载，请重试。'}
 };
 function financialOverview(){
@@ -603,6 +646,21 @@ function ledgerRowsHtml(filtered){
   return internal?html.replace('row finance-row','row finance-row bi-row-internal'):html;
  }).join('')||'<p class="empty">当前筛选条件下没有记录。</p>')+(filtered.length>ledgerLimit?'<button class="bi-more-btn" onclick="financeMoreEntries()">显示更多记录</button>':'');
 }
+function billFilesCard(){
+ const all=list('billFiles').slice().sort((a,b)=>String(b.at||'').localeCompare(String(a.at||'')));
+ if(!all.length&&archived)return '';
+ const visible=billFilesExpanded?all:all.slice(0,6);
+ const mats=Array.isArray(db.materials)?db.materials:[];
+ return `<section class="card bi-files-card" id="financeBillFilesCard">
+  <div class="finance-section"><div><h2>${archived?'已归档的账单原文件':'账单原文件'}</h2><p class="muted finance-caption" style="margin:0">仅个人模式可见，保存在你的私人 Google Drive；访客不可见，也不会发送给 AI。</p></div>${!archived&&editable()&&!window.LouiePrivatePage?'<button type="button" onclick="financeImport()">＋ 导入并存原文件</button>':''}</div>
+  ${visible.length?`<div class="bi-files-list">${visible.map(bf=>{
+   const hasMat=mats.some(m=>m.id===bf.materialId&&m.fileId);
+   const plat=(bf.platforms||[]).map(p=>sources[p]).filter(Boolean).join(' / ')||'账单原文件';
+   const meta=[plat,bf.period,bf.count?bf.count+' 笔':'仅存档原文件',billFileBytes(bf.size),bf.at?new Date(bf.at).toLocaleString('zh-CN'):''].filter(Boolean).join(' · ');
+   return `<div class="row finance-row bi-file-row"><div class="bi-wrap"><b>${esc(bf.name)}</b><small>${esc(meta)}</small></div><div class="actions">${editable()?`<button type="button" class="primary" onclick="financeDownloadBillFile('${esc(bf.id)}')" ${hasMat?'':'disabled'}>下载原文件</button><button type="button" onclick="financeArchiveBillFile('${esc(bf.id)}',${!archived})">${archived?'恢复':'归档'}</button>`:''}</div></div>`;
+  }).join('')}</div>${all.length>6?`<button type="button" class="bi-more-btn" onclick="financeMoreBillFiles()">${billFilesExpanded?'收起列表':'展开全部 ('+all.length+' 份)'}</button>`:''}`:'<p class="empty">导入微信或支付宝账单时，勾选「同时保存账单原文件」就会自动归档到这里，随时可下载原表。</p>'}
+ </section>`;
+}
 function entriesView(){
  const entries=list('entries').filter(x=>x.date.startsWith(month));
  const visibleBase=hideInternal?entries.filter(x=>!isInternal(x)):entries;
@@ -612,8 +670,9 @@ function entriesView(){
  const catList=[...catCounts.entries()].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0],'zh-CN'));
  if(categoryFilter!=='all'&&!catCounts.has(categoryFilter))catList.unshift([categoryFilter,0]);
  const filtered=filterAndSortEntries(entries);
+ const liveFileCount=live('billFiles').length;
  return `<section class="card"><div class="finance-section"><h2>收支账本</h2>
-  <div class="actions"><input aria-label="账本月份" type="month" value="${month}" onchange="financeMonth(this.value)">${action('记收入',"financeForm('entries','','income')")}${action('记支出',"financeForm('entries','','expense')",true)}</div></div>
+  <div class="actions">${!archived&&liveFileCount?`<button type="button" class="bi-files-jump" onclick="financeJumpBillFiles()">原文件 (${liveFileCount})</button>`:''}<input aria-label="账本月份" type="month" value="${month}" onchange="financeMonth(this.value)">${action('记收入',"financeForm('entries','','income')")}${action('记支出',"financeForm('entries','','expense')",true)}</div></div>
   ${archived?'':`<dl class="finance-ledger-values finance-ledger-month" aria-label="所选月份收支">
    <div><dt>月收入</dt><dd>${converted(t.income)}</dd></div>
    <div><dt>月支出</dt><dd>${converted(t.expense)}</dd></div>
@@ -630,7 +689,7 @@ function entriesView(){
    </div>
    <div id="financeLedgerMeta" class="bi-ledger-meta">${ledgerMetaHtml(filtered)}</div>
    <div id="financeLedgerList">${ledgerRowsHtml(filtered)}</div>
-  </div></section>`;
+  </div></section>${billFilesCard()}`;
 }
 function goalsView(){return `<section class="card"><div class="finance-section"><h2>攒钱计划</h2>${action('新建计划',"financeForm('goals')",true)}</div><div class="finance-goals">${list('goals').map(g=>{const value=g.initial+saved(g.id),left=Math.max(0,g.amount-value);return `<article class="finance-goal"><div class="finance-section"><h3>${esc(g.name)}</h3>${action(archived?'恢复':'编辑',archived?`financeArchive('goals','${g.id}',false)`:`financeForm('goals','${g.id}')`)}</div><strong>${money(value,g.currency)} <small>/ ${money(g.amount,g.currency)}</small></strong>${progress(value,g.amount)}<p class="muted">${left?'还差 '+money(left,g.currency):'目标已达成'}</p>${action('存入一笔',`financeForm('entries','','saving','${g.id}')`,true)}</article>`}).join('')||'<p class="empty">为应急金、旅行或下一件想做的事，设一个目标。</p>'}</div></section>`}
 function plansView(){const pending=live('plans').filter(p=>!paid(p)),rows=list('plans').slice().sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'));return `<section class="card"><div class="finance-section"><h2>消费计划</h2>${action('新增消费计划',"financePlanForm()",true)}</div><div class="finance-planning-summary"><div><small>待支出合计</small><strong>${money(total(pending))}</strong></div><div><small>${month} 预计花销</small><strong>${money(total(pending.filter(p=>p.date.startsWith(month))))}</strong></div></div>${rows.map(p=>{const entry=paid(p);return `<article class="finance-plan"><div class="finance-section"><div><h3>${esc(p.name)}</h3><small>${esc(p.category)} · ${esc(p.priority)} · ${p.date?esc(p.date):'日期待定'}</small></div><strong>${money(p.amount)}</strong></div>${p.note?`<p class="muted">${esc(p.note)}</p>`:''}<div class="finance-section"><span class="tag">${entry?'已记支出 '+money(entry.amount):'待支出'}</span><div class="actions">${archived?action('恢复',`financeArchive('plans','${p.id}',false)`):action('编辑',`financePlanForm('${p.id}')`)+(!entry?action('记为支出',`financePlanExpense('${p.id}')`,true):'')}</div></div></article>`}).join('')||'<p class="empty">先记下以后想买什么、预计花多少，以及什么时候需要。</p>'}<p class="muted finance-caption">计划金额不会计入实际花销；付款后点“记为支出”，确认金额再保存到账本。</p></section>`}
@@ -657,7 +716,7 @@ window.financeTab=k=>{if(['overview','assets','entries','goals'].includes(k)){ta
 window.financeCurrency=k=>{if(currencies.includes(k)){currency=k;render()}};
 window.financeMonth=k=>{if(monthPattern.test(k)){month=k;ledgerLimit=60;render()}};
 window.financeArchived=()=>{archived=!archived;if(tab==='overview')tab='assets';render()};
-let financeQueue=Promise.resolve();function commit(change){if(!editable())return Promise.resolve(false);const run=async()=>{if(typeof diskQueue!=='undefined')await diskQueue.catch(()=>{});const before=db.personal.finance,next=structuredClone(before||empty());next.plans??=[];change(next);applySnapshot(next);db.personal.finance=next;try{const ok=await save();if(!ok){if(before===undefined)delete db.personal.finance;else db.personal.finance=before;return false}return true}catch(e){if(before===undefined)delete db.personal.finance;else db.personal.finance=before;throw e}};const job=financeQueue.then(run,run);financeQueue=job.catch(()=>{});return job;}
+let financeQueue=Promise.resolve();function commit(change){if(!editable())return Promise.resolve(false);const run=async()=>{if(typeof diskQueue!=='undefined')await diskQueue.catch(()=>{});const before=db.personal.finance,beforeMaterials=db.materials,next=structuredClone(before||empty());next.plans??=[];const materials=Array.isArray(beforeMaterials)?beforeMaterials.slice():[];change(next,materials);const materialsChanged=materials.length!==(beforeMaterials?.length||0)||materials.some((m,i)=>m!==beforeMaterials?.[i]);applySnapshot(next);db.personal.finance=next;if(materialsChanged)db.materials=materials;const rollback=()=>{if(materialsChanged){if(beforeMaterials===undefined)delete db.materials;else db.materials=beforeMaterials}if(before===undefined)delete db.personal.finance;else db.personal.finance=before};if(typeof validData==='function'&&!validData(db)){rollback();return false}try{const ok=await save();if(!ok){rollback();return false}return true}catch(e){rollback();throw e}};const job=financeQueue.then(run,run);financeQueue=job.catch(()=>{});return job;}
 window.financeArchive=async(key,id,value=true)=>{if(!['assets','entries','goals','plans'].includes(key))return;if(await commit(d=>{const x=d[key].find(x=>x.id===id);if(x)x.archived=value})){closeModal();render()}};
 window.financeForm=function(key,id='',kind='expense',goalId='',planId='',entryCategory='日常'){if(!editable()||!['assets','entries','goals'].includes(key))return;const old=id?data()[key].find(x=>x.id===id):null;if(id&&!old)return;const plan=planId?data().plans.find(p=>p.id===planId&&p.currency===currency&&!p.archived):null;if(planId&&!plan)return;const linkedGoal=goalId?data().goals.find(g=>g.id===goalId):null;const x=old||{name:'',amount:plan?.amount||0,initial:0,category:plan?.category||(key==='assets'?'现金':entryCategory),date:key==='goals'||(key==='entries'&&kind!=='saving'&&month!==today().slice(0,7))?'':today(),note:plan?.name||'',currency:linkedGoal?.currency||currency,kind,goalId,...(plan?{planId:plan.id}:{})};const label=key==='assets'?'资产':key==='goals'?'攒钱计划':'收支';show(`<h2>${old?'编辑':'新增'}${label}</h2><form id="financeForm"><label>币种<select name="currency" onchange="financeFormCurrency(this.form)">${opts(currencies,x.currency)}</select></label>${key==='entries'?`<label>类型<select name="kind">${[['expense','支出'],['income','收入'],['refund','退款冲减'],['saving','攒钱存入'],['internal','内部划转（自己倒手）']].map(([k,n])=>`<option value="${k}" ${(isInternal(x)?'internal':x.refund?'refund':x.kind)===k?'selected':''}>${n}</option>`).join('')}</select></label><label>关联攒钱计划（存入时必选）<select name="goalId"><option value="">不关联</option>${data().goals.filter(g=>!g.archived&&g.currency===x.currency).map(g=>`<option value="${g.id}" ${g.id===x.goalId?'selected':''}>${esc(g.name)}</option>`).join('')}</select></label>`:`<label>名称<input name="name" required maxlength="80" value="${esc(x.name)}" placeholder="${key==='assets'?'如：工资卡、黄金持仓':'如：应急金、旅行基金'}"></label>`}${key==='assets'?`<label>资产类别<select name="category">${opts(categories,x.category)}</select></label>`:key==='entries'?`<label>分类<input name="category" maxlength="40" value="${esc(x.category)}" required list="financeCategories"><datalist id="financeCategories">${['聚餐','餐饮','交通','住房','日用','购物','旅行','娱乐','医疗','转账','内部划转','工资','奖金','其他'].map(c=>`<option>${c}</option>`).join('')}</datalist></label>`:''}<div class="formgrid"><label>${key==='assets'?'当前余额 / 估值':key==='goals'?'目标金额':'金额'}（<span data-finance-unit>${esc(x.currency)}</span>）<input name="amount" type="number" min="0.01" max="9999999999" step="0.01" required value="${x.amount?x.amount/100:''}"></label>${key==='entries'?`<label>日期<input name="date" type="date" value="${x.date}" required></label>`:''}</div>${key==='goals'?`<label>开始前已攒金额（<span data-finance-unit>${esc(x.currency)}</span>）<input name="initial" type="number" min="0" step="0.01" value="${x.initial/100}"></label>`:''}<label>备注<textarea name="note" maxlength="500">${esc(x.note||'')}</textarea></label><p id="financeError" role="status"></p><div class="actions"><button class="primary">保存${label}</button>${old?`<button type="button" onclick="financeArchive('${key}','${old.id}')">归档</button>`:''}</div></form>`);let pending=false;$('#financeForm').onsubmit=async e=>{e.preventDefault();if(pending)return;const f=new FormData(e.target);try{const value={...x,id:old?.id||uid(),currency:String(f.get('currency')),amount:amount(f.get('amount')),date:key==='entries'?String(f.get('date')||''):x.date,note:String(f.get('note')||'').trim(),archived:false};if(value.amount<=0)throw Error('金额须大于0');if(!currencies.includes(value.currency))throw Error('请选择有效币种');if(old&&value.currency!==old.currency&&((key==='goals'&&data().entries.some(e=>e.goalId===old.id))||(key==='entries'&&old.goalId)))throw Error('这条记录已关联攒钱存入，请保留原币种');if(key==='entries'){value.kind=f.get('kind');delete value.refund;delete value.internal;if(value.kind!=='expense')delete value.planId;if(value.kind==='refund'){value.kind='expense';value.refund=true;}else if(value.kind==='internal'){value.kind=old?.kind==='income'?'income':'expense';value.internal=true;}if(value.planId&&data().entries.some(e=>e.planId===value.planId&&e.kind==='expense'&&!e.archived&&e.id!==value.id))throw Error('这个计划已记过支出，请到收支账本查看');value.category=String(f.get('category')).trim()||(value.internal?'内部划转':'其他');if(!value.internal&&value.category==='内部划转')value.category='其他';value.goalId=value.kind==='saving'?String(f.get('goalId')):'';if(value.kind==='saving'&&!data().goals.some(g=>g.id===value.goalId&&g.currency===value.currency&&!g.archived))throw Error('请选择同币种的攒钱计划')}else value.name=String(f.get('name')).trim();if(key==='assets')value.category=f.get('category');if(key==='goals')value.initial=amount(f.get('initial'));pending=true;e.target.querySelector('button').disabled=true;const ok=await commit(d=>{const i=d[key].findIndex(v=>v.id===value.id);if(i<0)d[key].push(value);else d[key][i]=value});if(ok){closeModal();render()}else $('#financeError').textContent='未保存，请重试。'}catch(error){$('#financeError').textContent=error.message}finally{pending=false;const b=$('#financeForm button');if(b)b.disabled=false}}};
 window.financeFormCurrency=function(form){const code=form.elements.currency.value;if(!currencies.includes(code))return;form.querySelectorAll('[data-finance-unit]').forEach(n=>n.textContent=code);const select=form.elements.goalId;if(select){const previous=select.value;select.innerHTML='<option value="">不关联</option>'+data().goals.filter(g=>!g.archived&&g.currency===code).map(g=>`<option value="${g.id}" ${g.id===previous?'selected':''}>${esc(g.name)}</option>`).join('')}};
@@ -705,6 +764,19 @@ validData=function(d){
  if(f&&!f.entries.every(e=>(e.refund===undefined||e.refund===true&&e.kind==='expense')&&
   (e.internal===undefined||e.internal===true)&&
   (e.billSource===undefined||['wx','ali'].includes(e.billSource)&&/^[a-f0-9]{32}$/.test(e.billKey)&&/^[\w-]{1,100}$/.test(e.billBatch)&&Number.isFinite(Date.parse(e.billAt)))))return false;
+ const bf=f?.billFiles;
+ if(bf!==undefined&&!(Array.isArray(bf)&&bf.length<=2000&&new Set(bf.map(x=>x?.id)).size===bf.length&&
+  bf.every(x=>x&&typeof x==='object'&&
+   typeof x.id==='string'&&/^[A-Za-z0-9-]{1,100}$/.test(x.id)&&
+   typeof x.materialId==='string'&&/^[A-Za-z0-9-]{1,100}$/.test(x.materialId)&&
+   typeof x.billBatch==='string'&&(x.billBatch===''||/^[\w-]{1,100}$/.test(x.billBatch))&&
+   typeof x.name==='string'&&x.name.length>0&&x.name.length<=240&&
+   Number.isSafeInteger(x.size)&&x.size>=0&&x.size<=20*1024*1024*1024&&
+   typeof x.at==='string'&&x.at.length<=40&&Number.isFinite(Date.parse(x.at))&&
+   Array.isArray(x.platforms)&&x.platforms.length<=4&&x.platforms.every(p=>p==='wx'||p==='ali')&&
+   typeof x.period==='string'&&x.period.length<=40&&
+   Number.isSafeInteger(x.count)&&x.count>=0&&x.count<=25000&&
+   typeof x.archived==='boolean')))return false;
  const budgets=f?.diningBudgets;
  if(budgets===undefined)return true;
  return budgets&&typeof budgets==='object'&&!Array.isArray(budgets)&&
@@ -767,6 +839,16 @@ const style=document.createElement('style');style.textContent=`
 .bi-row-internal{opacity:.78}
 .bi-row-internal strong{color:var(--muted)}
 .bi-int-tag{font-size:11px;padding:1px 6px;margin-right:4px;vertical-align:1px}
+.bi-archive-opt{flex:1 1 100%;display:flex;align-items:center;gap:8px;margin:0;padding:8px 11px;border-radius:10px;border:1px solid var(--line);background:var(--accent-soft,#f5f7f2);font-size:13px;cursor:pointer;line-height:1.45}
+#billApp .bi-archive-opt input[type=checkbox]{margin:0;width:17px;height:17px;min-height:0;flex:none;accent-color:var(--green)}
+.bi-file-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+#billApp .bi-file-chip{min-height:30px;padding:4px 10px;border-radius:999px;font-size:12px;border:1px solid var(--line);background:var(--accent-soft,#f5f7f2);color:var(--ink)}
+#billApp .bi-file-chip:hover{border-color:var(--green);color:var(--green)}
+.bi-files-jump{font-size:12.5px;border-radius:999px}
+.bi-files-card{margin-top:16px;scroll-margin-top:16px}
+.bi-files-card.bi-flash{animation:biFlash .9s ease-out}
+.bi-files-list{margin-top:12px}
+.bi-file-row b{display:block;font-weight:600}
 .bi-more-btn{margin-top:12px}
 @media(max-width:720px){
  .bi-overview{grid-template-columns:minmax(0,1fr);gap:10px}
