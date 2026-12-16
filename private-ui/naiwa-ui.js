@@ -114,7 +114,7 @@ scope=project();draw();window.LouieNaiwaReady=true;
   return Number.isInteger(total)&&total>0&&total<=720?total:'';
  }
  const dateFor=s=>/前天/.test(s)?plusDay(-2):/昨天|昨日|昨晚/.test(s)?plusDay(-1):today();
- const workout=/健身|锻炼|力量训练|练[了完]?[胸腿肩背臀腹臂]|举铁|跑步|跑了|慢跑|夜跑|晨跑|游泳|骑行|骑车|跳绳|拉伸|瑜伽|卧推|深蹲|硬拉|划船|爬楼|有氧|俯卧撑|快走|打球|羽毛球|篮球|运动记录/;
+ const workout=/健身|锻炼|力量训练|练(?:了|完)?(?:个)?[胸腿肩背臀腹臂]|撸铁|力量练习|平板支撑|引体向上|跳操|跑完|椭圆机|徒步|打了?羽毛球|举铁|跑步|跑了|慢跑|夜跑|晨跑|游泳|骑行|骑车|跳绳|拉伸|瑜伽|卧推|深蹲|硬拉|划船|爬楼|有氧|俯卧撑|快走|打球|羽毛球|篮球|运动记录/;
  const practice=/吉他|练琴|弹琴/;
  function session(s,id){
   openTrack(id);sessionForm(undefined,id);
@@ -159,8 +159,8 @@ scope=project();draw();window.LouieNaiwaReady=true;
  }
  function route(s){
   if(!allowed())return;
-  s=s.trim().slice(0,1800);
-  if(!s)return panel('');
+  s=s.trim().slice(0,1800).replace(/^奶蛙助手[，,：:\s]+/,'');
+  if(!s||/^(?:奶蛙助手|打开奶蛙助手|菜单|打开菜单)[。！]?$/.test(s))return panel('');
   if(/^(?:帮我)?(?:问问?|咨询)\s*(?:chat\s*gpt|gpt|人工智能|ai)/i.test(s))return ask(s);
   if(/^(?:帮我)?(?:搜|查找|找一下|查一下)/.test(s))return search(s);
   if(/导入账单|同步账单|微信账单|支付宝账单/.test(s)){openTrack('savings');return financeImport()}
@@ -239,9 +239,9 @@ scope=project();draw();window.LouieNaiwaReady=true;
  }
  window.naiwaAssistant=()=>panel('');
  function receive(){
-  if(!location.hash.startsWith('#naiwa='))return;
+  if(!window.LouieAccessReady||!location.hash.startsWith('#naiwa='))return;
   const raw=location.hash.slice(7,18007);
-  window.history.replaceState(null,'',location.pathname+location.search);
+  window.history.replaceState(window.history.state,'',location.pathname+location.search);
   if(!allowed())return;
   if(el('modal')?.open)return toast('请先关闭当前编辑窗口，再运行奶蛙助手。');
   try{route(decodeURIComponent(raw))}catch{panel('')}
