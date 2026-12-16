@@ -137,24 +137,24 @@ function parseTable(table,forced){
   const amount=/^\d{1,10}(?:\.\d{1,2})?$/.test(raw)?Math.round(Number(raw)*100):0;
   const peer=get('peer'),desc=get('desc'),note=[...new Set([peer,desc].filter(v=>v&&v!=='/'))].join(' · ').slice(0,240);
   const refund=flow!=='支出'&&(/退款|退货|退费|退回/.test(type)||/退款成功|退款入账/.test(status)||/退款/.test(desc));
-  const kind=refund?'refund':flow==='收入'?'income':flow==='支出'?'expense':'';
-  const order=numberId(get('id')),merchant=numberId(get('merchant'));
-  const orderOK=order.length>=6&&!/^(?:\d+\.?\d*e[+-]?\d+|0+|\d+\.0)$/i.test(order);
   const isTransfer=/转账|红包|亲属卡/.test(type+' '+peer);
   const isNonSpend=/信用卡还款|还信用卡|花呗还款|主动还款|自动还款|借呗|白条还款|余额宝|零钱通|理财|基金|提现|充值到余额|余额充值|零钱充值/.test(type+' '+peer+' '+desc);
+  const rawKind=refund?'refund':flow==='收入'?'income':flow==='支出'?'expense':'';
+  const kind=(!rawKind||isNonSpend)?'internal':rawKind;
+  const order=numberId(get('id')),merchant=numberId(get('merchant'));
+  const orderOK=order.length>=6&&!/^(?:\d+\.?\d*e[+-]?\d+|0+|\d+\.0)$/i.test(order);
   let skip='',review='',hint='',exclude=false;
   if(!stamp||!amount||amount>1e12)skip='日期或金额无效';
   else if(/失败|交易关闭|已关闭|已取消|已撤销|支付中|待付款|待支付|未支付|已过期|待收款|已拒收|退款处理中/.test(status))skip='未完成交易';
-  else if(!kind){review='不计收支';exclude=true;}
-  else if(isNonSpend){review='还款或理财划转（防重复，默认不选）';exclude=true;}
+  else if(kind==='internal')hint=isNonSpend?'内部划转 / 还款（已自动导入，不计入消费，可在账本一键隐藏）':'不计收支 / 自己倒手（已自动导入，不计入消费，可在账本一键隐藏）';
   else if(refund)hint='退款冲减（默认已选）';
   else if(/退款|已退回|全额退|部分退/.test(status))hint='原交易含退款（默认已选）';
-  else if(isTransfer)hint='转账 / 红包（默认已选，如系本人互转可取消）';
+  else if(isTransfer)hint='转账 / 红包（默认已选，如系本人倒手可改为「内部划转」）';
   else if(!/成功|已收钱|已收款|已转账|已到账|已支付|已存入|已完成|对方已收钱|朋友已收钱|已收|已退/.test(status))hint='交易状态：'+(status||'待确认');
   if(!skip&&!exclude&&!orderOK&&!hint)hint='无完整单号（已按时间金额去重）';
-  let category=classify(type,note,kind);
-  if(isTransfer&&category==='其他'&&kind==='expense')category='转账';
-  rows.push({platform,stamp,amount,kind,category,note,status,type,skip,review,hint,exclude,isTransfer,line:i+1,
+  let category=kind==='internal'?'内部划转':classify(type,note,kind);
+  if(isTransfer&&kind==='expense'&&category==='其他')category='转账';
+  rows.push({platform,stamp,amount,kind,rawFlow:flow,category,note,status,type,skip,review,hint,exclude,isTransfer,line:i+1,
    identity:JSON.stringify([platform,refund?'refund':'payment',...(orderOK?[order]:[stamp,amount,peer,desc,flow,merchant])]),
    merchant:merchant.length>=6&&!/[eE]\+/.test(merchant)?platform+'|'+merchant:'',orderOK});
  }
@@ -220,7 +220,7 @@ async function prepare(files,existing,passwordFor,forced=''){
 const h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const yuan=new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'});
 const money=n=>yuan.format(n/100);
-const kinds={expense:'支出',income:'收入',refund:'退款冲减'};
+const kinds={expense:'支出',income:'收入',refund:'退款冲减',internal:'内部划转'};
 const pageSize=40;
 function open({get,commit,finish,uid,show}){
  show('<section id="billApp"></section>');
@@ -292,13 +292,14 @@ function open({get,commit,finish,uid,show}){
  }
  function preview(){
   const valid=items.filter(r=>!r.skip),excluded=valid.filter(r=>r.exclude),skipped=items.length-valid.length;
-  const uncat=valid.filter(r=>!r.exclude&&(r.category==='其他'||r.category==='转账'||r.isTransfer));
+  const internalCount=valid.filter(r=>r.kind==='internal').length;
+  const uncat=valid.filter(r=>!r.exclude&&r.kind!=='internal'&&(r.category==='其他'||r.category==='转账'||r.isTransfer));
   const dates=items.map(r=>r.stamp.slice(0,10)).filter(Boolean).sort();
   root.innerHTML=`<span class="eyebrow">导入前核对</span><h2>${[...new Set(items.map(r=>channels[r.platform]))].join(' + ')} · ${items.length} 笔</h2>
   <div class="muted">${dates.length?dates[0]+' 至 '+dates.at(-1):'未识别日期'} · 金额均为人民币</div>
   <div class="bi-amounts" id="biTotals"></div>
-  <p class="bi-small">真实收支、微信/支付宝转账和退款已全部默认勾选（未匹配分类的暂归「其他」或「转账」）。仅自动排除「不计收支」、花呗/信用卡还款、余额宝/理财提现充值及重复项，防止重复记账。</p>
-  <div class="bi-tools"><select id="biFilter" aria-label="筛选记录"><option value="all">全部明细 (${items.length})</option><option value="selected">已勾选</option><option value="uncat">转账 / 其他分类 (${uncat.length})</option><option value="review">默认排除 / 还款理财 (${excluded.length})</option><option value="skip">已跳过 / 重复 (${skipped})</option></select>
+  <p class="bi-small">所有已完成交易（含转账、退款、自己倒手/花呗还款/余额宝等）已全部默认勾选导入。内部划转会自动标为「内部划转」，不计入真实消费，进入账本后可一键隐藏或显示。</p>
+  <div class="bi-tools"><select id="biFilter" aria-label="筛选记录"><option value="all">全部明细 (${items.length})</option><option value="selected">已勾选</option><option value="uncat">转账 / 其他分类 (${uncat.length})</option><option value="internal">内部划转 / 自己倒手 (${internalCount})</option><option value="review">可能重复 / 已手记 (${excluded.length})</option><option value="skip">已跳过 / 重复 (${skipped})</option></select>
   <select id="biSort" aria-label="排序方式"><option value="date-desc">时间：从新到旧</option><option value="amount-desc">金额：从高到低</option><option value="amount-asc">金额：从低到高</option></select>
   <input type="search" id="biQuery" aria-label="搜索账单" placeholder="商户、类型、分类或金额"></div>
   <div class="actions"><button id="biAuto">恢复默认全选</button><button id="biNone">清空勾选</button></div>
@@ -313,16 +314,16 @@ function open({get,commit,finish,uid,show}){
   $('biRows').onchange=e=>{
    const el=e.target,r=items[+el.closest('.bi-row').dataset.idx];if(!r||r.skip)return;
    if(el.type==='checkbox')r.selected=el.checked;
-   if(el.tagName==='SELECT'){r.kind=el.value;r.selected=!!r.kind;draw();return}
+   if(el.tagName==='SELECT'){r.kind=el.value;if(r.kind==='internal'&&(!r.category||r.category==='其他'||r.category==='转账'))r.category='内部划转';else if(r.kind!=='internal'&&r.category==='内部划转')r.category='其他';r.selected=!!r.kind;draw();return}
    if(el.type==='text')r.category=el.value.trim().slice(0,40);
    if(filter==='selected'&&!r.selected)draw();else totals();
   };
   $('biSave').onclick=saveRows;draw();dialog.scrollTop=0;
  }
  function totals(){
-  let plus=0,minus=0,count=0;
-  for(const r of items)if(r.selected){count++;if(r.kind==='income')plus+=r.amount;else minus+=r.kind==='refund'?-r.amount:r.amount}
-  $('biTotals').innerHTML=`<div>已选<b>${count} 笔</b></div><div>收入<b>${money(plus)}</b></div><div>净支出<b>${money(minus)}</b></div>`;
+  let plus=0,minus=0,count=0,internal=0;
+  for(const r of items)if(r.selected){count++;if(r.kind==='internal')internal++;else if(r.kind==='income')plus+=r.amount;else minus+=r.kind==='refund'?-r.amount:r.amount}
+  $('biTotals').innerHTML=`<div>已选<b>${count} 笔</b>${internal?`<small>含内部划转 ${internal} 笔</small>`:''}</div><div>真实收入<b>${money(plus)}</b></div><div>真实净支出<b>${money(minus)}</b></div>`;
   $('biSave').textContent='确认导入 '+count+' 笔';$('biSave').disabled=!count||busy;
  }
  function draw(){
@@ -331,7 +332,8 @@ function open({get,commit,finish,uid,show}){
    if(filter==='review'&&(!r.exclude||r.skip))return;
    if(filter==='skip'&&!r.skip)return;
    if(filter==='selected'&&!r.selected)return;
-   if(filter==='uncat'&&(r.skip||r.exclude||!(r.category==='其他'||r.category==='转账'||r.isTransfer)))return;
+   if(filter==='internal'&&(r.skip||r.kind!=='internal'))return;
+   if(filter==='uncat'&&(r.skip||r.exclude||r.kind==='internal'||!(r.category==='其他'||r.category==='转账'||r.isTransfer)))return;
    if(query&&![r.note,r.stamp,r.type,r.category,r.review,r.hint,r.skip,r.status,channels[r.platform],String(r.amount/100)].join(' ').toLowerCase().includes(query))return;
    indices.push(i);
   });
@@ -360,7 +362,7 @@ function open({get,commit,finish,uid,show}){
   const payments=new Set(selected.filter(r=>r.kind==='expense').map(r=>r.key));
   if(selected.some(r=>r.kind==='refund'&&r.pairedWith&&!payments.has(r.pairedWith))&&!confirm('已选退款的原消费未勾选。仍要单独冲减支出吗？'))return;
   const batch=uid(),at=new Date().toISOString();
-  const entries=selected.map(r=>({id:uid(),kind:r.kind==='refund'?'expense':r.kind,...(r.kind==='refund'?{refund:true}:{}),amount:r.amount,currency:'CNY',date:r.stamp.slice(0,10),category:r.category,note:r.note,goalId:'',archived:false,
+  const entries=selected.map(r=>({id:uid(),kind:r.kind==='refund'?'expense':r.kind==='internal'?(r.rawFlow==='收入'?'income':'expense'):r.kind,...(r.kind==='refund'?{refund:true}:{}),...(r.kind==='internal'?{internal:true}:{}),amount:r.amount,currency:'CNY',date:r.stamp.slice(0,10),category:r.category||(r.kind==='internal'?'内部划转':'其他'),note:r.note,goalId:'',archived:false,
    billSource:r.platform,billKey:r.key,billBatch:batch,billAt:at,...(r.merchant?{billMerchant:r.merchant}:{})}));
   saving(true);message('正在同步到个人账户…');
   try{
