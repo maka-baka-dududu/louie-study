@@ -1932,25 +1932,40 @@ window.workOpenCatalogProduct=function(id){
   ?(p.specs||[]).map(sec=>`<div class="work-cat-sec"><h4>${esc(sec.s)}</h4><table class="work-kv-table"><tbody>${sec.rows.map(([k,v])=>`<tr><th>${esc(k)}</th><td>${esc(v)}</td></tr>`).join('')}</tbody></table></div>`).join('')
   :'<p class="muted">该产品官网页面暂无详细参数表，可点击右上角打开官网原页查看。</p>';
  const modalEl=document.querySelector('#modal');
- show(`<div class="work-preview-head">
-   <div style="display:flex;align-items:center;gap:12px;min-width:0">${catalogThumbHtml(p.img,'work-cat-thumb-lg',p.id,true)}<div style="min-width:0"><h2>${esc(p.model)}</h2><small class="muted">${esc(p.title)}${p.img?' · 点击左侧图片可放大/下载':''}</small></div></div>
-   <div class="actions">${p.img?`<button type="button" onclick="workCatalogImage(${esc(JSON.stringify(p.id))},true)">放大 / 下载图</button>`:''}<button type="button" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')">复制英文</button><button type="button" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'zh')">复制中文</button>${dsList.length?`<button type="button" class="primary" onclick="workCatalogDownloadDs(${esc(JSON.stringify(p.id))})" title="直接下载官网 Datasheet PDF">↓ 规格书 PDF${dsList.length>1?` (${dsList.length})`:''}</button>`:`<a class="button primary" href="${esc(dlCenter)}" target="_blank" rel="noopener noreferrer">下载中心 ↗</a>`}<a class="button" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网原页 ↗</a></div>
+ show(`<div class="work-preview-head work-cat-hero-head">
+   <div class="work-cat-hero-top">
+    ${catalogThumbHtml(p.img,'work-cat-thumb-lg',p.id,true)}
+    <div class="work-cat-hero-meta">
+     <div class="work-cat-hero-title-row">
+      <h2>${esc(p.model)}</h2>
+      ${p.cat?`<span class="work-cat-cat-badge">${esc(p.cat)}</span>`:''}
+      ${(p.features||[]).slice(0,5).map(f=>`<span class="work-cat-feat-badge">${esc(f)}</span>`).join('')}
+     </div>
+     <p class="work-cat-hero-sub">${esc(p.title)}</p>
+    </div>
+   </div>
+   <div class="work-cat-hero-bar">
+    <div class="work-cat-bar-group">${p.img?`<button type="button" class="work-cat-act" onclick="workCatalogImage(${esc(JSON.stringify(p.id))},true)">放大 / 下载图</button>`:''}<button type="button" class="work-cat-act" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'en')">复制英文</button><button type="button" class="work-cat-act" onclick="workCatalogCopy(${esc(JSON.stringify(p.id))},'zh')">复制中文</button></div>
+    <div class="work-cat-bar-group">${dsList.length?`<button type="button" class="work-cat-act primary" onclick="workCatalogDownloadDs(${esc(JSON.stringify(p.id))})" title="直接下载官网 Datasheet PDF">↓ 规格书 PDF${dsList.length>1?` (${dsList.length})`:''}</button>`:`<a class="button primary work-cat-act" href="${esc(dlCenter)}" target="_blank" rel="noopener noreferrer">下载中心 ↗</a>`}<a class="button work-cat-act" href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">官网原页 ↗</a></div>
+   </div>
   </div>
   <div class="work-cat-detail-body">
-   ${p.features?.length?`<div class="work-cat-tags" style="margin-bottom:12px">${p.features.map(f=>`<span class="work-model-chip">${esc(f)}</span>`).join('')}</div>`:''}
-   <div class="work-cat-note-box">
+   ${(p.features||[]).length>5?`<div class="work-cat-tags" style="margin:0 0 12px">${p.features.slice(5).map(f=>`<span class="work-cat-feat-badge">${esc(f)}</span>`).join('')}</div>`:''}
+   <section class="work-cat-kpi-grid" aria-label="核心规格摘要">${quick.map(([k,v,source])=>{const muted=v==='官网未单列';return `<div class="work-cat-kpi${muted?' is-muted':''}"><span>${esc(k)}</span><strong>${esc(v)}${source?' · '+externalWorkLink(source,'来源'):''}</strong></div>`}).join('')}</section>
+   <section class="work-cat-note-box">
     <div class="work-cat-note-head">
-     <b>📝 内部备注 / 定制背景</b>
-     <div class="actions"><span id="workCatNoteStatus" class="work-cat-note-status" role="status"></span><button type="button" id="workCatNoteClear" class="work-ghost-btn" ${curNote?'':'hidden'} onclick="const el=document.getElementById('workCatDetailNote');if(el)el.value='';workCatalogSaveNote(${esc(JSON.stringify(p.id))},'',false)">清空</button><button type="button" class="primary" onclick="workCatalogSaveNote(${esc(JSON.stringify(p.id))},document.getElementById('workCatDetailNote')?.value||'',false)">保存备注</button></div>
+     <b>内部备注 / 定制背景</b>
+     <div class="actions"><span id="workCatNoteStatus" class="work-cat-note-status" role="status"></span><button type="button" id="workCatNoteClear" class="work-ghost-btn" ${curNote?'':'hidden'} onclick="const el=document.getElementById('workCatDetailNote');if(el)el.value='';workCatalogSaveNote(${esc(JSON.stringify(p.id))},'',false)">清空</button><button type="button" class="primary work-cat-note-save" onclick="workCatalogSaveNote(${esc(JSON.stringify(p.id))},document.getElementById('workCatDetailNote')?.value||'',false)">保存备注</button></div>
     </div>
-    <textarea id="workCatDetailNote" rows="2" maxlength="2000" placeholder="自己记录这个型号的专属信息，比如：芯片 MT7981B、专为哪家客户开发、客制化差异、底价区间…（Ctrl/⌘+Enter 保存）" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();workCatalogSaveNote(${esc(JSON.stringify(p.id))},this.value,false)}">${esc(curNote)}</textarea>
-    <div class="work-cat-chip-quick"><span>快捷标芯片：</span>${['芯片：MTK ','芯片：高通 Qualcomm ','芯片：博通 Broadcom ','芯片：瑞昱 Realtek ','芯片：达发 Airoha ','芯片：Intel '].map(t=>`<button type="button" class="work-ghost-btn" onclick="workCatalogAppendChip('workCatDetailNote',${esc(JSON.stringify(t))})">＋ ${esc(t.replace('芯片：','').trim())}</button>`).join('')}</div>
+    <textarea id="workCatDetailNote" rows="2" maxlength="2000" placeholder="记录专属信息：芯片型号、客户定制差异、底价区间…（Ctrl/⌘+Enter 保存）" onkeydown="if((event.metaKey||event.ctrlKey)&&event.key==='Enter'){event.preventDefault();workCatalogSaveNote(${esc(JSON.stringify(p.id))},this.value,false)}">${esc(curNote)}</textarea>
+    <div class="work-cat-chip-quick"><span>快捷标芯片</span>${['芯片：MTK ','芯片：高通 Qualcomm ','芯片：博通 Broadcom ','芯片：瑞昱 Realtek ','芯片：达发 Airoha ','芯片：Intel '].map(t=>`<button type="button" class="work-ghost-btn" onclick="workCatalogAppendChip('workCatDetailNote',${esc(JSON.stringify(t))})">+ ${esc(t.replace('芯片：','').trim())}</button>`).join('')}</div>
+   </section>
+   <div class="work-cat-specs-wrap">
+    <div class="work-cat-specs-head"><h3>官网完整硬件与软件规格表</h3></div>
+    ${secHtml}
    </div>
-   <table class="work-kv-table" style="margin-bottom:16px"><tbody>${quick.map(([k,v,source])=>`<tr><th>${esc(k)}</th><td>${esc(v)}${source?' · '+externalWorkLink(source,'芯片来源'):''}</td></tr>`).join('')}</tbody></table>
-   <h3 style="margin:0 0 10px;font-size:15px">官网完整硬件与软件规格表</h3>
-   ${secHtml}
    <div class="work-cat-doc-foot">
-    <div><b>📄 ${esc(p.model)} 官方规格书（Datasheet）</b><small>${dsList.length?'直连 Cudy 官网 Download 按钮，点击即自动下载原版 PDF 规格书':'该型号官网未单列 Datasheet PDF，可点击右侧进入官网下载中心查看'}</small></div>
+    <div><b>${esc(p.model)} 官方规格书（Datasheet）</b><small>${dsList.length?'直连 Cudy 官网下载原版 PDF 规格书':'该型号官网未单列 Datasheet PDF，可前往官网下载中心查看'}</small></div>
     <div class="actions">${p.img?`<button type="button" onclick="workCatalogDownloadImg(${esc(JSON.stringify(p.id))})">↓ 下载高清产品图</button>`:''}${dsList.length?dsList.map(d=>`<button type="button" class="primary" onclick="workCatalogDownloadPdf(${esc(JSON.stringify(d.u))},${esc(JSON.stringify(String(p.model||p.id)+'_Datasheet.pdf'))})">↓ 下载 ${esc(d.l)} PDF</button>`).join('')+`<a class="button" href="${esc(dlCenter)}" target="_blank" rel="noopener noreferrer">下载中心 ↗</a>`:`<a class="button primary" href="${esc(dlCenter)}" target="_blank" rel="noopener noreferrer">打开官网下载中心 ↗</a>`}</div>
    </div>
   </div>`);
@@ -3117,13 +3132,37 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-att-chip b {font-weight:500;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .work-att-chip small {color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
 .work-att-field {display:grid;gap:8px;padding:10px 12px;border:1px dashed var(--line);border-radius:10px;background:var(--bg,#f9fafb)}
-#modal.work-preview-modal {width:min(1080px,95vw);max-width:95vw;max-height:90vh;padding:18px 20px}
-.work-preview-head {display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid var(--line);margin-bottom:12px}
-.work-preview-head h2 {margin:0;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#modal.work-preview-modal {position:relative;width:min(1040px,94vw);max-width:94vw;max-height:90vh;padding:22px 24px 20px;border-radius:18px;overflow:hidden;box-shadow:0 28px 80px -24px rgba(15,23,42,.34)}
+#modal.work-preview-modal[open] {display:flex;flex-direction:column}
+#modal.work-preview-modal > button[aria-label="关闭"] {float:none!important;position:absolute;top:18px;right:18px;z-index:5;width:34px;height:34px;padding:0;margin:0;display:grid;place-items:center;border-radius:10px;border:1px solid var(--line);background:var(--paper,#fff);color:var(--muted);font-size:18px;line-height:1;transition:background .14s,color .14s,border-color .14s}
+#modal.work-preview-modal > button[aria-label="关闭"]:hover {background:var(--accent-soft,#f3f4f6);color:var(--ink);border-color:var(--green)}
+.work-preview-head {flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 48px 14px 0;border-bottom:1px solid var(--line);margin-bottom:14px}
+.work-preview-head h2 {margin:0;padding:0!important;font-size:18px;font-weight:700;letter-spacing:-.015em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .work-preview-head .actions {flex:none;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
-.work-preview-head a.button {display:inline-flex;align-items:center;padding:7px 13px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:500;border:1px solid var(--line);background:var(--paper,#fff);color:var(--ink)}
+.work-preview-head a.button {display:inline-flex;align-items:center;justify-content:center;padding:7px 13px;border-radius:9px;text-decoration:none;font-size:12.5px;font-weight:500;border:1px solid var(--line);background:var(--paper,#fff);color:var(--ink);transition:border-color .14s,background .14s}
+.work-preview-head a.button:hover {border-color:var(--green);background:var(--accent-soft)}
 .work-preview-head a.button.primary,.work-cat-doc-foot a.button.primary {border-color:var(--green,#456e58);background:var(--green,#456e58);color:#fff}
-.work-preview-body {min-height:240px;max-height:74vh;overflow:auto;border:1px solid var(--line);border-radius:10px;background:var(--paper,#fff)}
+.work-preview-head a.button.primary:hover,.work-cat-doc-foot a.button.primary:hover {background:var(--accent-hover,var(--green));border-color:var(--accent-hover,var(--green));color:#fff}
+.work-preview-head.work-cat-hero-head {flex-direction:column;align-items:stretch;gap:14px;padding:0 0 14px;margin-bottom:16px}
+.work-cat-hero-top {display:flex;align-items:center;gap:14px;min-width:0;padding-right:48px}
+.work-cat-hero-meta {min-width:0;flex:1}
+.work-cat-hero-title-row {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.work-cat-hero-title-row h2 {font-size:20px;line-height:1.25}
+.work-cat-cat-badge {display:inline-flex;align-items:center;padding:2px 9px;border-radius:999px;background:var(--accent-soft);color:var(--green);font-size:11.5px;font-weight:600}
+.work-cat-feat-badge {display:inline-flex;align-items:center;padding:2px 8px;border-radius:6px;background:var(--bg,#f5f6f8);border:1px solid var(--line);color:var(--muted);font-size:11px;font-weight:500}
+.work-cat-hero-sub {margin:4px 0 0;font-size:13px;color:var(--muted);line-height:1.45;overflow-wrap:anywhere}
+.work-cat-hero-bar {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:10px;border-top:1px dashed var(--line)}
+.work-cat-bar-group {display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.work-cat-act {height:32px;padding:0 12px!important;border-radius:9px!important;font-size:12.5px!important;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
+.work-cat-kpi-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:10px;margin-bottom:16px}
+.work-cat-kpi {padding:11px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg,#f9fafb);display:flex;flex-direction:column;gap:4px;min-width:0}
+.work-cat-kpi span {font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.02em}
+.work-cat-kpi strong {font-size:13.5px;font-weight:600;color:var(--ink);line-height:1.45;overflow-wrap:anywhere}
+.work-cat-kpi.is-muted strong {color:var(--muted);font-weight:400;font-size:12.5px}
+.work-cat-specs-wrap {margin-top:4px}
+.work-cat-specs-head {display:flex;align-items:center;justify-content:space-between;margin:0 0 12px}
+.work-cat-specs-head h3 {margin:0;font-size:14.5px;font-weight:700;color:var(--ink)}
+.work-preview-body {flex:1 1 auto;min-height:200px;overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--paper,#fff)}
 .work-pdf-frame {width:100%;height:72vh;border:0;display:block;background:#f3f4f6}
 .work-img-wrap {display:flex;justify-content:center;align-items:center;padding:16px;background:#f3f4f6;min-height:300px}
 .work-img-wrap img {max-width:100%;max-height:70vh;object-fit:contain;border-radius:6px}
@@ -3162,28 +3201,30 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-cat-row:hover td {background:var(--accent-soft,#f8fafc)}
 .work-cat-prod {display:flex;gap:10px;align-items:flex-start}
 .work-cat-thumb {width:44px;height:44px;border-radius:8px;border:1px solid var(--line);background:#fff;flex:none;padding:2px;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box}
-.work-cat-thumb-lg {width:56px;height:56px;border-radius:10px;border:1px solid var(--line);background:#fff;flex:none;padding:4px;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box}
+.work-cat-thumb-lg {width:62px;height:62px;border-radius:12px;border:1px solid var(--line);background:#fff;flex:none;padding:5px;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;box-sizing:border-box;box-shadow:0 2px 8px rgba(15,23,42,.05)}
 .work-cat-thumb-box img {width:100%;height:100%;object-fit:contain;display:block}
 .work-cat-thumb-box.is-zoomable {cursor:zoom-in;transition:border-color .14s,transform .14s,box-shadow .14s}
 .work-cat-thumb-box.is-zoomable:hover {border-color:var(--green,#456e58);box-shadow:0 2px 8px rgba(15,23,42,.12);transform:scale(1.04)}
 .work-cat-thumb-empty {background:var(--bg,#f8fafc);border-style:dashed}
-.work-cat-img-stage {display:flex;justify-content:center;align-items:center;min-height:360px;max-height:74vh;overflow:auto;padding:24px;border:1px solid var(--line);border-radius:12px;background:repeating-conic-gradient(#f8fafc 0% 25%,#ffffff 0% 50%) 50%/20px 20px}
+.work-cat-img-stage {flex:1 1 auto;display:flex;justify-content:center;align-items:center;min-height:260px;overflow:auto;padding:24px;border:1px solid var(--line);border-radius:12px;background:repeating-conic-gradient(#f8fafc 0% 25%,#ffffff 0% 50%) 50%/20px 20px}
 .work-cat-img-stage img {max-width:100%;max-height:68vh;object-fit:contain;cursor:zoom-in;border-radius:6px;transition:width .15s ease}
 .work-cat-img-stage img.is-zoomed {cursor:zoom-out;align-self:flex-start}
 .work-cat-doc-foot {margin-top:18px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--bg,#f8fafc);display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
 .work-cat-doc-foot b {display:block;font-size:13.5px;color:var(--ink)}
 .work-cat-doc-foot small {display:block;font-size:12px;color:var(--muted);margin-top:3px}
-.work-cat-doc-foot a.button {display:inline-flex;align-items:center;padding:8px 14px;border-radius:8px;text-decoration:none;font-size:13px;font-weight:500}
-.work-cat-note-box {margin-bottom:14px;padding:12px 14px;border:1px solid #e7d9b8;border-radius:12px;background:#fffbf0}
-.work-cat-note-head {display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;flex-wrap:wrap}
-.work-cat-note-head b {font-size:13px;color:#854d0e}
+.work-cat-doc-foot a.button {display:inline-flex;align-items:center;padding:8px 14px;border-radius:9px;text-decoration:none;font-size:12.5px;font-weight:500;border:1px solid var(--line);background:var(--paper,#fff);color:var(--ink)}
+.work-cat-note-box {margin-bottom:18px;padding:14px 16px;border:1px solid var(--line);border-left:3px solid var(--green);border-radius:12px;background:var(--bg,#fafaf9)}
+.work-cat-note-head {display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px;flex-wrap:wrap}
+.work-cat-note-head b {font-size:13px;font-weight:700;color:var(--ink)}
+.work-cat-note-save {height:30px;padding:0 12px!important;border-radius:8px!important;font-size:12px!important}
 .work-cat-note-status {font-size:12px;color:#15803d;font-weight:500}
-.work-cat-note-box textarea {width:100%;margin:0;padding:8px 10px;border:1px solid #e7d9b8;border-radius:8px;background:#fff;font-size:13px;line-height:1.55;resize:vertical;box-sizing:border-box}
+.work-cat-note-box textarea {width:100%;margin:0;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:var(--paper,#fff);font-size:13px;line-height:1.55;resize:vertical;box-sizing:border-box;min-height:66px}
+.work-cat-note-box textarea:focus {border-color:var(--green)}
 .work-cat-note-chip {display:inline-block;max-width:100%;margin-top:5px;padding:2px 8px;border:1px solid #e7d9b8;border-radius:6px;background:#fffbeb;color:#92400e;font-size:11.5px;line-height:1.45;text-align:left;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .work-cat-note-chip:hover {background:#fef3c7;border-color:#d97706}
 .work-ghost-btn.has-note {border-color:#d97706;background:#fffbeb;color:#92400e;font-weight:600}
-.work-cat-chip-quick {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px;font-size:11.5px;color:var(--muted)}
-.work-cat-chip-quick button {font-size:11px;padding:3px 8px}
+.work-cat-chip-quick {display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:9px;font-size:11.5px;color:var(--muted)}
+.work-cat-chip-quick button {font-size:11.5px;padding:3px 9px;border-radius:999px;background:var(--paper,#fff)}
 .work-cat-subfeats {padding-top:8px;border-top:1px dashed var(--line)}
 .work-cat-pill.is-sub {border-color:#cbd5e1;background:#f8fafc}
 .work-cat-pill.is-sub.is-active {background:#0f766e;border-color:#0f766e;color:#fff}
@@ -3218,13 +3259,13 @@ dialog:has(.work-dd-modal) {width:min(980px,calc(100vw - 32px))!important;max-wi
 .work-cat-mem {white-space:pre-line;line-height:1.45;font-size:12px}
 .work-cat-tags {display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
 .work-cat-tags .work-model-chip {font-size:10.5px;padding:1px 6px}
-.work-cat-detail-body {max-height:74vh;overflow:auto;padding-right:4px}
-.work-cat-detail-body .work-kv-table {margin-top:8px;width:100%;box-sizing:border-box}
-.work-cat-detail-body .work-kv-table th {width:220px;padding:10px 14px;white-space:normal;word-break:break-word;overflow-wrap:anywhere;line-height:1.5}
-.work-cat-detail-body .work-kv-table td {padding:10px 14px;line-height:1.65;white-space:normal;word-break:break-word;overflow-wrap:anywhere}
-@media(max-width:640px){.work-cat-detail-body .work-kv-table th{width:38%;padding:9px 10px}.work-cat-detail-body .work-kv-table td{padding:9px 10px}}
+.work-cat-detail-body {flex:1 1 auto;min-height:0;overflow:auto;padding-right:6px}
+.work-cat-detail-body .work-kv-table {margin-top:6px;width:100%;box-sizing:border-box;border-radius:10px;overflow:hidden}
+.work-cat-detail-body .work-kv-table th {width:210px;padding:9px 14px;font-size:12.5px;font-weight:600;color:var(--muted);background:var(--bg,#f8f9fb);white-space:normal;word-break:break-word;overflow-wrap:anywhere;line-height:1.5}
+.work-cat-detail-body .work-kv-table td {padding:9px 14px;font-size:13px;line-height:1.6;white-space:normal;word-break:break-word;overflow-wrap:anywhere}
+@media(max-width:680px){#modal.work-preview-modal{width:calc(100vw - 20px);max-width:calc(100vw - 20px);padding:16px 16px 14px}#modal.work-preview-modal>button[aria-label="关闭"]{top:14px;right:14px}.work-cat-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.work-cat-detail-body .work-kv-table th{width:38%;padding:8px 10px}.work-cat-detail-body .work-kv-table td{padding:8px 10px}}
 .work-cat-sec {margin-bottom:14px}
-.work-cat-sec h4 {margin:0 0 6px;font-size:13px;color:var(--green,#2563eb);padding-left:8px;border-left:3px solid var(--green,#2563eb)}
+.work-cat-sec h4 {margin:0 0 8px;font-size:13px;font-weight:700;color:var(--green,#2563eb);padding-left:9px;border-left:3px solid var(--green,#2563eb)}
 .work-cat-cmp-h {display:grid;gap:4px;justify-items:start}
 .work-cat-cmp-h img {width:44px;height:44px;object-fit:contain;background:#fff;border-radius:6px;border:1px solid var(--line);padding:2px}
 .work-cat-cmp-h small {font-weight:400;color:var(--muted);font-size:11px}
