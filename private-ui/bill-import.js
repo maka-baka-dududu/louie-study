@@ -52,7 +52,7 @@ function worksheet(bytes,strings){
  });
 }
 async function unpack(bytes,passwordFor,label,depth=0){
- if(bytes[0]!==80||bytes[1]!==75)return [csv(bytes)];
+ if(bytes[0]!==80||bytes[1]!==75){if(bytes.length>12*1024*1024)fail('单个 CSV 请控制在 12 MB 以内。');return [csv(bytes)]}
  if(!window.zip)fail('解压组件未加载，请重新打开导入。');
  const z=window.zip;
  const reader=new z.ZipReader(new z.Uint8ArrayReader(bytes),{useWebWorkers:false});
@@ -117,7 +117,7 @@ function parseTable(table,forced){
  if(idx<0)return null;
  const header=table[idx].map(normalize);
  const col=(...names)=>header.findIndex(s=>names.includes(s));
- const platform=header.includes('交易订单号')||header.includes('交易分类')||header.includes('收/付款方式')?'ali':
+ const platform=header.includes('交易号')||header.includes('交易订单号')||header.includes('交易分类')||header.includes('收/付款方式')?'ali':
   header.includes('当前状态')||header.includes('支付方式')?'wx':/支付宝/.test(table.slice(0,idx).flat().join(''))?'ali':/微信/.test(table.slice(0,idx).flat().join(''))?'wx':forced;
  if(!platform)fail('无法识别支付平台，请分别选择对应平台后再试。');
  if(forced&&forced!==platform)fail('表头与所选平台不符，请换用自动识别。');
@@ -132,7 +132,7 @@ function parseTable(table,forced){
   const raw=get('amount').replace(/[¥￥,\s]/g,'').replace(/^[-+]/,'');
   const amount=/^\d{1,10}(?:\.\d{1,2})?$/.test(raw)?Math.round(Number(raw)*100):0;
   const peer=get('peer'),desc=get('desc'),note=[...new Set([peer,desc].filter(v=>v&&v!=='/'))].join(' · ').slice(0,240);
-  const refund=/退款|退货|退费|退回/.test(type)||/退款成功|退款入账/.test(status)||(/退款/.test(desc)&&flow!=='支出');
+  const refund=flow!=='支出'&&(/退款|退货|退费|退回/.test(type)||/退款成功|退款入账/.test(status)||/退款/.test(desc));
   const kind=refund?'refund':flow==='收入'?'income':flow==='支出'?'expense':'';
   const order=numberId(get('id')),merchant=numberId(get('merchant'));
   const orderOK=order.length>=6&&!/^(?:\d+\.?\d*e[+-]?\d+|0+|\d+\.0)$/i.test(order);
@@ -143,7 +143,7 @@ function parseTable(table,forced){
   else if(/退款|已退回|全额退|部分退/.test(status))review='原交易有退款';
   else if(/信用卡还款|还信用卡|余额宝|零钱通|理财|基金|提现|充值到余额|余额充值|还款|借呗|花呗还款|零钱充值|转账|红包|亲属卡/.test(type+' '+peer)||!kind)review='转账或非收支';
   else if(!/成功|已收钱|已收款|已转账|已到账|已支付|已存入|已完成|对方已收钱/.test(status))review='状态待核对';
-  if(!skip&&!review&&!orderOK)review='缺少可靠单号';
+  if(!skip&&!orderOK&&!review)review='缺少可靠单号';
   const category=classify(type,note,kind);
   rows.push({platform,stamp,amount,kind,category,note,status,type,skip,review,line:i+1,
    identity:JSON.stringify([platform,refund?'refund':'payment',...(orderOK?[order]:[stamp,amount,peer,desc,flow,merchant])]),
@@ -165,7 +165,15 @@ async function prepare(files,existing,passwordFor,forced=''){
  }
  const keys=new Set(existing.map(e=>e.billKey).filter(Boolean));
  const manual=new Set(existing.filter(e=>!e.billKey&&!e.archived&&e.currency==='CNY').map(e=>[e.date,e.kind,e.amount].join('|')));
- const payments=new Map(),refunds=new Map();
+ const payments=new Map(),refunds=new Map(),previousRefunds=new Map();
+ for(const e of existing){
+  if(e.archived||!e.billMerchant||e.kind!=='expense'||e.currency!=='CNY')continue;
+  if(e.refund)previousRefunds.set(e.billMerchant,(previousRefunds.get(e.billMerchant)||0)+e.amount);
+  else{
+   if(!payments.has(e.billMerchant))payments.set(e.billMerchant,[]);
+   payments.get(e.billMerchant).push(e);
+  }
+ }
  for(let i=0;i<rows.length;i+=80)await Promise.all(rows.slice(i,i+80).map(async r=>{
   r.key=await hash(r.identity);delete r.identity;
   if(r.merchant)r.merchant=await hash(r.merchant);
@@ -185,13 +193,17 @@ async function prepare(files,existing,passwordFor,forced=''){
   }
  }
  for(const [key,rr] of refunds){
-  const candidates=[...(payments.get(key)||[]),...existing.filter(e=>!e.archived&&e.billMerchant===key&&e.kind==='expense'&&!e.refund)];
+  const candidates=payments.get(key)||[];
   if(candidates.length!==1)continue;
-  const original=candidates[0],sum=rr.reduce((n,r)=>n+r.amount,0)+existing.filter(e=>!e.archived&&e.billMerchant===key&&e.refund).reduce((n,r)=>n+r.amount,0);
-  if(original.kind!=='expense'||sum>original.amount||rr.some(r=>r.review!=='退款待配对'||!/成功|已到账|已退款/.test(r.status)))continue;
-  if(original.review==='原交易有退款'&&original.orderOK)original.review='';
+  const original=candidates[0],sum=rr.reduce((n,r)=>n+r.amount,0)+(previousRefunds.get(key)||0);
+  if(original.kind!=='expense'||sum>original.amount||rr.some(r=>!r.orderOK||r.review!=='退款待配对'||!/成功|已到账|已退款/.test(r.status)))continue;
+  if(original.review==='原交易有退款'&&original.orderOK){
+   const reported=original.status.match(/[￥¥]\s*([\d,.]+)/);
+   if((/全额/.test(original.status)&&sum!==original.amount)||(reported&&Math.round(Number(reported[1].replaceAll(',',''))*100)!==sum))continue;
+   original.review='';
+  }
   if(original.review)continue;
-  for(const r of rr){r.category=original.category;r.matched=true;r.review=''}
+  for(const r of rr){r.category=original.category;r.matched=true;r.pairedWith=original.key;r.review=''}
  }
  for(const r of rows)r.selected=!r.skip&&!r.review&&!!r.kind;
  return rows;
@@ -201,7 +213,7 @@ const yuan=new Intl.NumberFormat('zh-CN',{style:'currency',currency:'CNY'});
 const money=n=>yuan.format(n/100);
 const kinds={expense:'支出',income:'收入',refund:'退款冲减'};
 const pageSize=40;
-function open({get,commit,finish,uid,show,close}){
+function open({get,commit,finish,uid,show}){
  show('<section id="billApp"></section>');
  const root=document.getElementById('billApp'),dialog=root.closest('dialog');
  let items=[],filter='all',page=0,query='',busy=false,closed=false,cancelPassword;
@@ -209,7 +221,7 @@ function open({get,commit,finish,uid,show,close}){
  const active=()=>!closed&&root.isConnected&&dialog.open;
  const stop=e=>{if(busy)e.preventDefault()};
  dialog.addEventListener('cancel',stop);
- dialog.addEventListener('close',()=>{closed=true;items=[];cancelPassword?.();dialog.removeEventListener('cancel',stop)},{once:true});
+ dialog.addEventListener('close',()=>{closed=true;items=[];cancelPassword?.();root.remove();dialog.removeEventListener('cancel',stop)},{once:true});
  function saving(value){
   busy=value;
   dialog.querySelectorAll('button,select,input').forEach(el=>{if(value){if(!el.disabled)el.dataset.unlock='1';el.disabled=true}else if(el.dataset.unlock){delete el.dataset.unlock;el.disabled=false}});
@@ -327,6 +339,8 @@ function open({get,commit,finish,uid,show,close}){
   const selected=items.filter(r=>r.selected&&!r.skip&&r.kind);
   if(!selected.length)return;
   if(selected.some(r=>!r.category.trim()))return message('请补齐已选记录的分类。');
+  const payments=new Set(selected.filter(r=>r.kind==='expense').map(r=>r.key));
+  if(selected.some(r=>r.kind==='refund'&&r.pairedWith&&!payments.has(r.pairedWith))&&!confirm('已选退款的原消费未勾选。仍要单独冲减支出吗？'))return;
   const batch=uid(),at=new Date().toISOString();
   const entries=selected.map(r=>({id:uid(),kind:r.kind==='refund'?'expense':r.kind,...(r.kind==='refund'?{refund:true}:{}),amount:r.amount,currency:'CNY',date:r.stamp.slice(0,10),category:r.category,note:r.note,goalId:'',archived:false,
    billSource:r.platform,billKey:r.key,billBatch:batch,billAt:at,...(r.merchant?{billMerchant:r.merchant}:{})}));
