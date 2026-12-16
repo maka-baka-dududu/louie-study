@@ -40,25 +40,30 @@
       <p><a href="${trending}" target="_blank" rel="noopener noreferrer">查看 GitHub 官方周榜 ↗</a></p>`;
   }
 
-  function load() {
+  function load(force = false) {
     if (request) return;
     dialog.querySelector('[data-weekly-content]').innerHTML = '<p role="status">正在读取 GitHub 周报…</p>';
-    const read = url => fetch(url, {cache:'no-store'}).then(response => response.ok ? response.json() : null).catch(() => null);
-    const backend = read('/api/github-weekly');
-    request = read('/github-weekly-feed.json').then(async seed => {
+    const read = (url, ms) => fetch(url, {cache:'no-store', signal:AbortSignal.timeout(ms)}).then(response => response.ok ? response.json() : null).catch(() => null);
+    const backend = read('/api/github-weekly' + (force ? '?force=1' : ''), 45_000);
+    request = read('/github-weekly-feed.json', 8_000).then(async seed => {
       const shanghai = new Date(Date.now() + 8 * 3_600_000);
       shanghai.setUTCDate(shanghai.getUTCDate() - ((shanghai.getUTCDay() + 6) % 7));
       const week = shanghai.toISOString().slice(0,10);
-      const currentSeed = seed?.week === week && seed.projects?.length ? seed : null;
+      const validSeed = seed?.week && Array.isArray(seed.projects) && seed.projects.length ? seed : null;
+      const currentSeed = validSeed?.week === week ? validSeed : null;
       if (currentSeed) {
         result = {week, reports:[currentSeed]};
         if (dialog.open) display();
       }
       const data = await backend;
       if (data?.reports) {
-        result = {...data, reports: currentSeed && !data.reports.some(report => report.week === week)
-          ? [currentSeed, ...data.reports] : data.reports};
-      } else if (!currentSeed) {
+        const merged = [...data.reports];
+        if (validSeed && !merged.some(report => report.week === validSeed.week)) merged.push(validSeed);
+        merged.sort((a, b) => String(b.week || '').localeCompare(String(a.week || '')));
+        result = {...data, reports: merged};
+      } else if (validSeed) {
+        result = {week, reports:[validSeed]};
+      } else {
         result = undefined;
       }
       loadedAt = Date.now();
@@ -74,7 +79,7 @@
       dialog.innerHTML = `<header><h2 id="gh-weekly-title">GitHub 开源周报</h2>
         <form method="dialog"><button aria-label="关闭周报" autofocus>×</button></form></header>
         <div data-weekly-content></div>`;
-      dialog.addEventListener('click', event => { if (event.target.closest('[data-weekly-retry]')) load(); });
+      dialog.addEventListener('click', event => { if (event.target.closest('[data-weekly-retry]')) load(true); });
       dialog.addEventListener('change', event => {
         if (!event.target.matches('[data-weekly-period]')) return;
         activeWeek = event.target.value;
