@@ -140,16 +140,21 @@ function parseTable(table,forced){
   const kind=refund?'refund':flow==='收入'?'income':flow==='支出'?'expense':'';
   const order=numberId(get('id')),merchant=numberId(get('merchant'));
   const orderOK=order.length>=6&&!/^(?:\d+\.?\d*e[+-]?\d+|0+|\d+\.0)$/i.test(order);
-  let skip='',review='';
+  const isTransfer=/转账|红包|亲属卡/.test(type+' '+peer);
+  const isNonSpend=/信用卡还款|还信用卡|花呗还款|主动还款|自动还款|借呗|白条还款|余额宝|零钱通|理财|基金|提现|充值到余额|余额充值|零钱充值/.test(type+' '+peer+' '+desc);
+  let skip='',review='',hint='',exclude=false;
   if(!stamp||!amount||amount>1e12)skip='日期或金额无效';
   else if(/失败|交易关闭|已关闭|已取消|已撤销|支付中|待付款|待支付|未支付|已过期|待收款|已拒收|退款处理中/.test(status))skip='未完成交易';
-  else if(refund)review='退款待配对';
-  else if(/退款|已退回|全额退|部分退/.test(status))review='原交易有退款';
-  else if(/信用卡还款|还信用卡|余额宝|零钱通|理财|基金|提现|充值到余额|余额充值|还款|借呗|花呗还款|零钱充值|转账|红包|亲属卡/.test(type+' '+peer)||!kind)review='转账或非收支';
-  else if(!/成功|已收钱|已收款|已转账|已到账|已支付|已存入|已完成|对方已收钱/.test(status))review='状态待核对';
-  if(!skip&&!orderOK&&!review)review='缺少可靠单号';
-  const category=classify(type,note,kind);
-  rows.push({platform,stamp,amount,kind,category,note,status,type,skip,review,line:i+1,
+  else if(!kind){review='不计收支';exclude=true;}
+  else if(isNonSpend){review='还款或理财划转（防重复，默认不选）';exclude=true;}
+  else if(refund)hint='退款冲减（默认已选）';
+  else if(/退款|已退回|全额退|部分退/.test(status))hint='原交易含退款（默认已选）';
+  else if(isTransfer)hint='转账 / 红包（默认已选，如系本人互转可取消）';
+  else if(!/成功|已收钱|已收款|已转账|已到账|已支付|已存入|已完成|对方已收钱|朋友已收钱|已收|已退/.test(status))hint='交易状态：'+(status||'待确认');
+  if(!skip&&!exclude&&!orderOK&&!hint)hint='无完整单号（已按时间金额去重）';
+  let category=classify(type,note,kind);
+  if(isTransfer&&category==='其他'&&kind==='expense')category='转账';
+  rows.push({platform,stamp,amount,kind,category,note,status,type,skip,review,hint,exclude,isTransfer,line:i+1,
    identity:JSON.stringify([platform,refund?'refund':'payment',...(orderOK?[order]:[stamp,amount,peer,desc,flow,merchant])]),
    merchant:merchant.length>=6&&!/[eE]\+/.test(merchant)?platform+'|'+merchant:'',orderOK});
  }
@@ -186,10 +191,10 @@ async function prepare(files,existing,passwordFor,forced=''){
   if(r.skip)continue;
   if(keys.has(r.key)){
    if(r.orderOK){r.skip='重复交易';continue}
-   r.review='疑似重复';
+   r.review='疑似重复';r.exclude=true;
   }
   keys.add(r.key);
-  if(manual.has([r.stamp.slice(0,10),r.kind,r.amount].join('|')))r.review='可能已手记';
+  if(manual.has([r.stamp.slice(0,10),r.kind,r.amount].join('|'))){r.review='可能已手记';r.exclude=true;}
   if(r.merchant){
    const dict=r.kind==='refund'?refunds:payments;
    if(!dict.has(r.merchant))dict.set(r.merchant,[]);
@@ -200,16 +205,16 @@ async function prepare(files,existing,passwordFor,forced=''){
   const candidates=payments.get(key)||[];
   if(candidates.length!==1)continue;
   const original=candidates[0],sum=rr.reduce((n,r)=>n+r.amount,0)+(previousRefunds.get(key)||0);
-  if(original.kind!=='expense'||sum>original.amount||rr.some(r=>!r.orderOK||r.review!=='退款待配对'||!/成功|已到账|已退款/.test(r.status)))continue;
-  if(original.review==='原交易有退款'&&original.orderOK){
+  if(original.kind!=='expense'||sum>original.amount||rr.some(r=>!r.orderOK||r.exclude||!/成功|已到账|已退款|已退回/.test(r.status)))continue;
+  if(original.hint==='原交易含退款（默认已选）'&&original.orderOK){
    const reported=original.status.match(/[￥¥]\s*([\d,.]+)/);
    if((/全额/.test(original.status)&&sum!==original.amount)||(reported&&Math.round(Number(reported[1].replaceAll(',',''))*100)!==sum))continue;
-   original.review='';
+   original.hint='';
   }
-  if(original.review)continue;
-  for(const r of rr){r.category=original.category;r.matched=true;r.pairedWith=original.key;r.review=''}
+  if(original.exclude)continue;
+  for(const r of rr){r.category=original.category;r.matched=true;r.pairedWith=original.key;r.hint='已匹配原消费，自动冲减'}
  }
- for(const r of rows)r.selected=!r.skip&&!r.review&&!!r.kind;
+ for(const r of rows)r.selected=!r.skip&&!r.exclude&&!!r.kind;
  return rows;
 }
 const h=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -220,7 +225,7 @@ const pageSize=40;
 function open({get,commit,finish,uid,show}){
  show('<section id="billApp"></section>');
  const root=document.getElementById('billApp'),dialog=root.closest('dialog');
- let items=[],filter='all',page=0,query='',busy=false,closed=false,cancelPassword;
+ let items=[],filter='all',sort='date-desc',page=0,query='',busy=false,closed=false,cancelPassword;
  const $=id=>root.querySelector('#'+id);
  const active=()=>!closed&&root.isConnected&&dialog.open;
  const stop=e=>{if(busy)e.preventDefault()};
@@ -232,7 +237,7 @@ function open({get,commit,finish,uid,show}){
  }
  function message(text){if(active())$('billMessage').textContent=text}
  function start(error=''){
-  items=[];page=0;query='';filter='all';
+  items=[];page=0;query='';filter='all';sort='date-desc';
   const groups=new Map();
   for(const e of get())if(e.billBatch){
    if(!groups.has(e.billBatch))groups.set(e.billBatch,{id:e.billBatch,at:e.billAt,count:0,platforms:new Set()});
@@ -286,21 +291,24 @@ function open({get,commit,finish,uid,show}){
   }catch(e){if(active())start(e.message==='已取消'?'':e.message||'读取失败，请检查文件格式。')}
  }
  function preview(){
-  const valid=items.filter(r=>!r.skip),review=valid.filter(r=>r.review),skipped=items.length-valid.length;
+  const valid=items.filter(r=>!r.skip),excluded=valid.filter(r=>r.exclude),skipped=items.length-valid.length;
+  const uncat=valid.filter(r=>!r.exclude&&(r.category==='其他'||r.category==='转账'||r.isTransfer));
   const dates=items.map(r=>r.stamp.slice(0,10)).filter(Boolean).sort();
   root.innerHTML=`<span class="eyebrow">导入前核对</span><h2>${[...new Set(items.map(r=>channels[r.platform]))].join(' + ')} · ${items.length} 笔</h2>
   <div class="muted">${dates.length?dates[0]+' 至 '+dates.at(-1):'未识别日期'} · 金额均为人民币</div>
   <div class="bi-amounts" id="biTotals"></div>
-  <p class="bi-small">待核对项默认不选。转账、还款和理财一般不计收支。退款按到账月冲减支出，请勿重复抵扣。已跳过的项目不会入账。</p>
-  <div class="bi-tools"><select id="biFilter" aria-label="筛选记录"><option value="all">全部明细 (${items.length})</option><option value="review">待核对 (${review.length})</option><option value="skip">已跳过 (${skipped})</option><option value="selected">已勾选</option></select>
-  <input type="search" id="biQuery" aria-label="搜索账单" placeholder="商户、类型或日期"></div>
-  <div class="actions"><button id="biAuto">仅选推荐项</button><button id="biNone">清空勾选</button></div>
+  <p class="bi-small">真实收支、微信/支付宝转账和退款已全部默认勾选（未匹配分类的暂归「其他」或「转账」）。仅自动排除「不计收支」、花呗/信用卡还款、余额宝/理财提现充值及重复项，防止重复记账。</p>
+  <div class="bi-tools"><select id="biFilter" aria-label="筛选记录"><option value="all">全部明细 (${items.length})</option><option value="selected">已勾选</option><option value="uncat">转账 / 其他分类 (${uncat.length})</option><option value="review">默认排除 / 还款理财 (${excluded.length})</option><option value="skip">已跳过 / 重复 (${skipped})</option></select>
+  <select id="biSort" aria-label="排序方式"><option value="date-desc">时间：从新到旧</option><option value="amount-desc">金额：从高到低</option><option value="amount-asc">金额：从低到高</option></select>
+  <input type="search" id="biQuery" aria-label="搜索账单" placeholder="商户、类型、分类或金额"></div>
+  <div class="actions"><button id="biAuto">恢复默认全选</button><button id="biNone">清空勾选</button></div>
   <div id="biRows"></div><div id="biPager" class="actions"></div>
   <div class="bi-footer"><div id="billMessage" role="status"></div><div class="actions"><button id="biReset">重选文件</button><button id="biSave" class="primary">确认导入</button></div></div>`;
   $('biReset').onclick=()=>start();
-  $('biAuto').onclick=()=>{for(const r of items)r.selected=!r.skip&&!r.review&&!!r.kind;draw()};
+  $('biAuto').onclick=()=>{for(const r of items)r.selected=!r.skip&&!r.exclude&&!!r.kind;draw()};
   $('biNone').onclick=()=>{for(const r of items)r.selected=false;draw()};
   $('biFilter').onchange=e=>{filter=e.target.value;page=0;draw()};
+  $('biSort').onchange=e=>{sort=e.target.value;page=0;draw()};
   $('biQuery').oninput=e=>{query=e.target.value.trim().toLowerCase();page=0;draw()};
   $('biRows').onchange=e=>{
    const el=e.target,r=items[+el.closest('.bi-row').dataset.idx];if(!r||r.skip)return;
@@ -320,17 +328,23 @@ function open({get,commit,finish,uid,show}){
  function draw(){
   const indices=[];
   items.forEach((r,i)=>{
-   if(filter==='review'&&(!r.review||r.skip)||filter==='skip'&&!r.skip||filter==='selected'&&!r.selected)return;
-   if(query&&![r.note,r.stamp,r.type,r.category,r.review,r.skip,r.status,channels[r.platform],String(r.amount/100)].join(' ').toLowerCase().includes(query))return;
+   if(filter==='review'&&(!r.exclude||r.skip))return;
+   if(filter==='skip'&&!r.skip)return;
+   if(filter==='selected'&&!r.selected)return;
+   if(filter==='uncat'&&(r.skip||r.exclude||!(r.category==='其他'||r.category==='转账'||r.isTransfer)))return;
+   if(query&&![r.note,r.stamp,r.type,r.category,r.review,r.hint,r.skip,r.status,channels[r.platform],String(r.amount/100)].join(' ').toLowerCase().includes(query))return;
    indices.push(i);
   });
+  if(sort==='amount-desc')indices.sort((a,b)=>items[b].amount-items[a].amount||items[b].stamp.localeCompare(items[a].stamp));
+  else if(sort==='amount-asc')indices.sort((a,b)=>items[a].amount-items[b].amount||items[b].stamp.localeCompare(items[a].stamp));
   const pages=Math.max(1,Math.ceil(indices.length/pageSize));page=Math.min(page,pages-1);
   $('biRows').innerHTML=indices.slice(page*pageSize,(page+1)*pageSize).map(i=>{
    const r=items[i];
+   const tag=r.skip||r.review||r.hint||'';
    return `<div class="bi-row" data-idx="${i}">
    <input type="checkbox" aria-label="选择第 ${i+1} 笔" ${r.selected?'checked':''} ${r.skip||!r.kind?'disabled':''}>
    <div class="bi-wrap"><b>${h(r.note||r.type||'未识别记录')}</b><small>${channels[r.platform]} · ${h(r.stamp||'第 '+r.line+' 行')} · ${h(r.status)}</small>
-   <span class="${r.skip?'muted':'bi-review'}">${h(r.skip||r.review||(r.matched?'已匹配原消费':''))}</span></div>
+   ${tag?`<span class="${r.skip||r.hint&&!r.review?'muted':'bi-review'}">${h(tag)}</span>`:''}</div>
    <strong>${money(r.amount)}</strong>
    ${r.skip?'':`<div class="bi-fields"><select aria-label="收支类型">${Object.entries({'':'选类型',...kinds}).map(([k,v])=>`<option value="${k}" ${r.kind===k?'selected':''}>${v}</option>`).join('')}</select><input type="text" aria-label="交易分类" maxlength="40" value="${h(r.category)}"></div>`}</div>`;
   }).join('')||'<p class="muted">没有符合条件的记录。</p>';
