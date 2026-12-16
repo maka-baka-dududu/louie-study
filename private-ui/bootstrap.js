@@ -75,7 +75,7 @@
     let result;
     if(privatePage||recoveryPage){
       for(const href of ['/vault-core.js','/vault-data.js']){const preload=document.createElement('link');preload.rel='modulepreload';preload.href=href;document.head.append(preload)}
-      await loadExtension('passkey-ui.js','LouiePasskeysReady');await loadExtension('vault-ui.js','LouieVaultReady');document.getElementById('accessStartup')?.remove();
+      await loadExtension('passkey-ui.js','LouiePasskeysReady');await loadExtension('vault-ui.js','LouieVaultReady');void window.dismissAccessStartup?.({privateMode:true,keepPending:true});
       if(privatePage)result=await window.LouieVault.enter();
       else{const response=await fetch('/api/bootstrap',{cache:'no-store'});result=await response.json();if(!response.ok)throw Error(result.error||'请先进入个人模式')}
       result=await window.LouieVault.prepare(result);if(!result)return;
@@ -90,6 +90,7 @@
     await Promise.all([...finalExtensions.map(([src,flag])=>loadExtension(src,flag)),loadExtension('site-search-ui.js','LouieSiteSearchReady').catch(()=>console.warn('站内搜索暂未加载'))]);
     if(!privatePage&&!recoveryPage&&result.role==='edit')window.render?.();
     if(privatePage){window.LouieVault.install();window.openPrivateSpace();const remaining=Math.max(0,result.privateUntil-Date.now());setTimeout(()=>{window.LouiePrivateLocking=true;location.replace('/private')},remaining)}
-    document.body.classList.remove('access-pending','booting');document.getElementById('accessStartup')?.remove();
-  }catch(error){document.querySelector('#nav').replaceChildren();showError(error.message);document.body.classList.remove('access-pending','booting');document.getElementById('accessStartup')?.remove()}
+    if(window.dismissAccessStartup)await window.dismissAccessStartup();else{document.body.classList.remove('access-pending','booting');document.getElementById('accessStartup')?.remove();}
+    document.body.classList.remove('access-pending','booting');
+  }catch(error){document.querySelector('#nav').replaceChildren();showError(error.message);document.body.classList.remove('access-pending','booting');void window.dismissAccessStartup?.({immediate:true});document.getElementById('accessStartup')?.remove()}
 })();
