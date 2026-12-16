@@ -92,5 +92,6 @@
     if(privatePage){window.LouieVault.install();window.openPrivateSpace();const remaining=Math.max(0,result.privateUntil-Date.now());setTimeout(()=>{window.LouiePrivateLocking=true;location.replace('/private')},remaining)}
     if(window.dismissAccessStartup)await window.dismissAccessStartup();else{document.body.classList.remove('access-pending','booting');document.getElementById('accessStartup')?.remove();}
     document.body.classList.remove('access-pending','booting');
+    window.dispatchEvent(new Event('naiwa-ready'));
   }catch(error){document.querySelector('#nav').replaceChildren();showError(error.message);document.body.classList.remove('access-pending','booting');void window.dismissAccessStartup?.({immediate:true});document.getElementById('accessStartup')?.remove()}
 })();
