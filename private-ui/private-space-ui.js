@@ -1,6 +1,6 @@
 /* Personal-mode workspace. File bytes remain in the authenticated private Drive service. */
 (function(){
-const id='privateSpace',owner=()=>window.LouieAccessRole==='edit'&&window.LouiePrivatePage===true,empty=()=>({diary:[],attachments:[],goals:[],pendingDeletes:[]}),state=()=>({...empty(),...(db.personal.privateSpace||{})});let tab='home',queue=Promise.resolve();
+const id='privateSpace',owner=()=>window.LouieAccessRole==='edit'&&window.LouiePrivatePage===true,empty=()=>({diary:[],attachments:[],goals:[],pendingDeletes:[],emergencyVault:[],capsules:[]}),state=()=>({...empty(),...(db.personal.privateSpace||{})}),isDecoy=()=>state().isDecoy===true;let tab='home',queue=Promise.resolve();
 const dateOK=s=>typeof s==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s)&&Number.isFinite(Date.parse(s+'T12:00:00Z'))&&new Date(s+'T12:00:00Z').toISOString().slice(0,10)===s;
 const idOK=s=>typeof s==='string'&&/^[a-zA-Z0-9-]{1,100}$/.test(s),text=(s,n)=>typeof s==='string'&&s.length<=n;
 function diaryOK(e){return e&&idOK(e.id)&&dateOK(e.date)&&text(e.title,120)&&text(e.content,20000)&&e.content.trim().length>0&&(e.rich===undefined||text(e.rich,60000))&&typeof e.archived==='boolean'}
@@ -19,18 +19,24 @@ function schedulePhotoThumbFlush(){
 window.privateRememberPhotoThumb=function(fileId,src){if(!owner()||!photoThumbOK({fileId,src,version:1}))return;pendingPhotoThumbs.set(fileId,src);while(pendingPhotoThumbs.size>96)pendingPhotoThumbs.delete(pendingPhotoThumbs.keys().next().value);schedulePhotoThumbFlush()};
 window.addEventListener?.('pagehide',()=>pendingPhotoThumbs.clear());
 function attachmentOK(e){return e&&idOK(e.id)&&idOK(e.materialId)&&(e.photoThumb===undefined||photoThumbOK(e.photoThumb))&&['photo','file'].includes(e.kind)&&dateOK(e.date)&&typeof e.archived==='boolean'&&(e.favorite===undefined||typeof e.favorite==='boolean')&&(e.videoDuration===undefined||Number.isFinite(e.videoDuration)&&e.videoDuration>0&&e.videoDuration<1e9)&&(e.videoPoster===undefined||e.videoPoster&&idOK(e.videoPoster.fileId)&&typeof e.videoPoster.src==='string'&&e.videoPoster.src.length<=12000&&/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(e.videoPoster.src))}
-const oldValid=validData;validData=function(d){if(!oldValid(d))return false;const s=d.personal?.privateSpace;return s===undefined||s&&(s.pendingDeletes===undefined||Array.isArray(s.pendingDeletes)&&s.pendingDeletes.length<=1000&&new Set(s.pendingDeletes.map(x=>x?.fileId)).size===s.pendingDeletes.length&&s.pendingDeletes.every(x=>x&&idOK(x.id)&&idOK(x.fileId)&&text(x.title,160)))&&(s.fileCategories===undefined||Array.isArray(s.fileCategories)&&s.fileCategories.length<=100&&new Set(s.fileCategories.map(c=>c?.id)).size===s.fileCategories.length&&s.fileCategories.every(c=>c&&idOK(c.id)&&!['all','unfiled'].includes(c.id)&&text(c.name,60)&&c.name.trim().length>0&&(c.description===undefined||text(c.description,2000))))&&Array.isArray(s.diary)&&s.diary.length<=3000&&new Set(s.diary.map(x=>x?.id)).size===s.diary.length&&s.diary.every(diaryOK)&&Array.isArray(s.attachments)&&s.attachments.length<=1000&&new Set(s.attachments.map(x=>x?.id)).size===s.attachments.length&&s.attachments.every(e=>attachmentOK(e)&&(e.categoryId===undefined||e.categoryId===''||(s.fileCategories||[]).some(c=>c.id===e.categoryId))&&(d.materials||[]).some(m=>m.id===e.materialId&&m.trackId===id))&&(s.goals===undefined||Array.isArray(s.goals)&&s.goals.length<=500&&new Set(s.goals.map(g=>g?.id)).size===s.goals.length&&s.goals.every(goalOK))};
+const vaultCategories={identity:'重要证件',bank:'银行卡与跨境账户',password:'核心密码与恢复码',contract:'保单合同与应急',health:'体检与健康档案'};
+function vaultFieldOK(f){return f&&text(f.label,60)&&f.label.trim().length>0&&text(f.value,2000)&&typeof f.sensitive==='boolean'}
+function vaultItemOK(v){return v&&idOK(v.id)&&Object.hasOwn(vaultCategories,v.category)&&text(v.title,120)&&v.title.trim().length>0&&text(v.identifier||'',200)&&text(v.secret||'',4000)&&text(v.note||'',4000)&&(v.expiresAt===''||v.expiresAt===undefined||dateOK(v.expiresAt))&&Array.isArray(v.extraFields||[])&&(v.extraFields||[]).length<=12&&(v.extraFields||[]).every(vaultFieldOK)&&Array.isArray(v.materialIds||[])&&(v.materialIds||[]).length<=20&&(v.materialIds||[]).every(idOK)&&typeof v.pinned==='boolean'&&typeof v.archived==='boolean'&&text(v.updatedAt||'',40)}
+function capsuleOK(c){return c&&idOK(c.id)&&text(c.title,120)&&c.title.trim().length>0&&text(c.hint||'',300)&&text(c.createdAt||'',40)&&Number.isSafeInteger(c.unlockAt)&&c.unlockAt>0&&typeof c.opened==='boolean'&&(c.hasOfflineFile===undefined||typeof c.hasOfflineFile==='boolean')&&c.cipher&&c.cipher.v===1&&typeof c.cipher.iv==='string'&&c.cipher.iv.length>=12&&c.cipher.iv.length<=40&&typeof c.cipher.ct==='string'&&c.cipher.ct.length>=16&&c.cipher.ct.length<=200000&&(c.openedContent===undefined||c.openedContent&&text(c.openedContent.message||'',40000)&&text(c.openedContent.mood||'',60)&&text(c.openedContent.openedAt||'',40)&&(c.openedContent.materialIds===undefined||Array.isArray(c.openedContent.materialIds)&&c.openedContent.materialIds.length<=20&&c.openedContent.materialIds.every(idOK)))}
+const oldValid=validData;validData=function(d){if(!oldValid(d))return false;const s=d.personal?.privateSpace;return s===undefined||s&&(s.isDecoy===undefined||typeof s.isDecoy==='boolean')&&(s.pendingDeletes===undefined||Array.isArray(s.pendingDeletes)&&s.pendingDeletes.length<=1000&&new Set(s.pendingDeletes.map(x=>x?.fileId)).size===s.pendingDeletes.length&&s.pendingDeletes.every(x=>x&&idOK(x.id)&&idOK(x.fileId)&&text(x.title,160)))&&(s.fileCategories===undefined||Array.isArray(s.fileCategories)&&s.fileCategories.length<=100&&new Set(s.fileCategories.map(c=>c?.id)).size===s.fileCategories.length&&s.fileCategories.every(c=>c&&idOK(c.id)&&!['all','unfiled'].includes(c.id)&&text(c.name,60)&&c.name.trim().length>0&&(c.description===undefined||text(c.description,2000))))&&Array.isArray(s.diary)&&s.diary.length<=3000&&new Set(s.diary.map(x=>x?.id)).size===s.diary.length&&s.diary.every(diaryOK)&&Array.isArray(s.attachments)&&s.attachments.length<=1000&&new Set(s.attachments.map(x=>x?.id)).size===s.attachments.length&&s.attachments.every(e=>attachmentOK(e)&&(e.categoryId===undefined||e.categoryId===''||(s.fileCategories||[]).some(c=>c.id===e.categoryId))&&(d.materials||[]).some(m=>m.id===e.materialId&&m.trackId===id))&&(s.goals===undefined||Array.isArray(s.goals)&&s.goals.length<=500&&new Set(s.goals.map(g=>g?.id)).size===s.goals.length&&s.goals.every(goalOK))&&(s.emergencyVault===undefined||Array.isArray(s.emergencyVault)&&s.emergencyVault.length<=500&&new Set(s.emergencyVault.map(v=>v?.id)).size===s.emergencyVault.length&&s.emergencyVault.every(vaultItemOK))&&(s.capsules===undefined||Array.isArray(s.capsules)&&s.capsules.length<=500&&new Set(s.capsules.map(c=>c?.id)).size===s.capsules.length&&s.capsules.every(capsuleOK))};
 const oldView=trackView;trackView=function(){return [id,'selfdiscipline'].includes(personalTrackId)?view():oldView()};
 const oldNav=projectNavItems;projectNavItems=function(){return [id,'selfdiscipline'].includes(navigationProject)?['track']:oldNav()};
 const oldLabel=projectNavLabel;projectNavLabel=function(key){return [id,'selfdiscipline'].includes(navigationProject)&&key==='track'?'私密空间':oldLabel(key)};
 const oldMatches=window.LouiePersonal.matches;window.LouiePersonal.matches=function(m){return m.trackId!==id&&oldMatches(m)};
 const oldOpen=openTrack;openTrack=function(project){if(project==='selfdiscipline'){window.openPrivateSpace('discipline');return}oldOpen(project)};
-window.openPrivateSpace=async function(next='home'){if(window.LouieAccessRole!=='edit')return;if(!window.LouiePrivatePage){try{if(typeof diskQueue!=='undefined')await diskQueue;const r=await fetch('/auth/private/lock',{method:'POST'});if(!r.ok)throw Error();location.assign('/private')}catch{toast('暂时无法打开私密空间，请重试。')}return}tab=['home','files','diary','discipline','goals'].includes(next)?next:'home';oldOpen(id)};
-window.leavePrivateSpace=async function(){if(window.privateUploadsBusy?.()&&!confirm('仍有文件正在上传，锁定并退出会中断。确定退出？'))return;try{if(typeof diskQueue!=='undefined')await diskQueue;const r=await fetch('/auth/private/lock',{method:'POST'});if(!r.ok)throw Error();window.LouiePrivateLocking=true;location.replace('/')}catch{toast('请先完成保存，再退出私密空间。')}};
+const allowedTabs=()=>isDecoy()?['home','files','diary','goals']:['home','files','diary','vault','capsules','goals','discipline'];
+window.openPrivateSpace=async function(next='home'){if(window.LouieAccessRole!=='edit')return;if(!window.LouiePrivatePage){try{if(typeof diskQueue!=='undefined')await diskQueue;const r=await fetch('/auth/private/lock',{method:'POST'});if(!r.ok)throw Error();location.assign('/private')}catch{toast('暂时无法打开私密空间，请重试。')}return}tab=allowedTabs().includes(next)?next:'home';oldOpen(id)};
+window.leavePrivateSpace=async function(){if(window.privateUploadsBusy?.()&&!confirm('仍有文件正在上传，锁定并退出会中断。确定退出？'))return;clearRevealedSecrets();stopCapsuleTicker();try{if(typeof diskQueue!=='undefined')await diskQueue;const r=await fetch('/auth/private/lock',{method:'POST'});if(!r.ok)throw Error();window.LouiePrivateLocking=true;location.replace('/')}catch{toast('请先完成保存，再退出私密空间。')}};
 const oldGo=go;go=function(target){if(window.LouiePrivatePage&&target!=='track'){void window.leavePrivateSpace();return}oldGo(target)};
-window.privateSpaceTab=function(next){if(!owner()||!['home','files','diary','discipline','goals'].includes(next))return;resetPrivateFileSelection();tab=next;render()};
-const portals=[['files','私密文件','照片、文件，安心珍藏。','<rect x="4" y="4" width="22" height="22" rx="4"/><path d="m5 22 7-7 5 5 4-4 5 5"/><circle cx="21" cy="10" r="2"/>','#9bb9d9'],['diary','日记','留给自己的文字。','<path d="M7 4h17v24H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm1 0v24m4-17h8m-8 5h8"/>','#b3a8d7'],['discipline','自慰记录','了解节奏，掌握自己。','<path d="M16 3 5 8v8c0 6 6 11 11 13 5-2 11-7 11-13V8L16 3Z"/><path d="m11 16 4 4 7-8"/>','#a4c2af'],['goals','个人目标','把野心，写成下一步。','<circle cx="16" cy="16" r="12"/><circle cx="16" cy="16" r="7"/><path d="m16 16 11-11m-1-3v4h4"/>','#c7b88f']];
-function view(){if(!owner())return '<section class="card empty">仅个人模式可查看。</section>';const top=`<div class="private-topbar"><span class="private-brand"><i></i>LOUIE / PRIVATE</span><div class="private-top-actions">${window.LouieSiteSearchReady?'<button type="button" onclick="openSiteSearch()">搜索</button>':''}<button onclick="managePrivatePasskeys()">通行密钥</button><button onclick="exportData()">导出备份</button><button onclick="leavePrivateSpace()">锁定并退出 ↗</button></div></div>`;if(tab==='home')return `<section class="private-page">${top}<div class="private-hero"><p class="private-eyebrow">YOUR INNER WORLD</p><h1>只属于你的空间。</h1><p>安静记录，自由生长。</p></div><div class="private-portals">${portals.map(([key,label,desc,icon,color])=>`<button class="private-portal" style="--portal-color:${color}" onclick="privateSpaceTab('${key}')"><span class="portal-icon"><svg viewBox="0 0 32 32" aria-hidden="true">${icon}</svg></span><span class="portal-name">${label}</span><span class="portal-description">${desc}</span><span class="portal-arrow">↗</span></button>`).join('')}</div></section>`;return `<section class="private-page">${top}<div class="private-section-heading"><button onclick="privateSpaceTab('home')">← 返回私密空间</button><h1>${portals.find(p=>p[0]===tab)?.[1]||'私密空间'}</h1></div><div class="private-content">${tab==='files'?filesView():tab==='diary'?diaryView():tab==='goals'?goalsView():window.LouieDisciplineView()}</div></section>`}
+window.privateSpaceTab=function(next){if(!owner()||!allowedTabs().includes(next))return;if(tab==='vault'&&next!=='vault')clearRevealedSecrets();if(tab==='capsules'&&next!=='capsules')stopCapsuleTicker();resetPrivateFileSelection();tab=next;if(next==='capsules')void syncCapsuleServerClock();render()};
+const portals=[['files','私密文件','照片、文件，安心珍藏。','<rect x="4" y="4" width="22" height="22" rx="4"/><path d="m5 22 7-7 5 5 4-4 5 5"/><circle cx="21" cy="10" r="2"/>','#9bb9d9'],['diary','日记','留给自己的文字。','<path d="M7 4h17v24H7a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Zm1 0v24m4-17h8m-8 5h8"/>','#b3a8d7'],['vault','应急保险箱','证件、银行卡、密码与恢复码，端到端加密。','<rect x="5" y="13" width="22" height="15" rx="3"/><path d="M10 13V9a6 6 0 0 1 12 0v4"/><circle cx="16" cy="20.5" r="2"/><path d="M16 22.5v2"/>','#d8b577'],['capsules','时间胶囊','写给未来的自己，强制倒计时与离线封存。','<path d="M9 4h14M9 28h14M11 4v5c0 3 5 5 5 7s-5 4-5 7v5M21 4v5c0 3-5 5-5 7s5 4 5 7v5"/>','#88c4b8'],['goals','个人目标','把野心，写成下一步。','<circle cx="16" cy="16" r="12"/><circle cx="16" cy="16" r="7"/><path d="m16 16 11-11m-1-3v4h4"/>','#c7b88f'],['discipline','自慰记录','了解节奏，掌握自己。','<path d="M16 3 5 8v8c0 6 6 11 11 13 5-2 11-7 11-13V8L16 3Z"/><path d="m11 16 4 4 7-8"/>','#a4c2af']];
+const visiblePortals=()=>isDecoy()?portals.filter(([k])=>['files','diary','goals'].includes(k)):portals;
+function view(){if(!owner())return '<section class="card empty">仅个人模式可查看。</section>';const decoy=isDecoy();if(!allowedTabs().includes(tab))tab='home';const top=`<div class="private-topbar"><span class="private-brand"><i></i>LOUIE / PRIVATE</span><div class="private-top-actions">${window.LouieSiteSearchReady?'<button type="button" onclick="openSiteSearch()">搜索</button>':''}${decoy?'':'<button onclick="managePrivatePasskeys()">通行密钥</button><button onclick="managePrivateDuress()">诱饵口令</button>'}<button onclick="exportData()">导出备份</button><button onclick="leavePrivateSpace()">锁定并退出 ↗</button></div></div>`;if(tab==='home')return `<section class="private-page">${top}<div class="private-hero"><p class="private-eyebrow">YOUR INNER WORLD</p><h1>只属于你的空间。</h1><p>安静记录，自由生长。</p></div><div class="private-portals">${visiblePortals().map(([key,label,desc,icon,color])=>`<button class="private-portal" style="--portal-color:${color}" onclick="privateSpaceTab('${key}')"><span class="portal-icon"><svg viewBox="0 0 32 32" aria-hidden="true">${icon}</svg></span><span class="portal-name">${label}</span><span class="portal-description">${desc}</span><span class="portal-arrow">↗</span></button>`).join('')}</div></section>`;const body=tab==='files'?filesView():tab==='diary'?diaryView():tab==='goals'?goalsView():tab==='vault'?emergencyVaultView():tab==='capsules'?capsulesView():window.LouieDisciplineView();if(tab==='capsules')startCapsuleTicker();return `<section class="private-page">${top}<div class="private-section-heading"><button onclick="privateSpaceTab('home')">← 返回私密空间</button><h1>${visiblePortals().find(p=>p[0]===tab)?.[1]||'私密空间'}</h1></div><div class="private-content">${body}</div></section>`}
 
 const categories=()=>state().fileCategories||[],categoryOK=value=>!value||categories().some(c=>c.id===value);let fileCategory='all',mediaFolder='',favoriteVideosOnly=false;const favoriteWrites=new Set();
 window.privateMediaFolder=function(type){if(!owner()||!['','image','video','other'].includes(type))return;resetPrivateFileSelection();mediaFolder=type;favoriteVideosOnly=false;render()};
@@ -847,5 +853,465 @@ const diaryCss=document.createElement('style');diaryCss.textContent=`
  .private-shell .diary-shell .diary-meta-muted:first-child {display:none}
 }
 `;document.head.append(diaryCss);
+
+/* ===== 应急保险箱 (End-to-End Encrypted Emergency Vault) ===== */
+let vaultFilter='all',vaultQuery='',vaultShowTrash=false;
+const revealedSecrets=new Map();
+let clipboardClearTimer=null,lastCopiedSecret='';
+function clearRevealedSecrets(){
+ for(const entry of revealedSecrets.values()){clearTimeout(entry.timer);clearInterval(entry.tick)}
+ revealedSecrets.clear();
+}
+if(typeof document.addEventListener==='function'){
+ document.addEventListener('visibilitychange',()=>{if(document.hidden&&revealedSecrets.size){clearRevealedSecrets();if(tab==='vault')render()}});
+}
+window.addEventListener?.('blur',()=>{if(revealedSecrets.size){clearRevealedSecrets();if(tab==='vault')render()}});
+window.addEventListener?.('pagehide',()=>{clearRevealedSecrets();stopCapsuleTicker();if(clipboardClearTimer){clearTimeout(clipboardClearTimer);clipboardClearTimer=null}});
+
+function generateStrongSecret(len=20,alnumOnly=false){
+ const chars=alnumOnly?'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789':'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%&*_-+?';
+ const buf=new Uint32Array(len);crypto.getRandomValues(buf);
+ let out='';for(let i=0;i<len;i++)out+=chars[buf[i]%chars.length];
+ return out;
+}
+function daysUntilDate(iso){
+ if(!iso||!dateOK(iso))return null;
+ const target=Date.parse(iso+'T00:00:00Z'),now=Date.parse(today()+'T00:00:00Z');
+ return Math.round((target-now)/86400000);
+}
+function vaultSecretValue(itemId,fieldKey){
+ const item=(state().emergencyVault||[]).find(x=>x.id===itemId);
+ if(!item)return '';
+ if(fieldKey==='secret')return item.secret||'';
+ const idx=Number(fieldKey);
+ return Number.isInteger(idx)&&item.extraFields?.[idx]?item.extraFields[idx].value||'':'';
+}
+window.privateVaultTrashToggle=function(open){vaultShowTrash=!!open};
+window.privateVaultFilter=function(cat){if(!owner()||isDecoy())return;vaultFilter=cat==='all'||Object.hasOwn(vaultCategories,cat)?cat:'all';render()};
+window.privateVaultSearch=function(val){if(!owner()||isDecoy())return;vaultQuery=String(val||'').slice(0,80);render()};
+window.privateVaultReveal=function(itemId,fieldKey){
+ if(!owner()||isDecoy())return;
+ const key=itemId+':'+fieldKey;
+ if(revealedSecrets.has(key)){
+  const old=revealedSecrets.get(key);clearTimeout(old.timer);clearInterval(old.tick);revealedSecrets.delete(key);render();return;
+ }
+ const expiresAt=Date.now()+20000;
+ const timer=setTimeout(()=>{const cur=revealedSecrets.get(key);if(cur){clearInterval(cur.tick);revealedSecrets.delete(key);if(tab==='vault')render()}},20000);
+ const tick=setInterval(()=>{
+  const el=document.querySelector?.(`[data-vault-countdown="${key}"]`);
+  if(!el)return;
+  const sec=Math.max(0,Math.ceil((expiresAt-Date.now())/1000));
+  el.textContent='隐藏 ('+sec+'s)';
+ },500);
+ revealedSecrets.set(key,{timer,tick,expiresAt});
+ render();
+};
+window.privateVaultCopy=async function(itemId,fieldKey,sensitive=true){
+ if(!owner()||isDecoy())return;
+ const val=vaultSecretValue(itemId,fieldKey);
+ if(!val)return toast('该字段为空');
+ try{
+  await navigator.clipboard.writeText(val);
+  if(sensitive){
+   lastCopiedSecret=val;
+   if(clipboardClearTimer)clearTimeout(clipboardClearTimer);
+   toast('已复制，30 秒后自动清空剪贴板');
+   clipboardClearTimer=setTimeout(()=>{
+    clipboardClearTimer=null;lastCopiedSecret='';
+    try{navigator.clipboard?.writeText?.('').catch(()=>{})}catch{}
+   },30000);
+  }else toast('已复制到剪贴板');
+ }catch{toast('复制失败，请点击「显示」后手动复制')}
+};
+window.privateVaultTogglePin=async function(itemId){
+ if(!owner()||isDecoy())return;
+ try{
+  if(await commit(s=>{s.emergencyVault??=[];const x=s.emergencyVault.find(v=>v.id===itemId);if(x){x.pinned=!x.pinned;x.updatedAt=today()}}))render();
+  else toast('尚未保存，请重试');
+ }catch{toast('尚未保存，请重试')}
+};
+window.privateVaultArchive=async function(itemId,value){
+ if(!owner()||isDecoy()||value&&!confirm('移至保险箱回收站？之后可恢复。'))return;
+ clearRevealedSecrets();
+ try{
+  if(await commit(s=>{s.emergencyVault??=[];const x=s.emergencyVault.find(v=>v.id===itemId);if(x){x.archived=!!value;x.updatedAt=today()}}))render();
+  else toast('尚未保存，请重试');
+ }catch{toast('尚未保存，请重试')}
+};
+window.privateVaultDelete=async function(itemId){
+ if(!owner()||isDecoy())return;
+ if(!confirm('永久删除这条保险箱记录？删除后无法恢复。'))return;
+ clearRevealedSecrets();
+ try{
+  if(await commit(s=>{s.emergencyVault=(s.emergencyVault||[]).filter(v=>v.id!==itemId||!v.archived)})){render();toast('记录已永久删除')}
+  else toast('尚未保存，请重试');
+ }catch{toast('尚未保存，请重试')}
+};
+function vaultActiveAttachments(){
+ return state().attachments.filter(a=>!a.archived).map(a=>{
+  const m=db.materials.find(x=>x.id===a.materialId&&x.trackId===id);
+  return m?{materialId:m.id,fileId:m.fileId,title:m.title,date:a.date}:null;
+ }).filter(Boolean);
+}
+function emergencyVaultView(){
+ if(isDecoy())return '';
+ const all=state().emergencyVault||[],active=all.filter(x=>!x.archived),trashed=all.filter(x=>x.archived);
+ const expiring=active.map(x=>({item:x,days:daysUntilDate(x.expiresAt)})).filter(x=>x.days!==null&&x.days<=90).sort((a,b)=>a.days-b.days);
+ const q=vaultQuery.trim().toLowerCase();
+ const shown=active.filter(x=>(vaultFilter==='all'||x.category===vaultFilter)&&(!q||[x.title,x.identifier,x.note,vaultCategories[x.category],...(x.extraFields||[]).map(f=>f.label)].join(' ').toLowerCase().includes(q))).sort((a,b)=>(b.pinned-a.pinned)||String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')));
+ const renderField=(item,label,fieldKey,sensitive,plainVal)=>{
+  const rkey=item.id+':'+fieldKey,rev=revealedSecrets.get(rkey),shownNow=!sensitive||!!rev;
+  const leftSec=rev?Math.max(1,Math.ceil((rev.expiresAt-Date.now())/1000)):0;
+  return `<div class="ev-field"><span class="ev-field-label">${esc(label)}</span><code class="ev-field-val${shownNow?' is-shown':''}">${shownNow?esc(plainVal):'••••••••••••'}</code><div class="ev-field-ops">${sensitive?`<button type="button" onclick="privateVaultReveal('${item.id}','${fieldKey}')"><span data-vault-countdown="${rkey}">${rev?'隐藏 ('+leftSec+'s)':'显示 20s'}</span></button>`:''}<button type="button" onclick="privateVaultCopy('${item.id}','${fieldKey}',${sensitive})">复制</button></div></div>`;
+ };
+ const card=item=>{
+  const dLeft=daysUntilDate(item.expiresAt);
+  const expBadge=dLeft===null?'':dLeft<0?`<span class="ev-badge is-danger">已过期 ${Math.abs(dLeft)} 天</span>`:dLeft<=90?`<span class="ev-badge is-warn">${dLeft} 天后到期 (${esc(item.expiresAt)})</span>`:`<span class="ev-badge">有效期至 ${esc(item.expiresAt)}</span>`;
+  const linked=(item.materialIds||[]).map(mid=>db.materials.find(m=>m.id===mid&&m.trackId===id)).filter(Boolean);
+  return `<article class="card ev-card${item.pinned?' is-pinned':''}"><div class="ev-card-head"><div><div class="ev-card-tags"><span class="tag">${esc(vaultCategories[item.category]||'其他')}</span>${item.pinned?'<span class="ev-badge is-gold">★ 应急置顶</span>':''}${expBadge}</div><h3>${esc(item.title)}</h3>${item.identifier?`<p class="ev-ident">${esc(item.identifier)}</p>`:''}</div><div class="actions"><button type="button" onclick="privateVaultTogglePin('${item.id}')" title="${item.pinned?'取消置顶':'应急置顶'}">${item.pinned?'★':'☆'}</button><button type="button" onclick="privateVaultForm('${item.id}')">编辑</button><button type="button" onclick="privateVaultArchive('${item.id}',true)">移至回收站</button></div></div><div class="ev-fields">${item.secret?renderField(item,'主敏感信息','secret',true,item.secret):''}${(item.extraFields||[]).map((f,idx)=>renderField(item,f.label,String(idx),f.sensitive,f.value)).join('')}</div>${linked.length?`<div class="ev-linked"><small>关联加密扫描件</small><div class="actions">${linked.map(m=>`<button type="button" onclick="privateOpenEncrypted('${esc(m.fileId)}')">🔒 ${esc(m.title)}</button>`).join('')}</div></div>`:''}${item.note?`<p class="ev-note">${esc(item.note)}</p>`:''}</article>`;
+ };
+ return `<div class="pagehead"><div><h2>人生应急保险箱</h2><p class="muted">浏览器本地 AES-256-GCM 端到端加密 · 默认打码防窥 · 失联/丢手机时的数字黑匣子</p></div><button class="primary" onclick="privateVaultForm()">＋ 新增凭证 / 证件</button></div>
+ <section class="ev-banner"><span>🔐 本区敏感内容<strong>不参与站内搜索、不发给 AI、不出现在诱饵空间</strong>；明文展开 20 秒或切屏自动重新遮盖，复制 30 秒后自动清剪贴板。</span></section>
+ ${expiring.length?`<section class="ev-alert"><strong>⚠ 证件 / 凭证到期提醒</strong><div>${expiring.map(({item,days})=>`<span>${esc(item.title)}：${days<0?`已过期 ${Math.abs(days)} 天`:days===0?'今天到期':`剩余 ${days} 天`}（${esc(item.expiresAt)}）</span>`).join('')}</div></section>`:''}
+ <div class="ev-toolbar"><div class="ev-cats">${[['all','全部 ('+active.length+')'],...Object.entries(vaultCategories).map(([k,v])=>[k,v+' ('+active.filter(x=>x.category===k).length+')'])].map(([k,lbl])=>`<button type="button" class="${vaultFilter===k?'primary':''}" onclick="privateVaultFilter('${k}')">${esc(lbl)}</button>`).join('')}</div><input type="search" placeholder="搜索标题、机构或字段名（不搜密文值）…" value="${esc(vaultQuery)}" oninput="privateVaultSearch(this.value)"></div>
+ <div class="ev-grid">${shown.length?shown.map(card).join(''):`<section class="card empty">${active.length?'没有匹配的凭证记录。':'点击右上角「＋ 新增凭证 / 证件」，存入护照、港卡信息、2FA 恢复码或重要密码。'}</section>`}</div>
+ <details class="card" style="margin-top:20px" ${vaultShowTrash?'open':''} ontoggle="privateVaultTrashToggle(this.open)"><summary>保险箱回收站（${trashed.length}）</summary>${trashed.length?trashed.map(x=>`<div class="row"><span>${esc(x.title)} · ${esc(vaultCategories[x.category]||'')}</span><div class="actions"><button onclick="privateVaultArchive('${x.id}',false)">恢复</button><button onclick="privateVaultDelete('${x.id}')">永久删除</button></div></div>`).join(''):'<p class="muted">暂无</p>'}</details>`;
+}
+window.privateVaultForm=function(key){
+ if(!owner()||isDecoy())return;
+ const old=(state().emergencyVault||[]).find(x=>x.id===key);
+ if(key&&!old)return;
+ const item=old||{id:uid(),category:'identity',title:'',identifier:'',secret:'',extraFields:[],materialIds:[],expiresAt:'',note:'',pinned:false,archived:false,updatedAt:today()};
+ const files=vaultActiveAttachments();
+ const extraRow=(f={label:'',value:'',sensitive:true},i=0)=>`<div class="ev-extra-row"><input name="ef_label_${i}" placeholder="字段名（如 SWIFT / 预留手机）" maxlength="60" value="${esc(f.label)}"><input name="ef_val_${i}" placeholder="内容" maxlength="2000" value="${esc(f.value)}"><label class="ev-inline-check"><input type="checkbox" name="ef_sens_${i}" ${f.sensitive?'checked':''}>打码</label><button type="button" onclick="this.parentElement.remove()">×</button></div>`;
+ show(`<h2>${old?'编辑保险箱凭证':'新增保险箱凭证'}</h2><form id="privateVaultForm" autocomplete="off">
+  <div class="formgrid"><label>分类<select name="category">${Object.entries(vaultCategories).map(([k,v])=>`<option value="${k}" ${item.category===k?'selected':''}>${v}</option>`).join('')}</select></label><label>到期日（选填，用于提前90天提醒）<input type="date" name="expiresAt" value="${esc(item.expiresAt||'')}"></label></div>
+  <label>名称<input name="title" required maxlength="120" placeholder="如：中国护照 / 汇丰香港 One / Google 2FA 备用码" value="${esc(item.title)}"></label>
+  <label>账号 / 持有人 / 机构（选填，不打码）<input name="identifier" maxlength="200" placeholder="如：邮箱、开户行、保险公司" value="${esc(item.identifier||'')}"></label>
+  <label>主敏感信息（证件号 / 卡号 / 密码 / 恢复码，默认打码）<div class="ev-secret-input"><input name="secret" type="password" autocomplete="new-password" maxlength="4000" value="${esc(item.secret||'')}"><button type="button" id="evToggleSecret">显隐</button><button type="button" id="evGenSecret">生成20位强密码</button></div></label>
+  <div class="ev-extra-section"><div class="ev-extra-head"><span>附加字段（最多12项，如卡有效期 / SWIFT / 安全问题）</span><button type="button" id="evAddExtra">＋ 添加字段</button></div><div id="evExtraList">${(item.extraFields||[]).map((f,i)=>extraRow(f,i)).join('')}</div></div>
+  ${files.length?`<details style="margin:12px 0"><summary>关联已加密扫描件（已选 ${(item.materialIds||[]).length} 份）</summary><div class="ev-file-picks">${files.map(f=>`<label class="ev-inline-check"><input type="checkbox" name="matIds" value="${esc(f.materialId)}" ${(item.materialIds||[]).includes(f.materialId)?'checked':''}><span>${esc(f.title)} <small>(${esc(f.date)})</small></span></label>`).join('')}</div></details>`:'<p class="muted" style="font-size:12px">提示：可先在「私密文件」上传护照/证件高清加密照片，再回来这里一键关联。</p>'}
+  <label>备注 / 应急说明（选填）<textarea name="note" maxlength="4000" rows="3" placeholder="如：补办流程、客服电话、取用说明">${esc(item.note||'')}</textarea></label>
+  <label class="ev-inline-check"><input type="checkbox" name="pinned" ${item.pinned?'checked':''}> 应急置顶（最上方优先显示）</label>
+  <p id="privateVaultStatus" role="status"></p>
+  <button class="primary" type="submit">端到端加密保存</button>
+ </form>`);
+ const form=document.querySelector('#privateVaultForm'),extraList=document.querySelector('#evExtraList');
+ let extraSeq=(item.extraFields||[]).length;
+ document.querySelector('#evToggleSecret').onclick=()=>{const i=form.elements.secret;i.type=i.type==='password'?'text':'password'};
+ document.querySelector('#evGenSecret').onclick=()=>{const i=form.elements.secret;i.value=generateStrongSecret(20);i.type='text';toast('已生成 20 位高熵随机密码')};
+ document.querySelector('#evAddExtra').onclick=()=>{if(extraList.children.length>=12)return toast('最多添加 12 个附加字段');extraList.insertAdjacentHTML('beforeend',extraRow({label:'',value:'',sensitive:true},extraSeq++))};
+ let saving=false;
+ form.onsubmit=async e=>{
+  e.preventDefault();if(saving)return;
+  const f=new FormData(form),status=document.querySelector('#privateVaultStatus');
+  const extraFields=[];
+  extraList.querySelectorAll('.ev-extra-row').forEach(row=>{
+   const inputs=row.querySelectorAll('input');
+   const label=String(inputs[0]?.value||'').trim(),value=String(inputs[1]?.value||'').trim(),sensitive=!!inputs[2]?.checked;
+   if(label&&value)extraFields.push({label:label.slice(0,60),value:value.slice(0,2000),sensitive});
+  });
+  const materialIds=f.getAll('matIds').map(String).filter(idOK).slice(0,20);
+  const next={
+   id:item.id,category:String(f.get('category')||'identity'),title:String(f.get('title')||'').trim(),
+   identifier:String(f.get('identifier')||'').trim(),secret:String(f.get('secret')||''),
+   extraFields,materialIds,expiresAt:String(f.get('expiresAt')||'').trim(),
+   note:String(f.get('note')||'').trim(),pinned:f.get('pinned')!==null,archived:item.archived,updatedAt:today()
+  };
+  if(!vaultItemOK(next)){status.textContent='请检查名称、分类与日期格式。';return}
+  if(!old&&(state().emergencyVault||[]).length>=500){status.textContent='保险箱记录已达上限（500条）。';return}
+  saving=true;const btn=form.querySelector('button[type=submit]');btn.disabled=true;status.textContent='正在本地 AES-256-GCM 加密并同步…';
+  try{
+   if(await commit(s=>{s.emergencyVault??=[];const i=s.emergencyVault.findIndex(v=>v.id===next.id);if(i<0)s.emergencyVault.push(next);else s.emergencyVault[i]=next})){closeModal();render();toast('凭证已加密存入保险箱')}
+   else status.textContent='尚未保存，请重试。';
+  }catch(err){status.textContent=err?.message||'尚未保存，请重试。'}
+  finally{saving=false;btn.disabled=false}
+ };
+};
+
+/* ===== 跨时空时间胶囊 (Server Time-Lock + Permanent Offline GitHub Capsule) ===== */
+let capsuleServerOffset=0,capsuleTicker=null,capsuleOpening=new Set();
+async function syncCapsuleServerClock(){
+ if(!owner()||isDecoy()||!window.LouieVault?.capsuleStatus)return;
+ try{
+  const res=await window.LouieVault.capsuleStatus();
+  if(res&&Number.isFinite(res.serverNow)){capsuleServerOffset=res.serverNow-Date.now();if(tab==='capsules')tickCapsules()}
+ }catch{}
+}
+function formatCountdown(ms){
+ if(ms<=0)return '已到达解锁时间';
+ const s=Math.ceil(ms/1000),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60),sec=s%60;
+ return (d?d+' 天 ':'')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0')+':'+String(sec).padStart(2,'0');
+}
+function tickCapsules(){
+ if(typeof document.querySelectorAll!=='function')return;
+ const now=Date.now()+capsuleServerOffset;
+ let becameReady=false;
+ document.querySelectorAll('[data-capsule-unlock]').forEach(el=>{
+  const target=Number(el.dataset.capsuleUnlock),left=target-now;
+  if(left<=0){
+   if(el.dataset.capsuleWasLocked==='1'){becameReady=true;el.dataset.capsuleWasLocked='0'}
+   el.textContent='已到期 · 可拆封';
+  }else el.textContent='倒计时 '+formatCountdown(left);
+ });
+ if(becameReady&&tab==='capsules')render();
+}
+function startCapsuleTicker(){
+ stopCapsuleTicker();
+ if(typeof setInterval==='function')capsuleTicker=setInterval(()=>{if(tab==='capsules')tickCapsules();else stopCapsuleTicker()},1000);
+}
+function stopCapsuleTicker(){if(capsuleTicker){clearInterval(capsuleTicker);capsuleTicker=null}}
+function capsulesView(){
+ if(isDecoy())return '';
+ const list=(state().capsules||[]).slice().sort((a,b)=>(a.opened-b.opened)||a.unlockAt-b.unlockAt);
+ const now=Date.now()+capsuleServerOffset;
+ const locked=list.filter(c=>!c.opened&&c.unlockAt>now),ready=list.filter(c=>!c.opened&&c.unlockAt<=now),opened=list.filter(c=>c.opened);
+ const card=c=>{
+  const left=c.unlockAt-now,canOpen=!c.opened&&left<=0,busy=capsuleOpening.has(c.id);
+  const unlockStr=new Date(c.unlockAt).toLocaleString(),createdStr=new Date(c.createdAt).toLocaleDateString();
+  return `<article class="card cap-card${c.opened?' is-opened':canOpen?' is-ready':' is-locked'}">
+   <div class="cap-head"><span class="ev-badge${c.opened?' is-gold':canOpen?' is-ready-badge':''}">${c.opened?'已开启':canOpen?'✨ 已到期可拆封':'🔒 服务端强制封存中'}</span>${c.hasOfflineFile?'<span class="ev-badge">GitHub 离线副本</span>':''}</div>
+   <h3>${esc(c.title)}</h3>
+   <p class="muted cap-dates">封存于 ${esc(createdStr)} · 目标解锁：${esc(unlockStr)}</p>
+   ${c.hint?`<p class="cap-hint">引子：${esc(c.hint)}</p>`:''}
+   ${c.opened?`<p class="cap-preview">${esc((c.openedContent?.message||'').slice(0,140))}${(c.openedContent?.message||'').length>140?'…':''}</p><div class="actions"><button class="primary" onclick="privateViewOpenedCapsule('${c.id}')">重读这封信</button><button onclick="privateDestroyCapsule('${c.id}')">删除</button></div>`:`<div class="cap-clock" data-capsule-unlock="${c.unlockAt}" data-capsule-was-locked="${left>0?'1':'0'}">${left>0?'倒计时 '+formatCountdown(left):'已到期 · 可拆封'}</div><div class="actions">${canOpen?`<button class="primary" ${busy?'disabled':''} onclick="privateOpenCapsule('${c.id}')">${busy?'正在向云端核验时间并解密…':'✨ 拆封时间胶囊'}</button>`:`<button disabled title="密钥托管于云端，未到期前服务端拒绝释放，改本机时间也无法解锁">未到期 · 无法提前拆封</button>`}<button onclick="privateDestroyCapsule('${c.id}')">销毁</button></div>`}
+  </article>`;
+ };
+ return `<div class="pagehead"><div><h2>跨时空时间胶囊</h2><p class="muted">加密密钥托管在云端直到解锁时刻，改电脑时间或开控制台也无法偷看；同时支持导出零依赖离线 HTML 存进 GitHub 私有仓库永久保存</p></div><button class="primary" onclick="privateCapsuleForm()">＋ 封存新胶囊</button></div>
+ <div class="grid cap-stats"><section class="card"><small>倒计时封存中</small><div class="stat">${locked.length}</div></section><section class="card"><small>已到期可拆封</small><div class="stat" style="color:#d8b577">${ready.length}</div></section><section class="card"><small>已拆封珍藏</small><div class="stat" style="color:#88c4b8">${opened.length}</div></section></div>
+ <div class="cap-grid">${list.length?list.map(card).join(''):'<section class="card empty">给 1 年后、3 年后或 30 岁的自己写一封信。封存后密钥锁在云端，不到时间谁也打不开；还能一键导出永久单文件存入 GitHub。</section>'}</div>`;
+}
+function toLocalDatetimeInput(ms){
+ const d=new Date(ms),pad=n=>String(n).padStart(2,'0');
+ return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+window.privateCapsulePreset=function(type){
+ const input=document.querySelector('#privateCapsuleForm input[name="unlockAt"]');
+ if(!input)return;
+ const d=new Date(Date.now()+capsuleServerOffset);
+ if(type==='1m')d.setMinutes(d.getMinutes()+2);
+ else if(type==='3m')d.setMonth(d.getMonth()+3);
+ else if(type==='6m')d.setMonth(d.getMonth()+6);
+ else if(type==='1y')d.setFullYear(d.getFullYear()+1);
+ else if(type==='3y')d.setFullYear(d.getFullYear()+3);
+ else if(type==='5y')d.setFullYear(d.getFullYear()+5);
+ input.value=toLocalDatetimeInput(d.getTime());
+};
+window.privateCapsuleForm=function(){
+ if(!owner()||isDecoy())return;
+ const files=vaultActiveAttachments(),defTime=toLocalDatetimeInput(Date.now()+capsuleServerOffset+365*86400000);
+ show(`<h2>封存时间胶囊</h2><form id="privateCapsuleForm" autocomplete="off">
+  <label>胶囊标题<input name="title" required maxlength="120" placeholder="如：给 1 年后的 Louie / 30 岁再看"></label>
+  <div class="formgrid"><label>当时心情 / 标签（拆封后可见）<input name="mood" maxlength="60" placeholder="如：迷茫但有干劲 / 刚签下大单"></label><label>封存引子（锁定时卡片可见，选填）<input name="hint" maxlength="300" placeholder="留给等待期间的一句提示"></label></div>
+  <label>解锁时间（到达前服务端拒绝释放密钥，你自己也解不开）
+   <div class="cap-presets"><button type="button" onclick="privateCapsulePreset('1m')">2分钟体验</button><button type="button" onclick="privateCapsulePreset('3m')">3个月</button><button type="button" onclick="privateCapsulePreset('6m')">半年</button><button type="button" onclick="privateCapsulePreset('1y')">1年后</button><button type="button" onclick="privateCapsulePreset('3y')">3年后</button><button type="button" onclick="privateCapsulePreset('5y')">5年后</button></div>
+   <input name="unlockAt" type="datetime-local" required value="${defTime}">
+  </label>
+  <label>写给未来的话<textarea name="message" required rows="7" maxlength="40000" placeholder="此刻最真实、不加滤镜的想法…"></textarea></label>
+  ${files.length?`<details style="margin:10px 0"><summary>可选：封存关联的私密文件（拆封前完全隐藏）</summary><div class="ev-file-picks">${files.map(f=>`<label class="ev-inline-check"><input type="checkbox" name="matIds" value="${esc(f.materialId)}"><span>${esc(f.title)} <small>(${esc(f.date)})</small></span></label>`).join('')}</div></details>`:''}
+  <section class="cap-offline-box">
+   <label class="ev-inline-check"><input type="checkbox" name="exportOffline" checked> <strong>同时导出 GitHub 永久离线单文件胶囊 (.html)</strong></label>
+   <p class="muted" style="margin:6px 0 8px;font-size:12px">即使 10 年后本网站不存在，把导出的单文件存进 GitHub 私有仓库，双击浏览器输入下方独立离线口令依然能永久解密。网站本身绝不保存此口令。</p>
+   <div class="ev-secret-input"><input name="offlinePass" type="text" maxlength="256" placeholder="设定离线解封口令（至少8位），或点右侧随机生成"><button type="button" id="capGenPass">生成24位解封码</button></div>
+  </section>
+  <p id="privateCapsuleStatus" role="status"></p>
+  <button class="primary" type="submit">🔒 立即加密并锁死封存</button>
+ </form>`);
+ const form=document.querySelector('#privateCapsuleForm');
+ document.querySelector('#capGenPass').onclick=()=>{form.elements.offlinePass.value=generateStrongSecret(24,true)};
+ let saving=false;
+ form.onsubmit=async e=>{
+  e.preventDefault();if(saving)return;
+  const f=new FormData(form),status=document.querySelector('#privateCapsuleStatus');
+  const title=String(f.get('title')||'').trim(),hint=String(f.get('hint')||'').trim(),mood=String(f.get('mood')||'').trim(),message=String(f.get('message')||'').trim();
+  const unlockAt=Date.parse(String(f.get('unlockAt')||''));
+  const exportOffline=f.get('exportOffline')!==null;
+  let offlinePass=String(f.get('offlinePass')||'').trim();
+  if(!title||!message){status.textContent='请填写标题和写给未来的内容。';return}
+  if(!Number.isFinite(unlockAt)||unlockAt<Date.now()+capsuleServerOffset+30000){status.textContent='解锁时间至少需要在当前时间 30 秒之后。';return}
+  if(exportOffline){
+   if(!offlinePass)offlinePass=generateStrongSecret(24,true);
+   if(offlinePass.length<8){status.textContent='离线解封口令至少需要 8 个字符。';return}
+  }
+  if((state().capsules||[]).length>=500){status.textContent='时间胶囊已达上限（500枚）。';return}
+  const materialIds=f.getAll('matIds').map(String).filter(idOK).slice(0,20);
+  const capId='cap-'+uid(),createdAt=new Date().toISOString();
+  saving=true;const btn=form.querySelector('button[type=submit]');btn.disabled=true;status.textContent='正在生成独立随机密钥并在云端托管时间锁…';
+  try{
+   const sealed=await window.LouieVault.sealCapsule({id:capId,title,hint,createdAt,unlockAt,content:{message,mood,materialIds,createdAt},offlinePassphrase:exportOffline?offlinePass:''});
+   if(Number.isFinite(sealed.serverNow))capsuleServerOffset=sealed.serverNow-Date.now();
+   const entry={id:capId,title,hint,createdAt,unlockAt,opened:false,hasOfflineFile:!!sealed.offlineHtml,cipher:sealed.cipher};
+   if(!await commit(s=>{s.capsules??=[];s.capsules.push(entry)})){
+    await window.LouieVault.deleteCapsuleKey(capId).catch(()=>{});
+    throw Error('胶囊记录保存未完成，请重试。');
+   }
+   if(sealed.offlineHtml){
+    const safeName=title.replace(/[\\/:*?"<>|]/g,'').slice(0,30)||'胶囊';
+    const dTag=new Date(unlockAt).toISOString().slice(0,10);
+    window.LouieVault.downloadOfflineFile(sealed.offlineHtml,`Louie-时间胶囊-${dTag}-${safeName}.html`);
+    show(`<h2>🔒 时间胶囊已成功封存</h2><p>云端已锁死至 <b>${esc(new Date(unlockAt).toLocaleString())}</b>，到期前本站无法提前解锁。</p><p>你的 <b>GitHub 永久离线单文件 (.html)</b> 已开始下载，直接上传到私有 GitHub 仓库即可永久保存。</p><section class="cap-offline-box"><p style="margin:0 0 8px"><strong>离线应急解封口令（仅展示这一次，本站不保存）：</strong></p><code style="display:block;word-break:break-all;font-size:15px;padding:10px;background:#0e121e;border-radius:8px;color:#f4d793">${esc(offlinePass)}</code><div class="actions" style="margin-top:10px"><button type="button" id="capCopyOfflineBtn">复制离线口令</button><button type="button" class="primary" onclick="closeModal()">我已记好，关闭</button></div></section>`);
+    const cpBtn=document.querySelector('#capCopyOfflineBtn');if(cpBtn)cpBtn.onclick=()=>navigator.clipboard?.writeText?.(offlinePass).then(()=>toast('已复制离线解封口令'));
+   }else{closeModal();toast('时间胶囊已加密锁死！')}
+   render();
+  }catch(err){status.textContent=err?.message||'封存未完成，请重试。'}
+  finally{saving=false;btn.disabled=false}
+ };
+};
+window.privateOpenCapsule=async function(capId){
+ if(!owner()||isDecoy()||capsuleOpening.has(capId))return;
+ const cap=(state().capsules||[]).find(c=>c.id===capId&&!c.opened);
+ if(!cap)return;
+ capsuleOpening.add(capId);render();
+ try{
+  const res=await window.LouieVault.openCapsule({id:cap.id,unlockAt:cap.unlockAt,cipher:cap.cipher});
+  if(Number.isFinite(res.serverNow))capsuleServerOffset=res.serverNow-Date.now();
+  const openedContent={message:String(res.content?.message||''),mood:String(res.content?.mood||''),materialIds:Array.isArray(res.content?.materialIds)?res.content.materialIds.filter(idOK):[],openedAt:new Date().toISOString()};
+  if(!await commit(s=>{const target=(s.capsules||[]).find(c=>c.id===capId);if(target){target.opened=true;target.openedContent=openedContent}}))throw Error('解密成功但状态保存失败，请重试拆封。');
+  void window.LouieVault.deleteCapsuleKey(capId).catch(()=>{});
+  render();
+  window.privateViewOpenedCapsule(capId);
+ }catch(err){
+  toast(err?.message||'尚未到达解锁时间，云端拒绝释放密钥');
+  void syncCapsuleServerClock();
+ }finally{capsuleOpening.delete(capId);if(tab==='capsules')render()}
+};
+window.privateViewOpenedCapsule=function(capId){
+ if(!owner()||isDecoy())return;
+ const cap=(state().capsules||[]).find(c=>c.id===capId&&c.opened);
+ if(!cap)return;
+ const content=cap.openedContent||{},linked=(content.materialIds||[]).map(mid=>db.materials.find(m=>m.id===mid&&m.trackId===id)).filter(Boolean);
+ show(`<h2>✨ ${esc(cap.title)}</h2><p class="muted">封存于 ${esc(new Date(cap.createdAt).toLocaleString())} · 解锁于 ${esc(new Date(content.openedAt||cap.unlockAt).toLocaleString())}${content.mood?' · 当时心情：'+esc(content.mood):''}</p><div class="cap-letter">${esc(content.message||'')}</div>${linked.length?`<div class="ev-linked" style="margin-top:16px"><small>当年封存的附件</small><div class="actions">${linked.map(m=>`<button type="button" onclick="privateOpenEncrypted('${esc(m.fileId)}')">🔓 ${esc(m.title)}</button>`).join('')}</div></div>`:''}`);
+};
+window.privateDestroyCapsule=async function(capId){
+ if(!owner()||isDecoy())return;
+ const cap=(state().capsules||[]).find(c=>c.id===capId);
+ if(!cap)return;
+ const check=prompt(cap.opened?'彻底删除这枚已开启的时间胶囊？请输入「确认删除」继续：':'警告：这枚胶囊尚未到期，销毁后永远无法恢复！请输入「确认销毁」继续：');
+ if(check!==(cap.opened?'确认删除':'确认销毁'))return;
+ try{
+  if(!await commit(s=>{s.capsules=(s.capsules||[]).filter(c=>c.id!==capId)}))throw Error('删除尚未保存');
+  await window.LouieVault.deleteCapsuleKey(capId).catch(()=>{});
+  render();toast('时间胶囊已移除');
+ }catch(err){toast(err?.message||'操作未完成，请重试')}
+};
+
+/* ===== 双口令诱饵空间配置 (Duress Mode) ===== */
+function defaultDecoySpace(seed=true){
+ const d=today();
+ const base={diary:[],attachments:[],goals:[],pendingDeletes:[],isDecoy:true};
+ if(!seed)return base;
+ base.diary=[
+  {id:uid(),date:d,title:'年度阅读摘录与笔记',content:'最近重读《纳瓦尔宝典》和《原则》，记几句觉得很实用的话：\n1. 把时间花在有复利的事情上，少做短期情绪驱动的决定。\n2. 复杂的沟通尽量落书面、给明确时间节点，能省掉一半反复确认的成本。\n3. 保持早睡和规律运动，精力充沛时工作效率高得多。',archived:false},
+  {id:uid(),date:d,title:'周末节奏调整小结',content:'这两周尽量减少熬夜刷手机，周末抽了半天整理房间和待办清单，整个人清爽很多。下周继续坚持晚上十一点半前放下手机。',archived:false}
+ ];
+ base.goals=[
+  {id:uid(),title:'今年读完 12 本好书并写简短书摘',why:'拓宽思维边界，沉淀自己的判断框架。',next:'本周读完手头这一本的后半部分',deadline:'',completed:false,archived:false,steps:[{id:uid(),title:'整理年度书单',done:true},{id:uid(),title:'完成前 6 本阅读与摘录',done:true},{id:uid(),title:'完成全部 12 本并做年度复盘',done:false}]},
+  {id:uid(),title:'保持每周 3 次规律运动',why:'维持好体能和专注力。',next:'周三、周五晚间各训练 45 分钟',deadline:'',completed:false,archived:false,steps:[{id:uid(),title:'固定晚间训练时段',done:true},{id:uid(),title:'连续打卡 8 周',done:false}]}
+ ];
+ return base;
+}
+window.managePrivateDuress=async function(){
+ if(!owner()||isDecoy())return;
+ show('<h2>双口令 · 诱饵空间（Duress Mode）</h2><div id="duressPanel" role="status">正在读取当前状态…</div>');
+ const box=document.querySelector('#duressPanel');
+ try{
+  const st=await window.LouieVault.duressStatus();
+  if(!box.isConnected)return;
+  box.innerHTML=`<p class="muted" style="line-height:1.8">在同一私密空间登录框中：输入<b>真实主密码</b>进入你的真实保险箱；输入<b>诱饵口令</b>则静默进入完全隔离的伪装空间（仅显示普通的私密文件、日记、个人目标），<strong>云端不会下发任何真实加密数据，且任何写入绝不触碰你的真实资料</strong>。</p>
+   <p>当前状态：<strong>${st.enabled?'已开启'+(st.updatedAt?' · 更新于 '+esc(new Date(st.updatedAt).toLocaleString()):''):'未开启'}</strong></p>
+   <form id="duressSetupForm" autocomplete="off">
+    <label>${st.enabled?'更换诱饵口令（至少10位，且不同于所有其他密码）':'设置诱饵口令（至少10位，且不同于所有其他密码）'}<input name="password" type="password" autocomplete="new-password" minlength="10" maxlength="256" required></label>
+    <label>再输入一次诱饵口令<input name="confirm" type="password" autocomplete="new-password" minlength="10" maxlength="256" required></label>
+    <label class="ev-inline-check"><input type="checkbox" name="seed" checked> 初始化自然无害的默认随笔与目标（以后也可直接用诱饵口令登进去自由编辑）</label>
+    <p id="duressStatusText" role="status"></p>
+    <div class="actions"><button class="primary" type="submit">${st.enabled?'更新诱饵口令并重置诱饵库':'开启双口令诱饵空间'}</button>${st.enabled?'<button type="button" id="duressDisableBtn">关闭并清除诱饵空间</button>':''}</div>
+   </form>`;
+  const form=box.querySelector('#duressSetupForm'),statusEl=box.querySelector('#duressStatusText');
+  let busy=false;
+  form.onsubmit=async e=>{
+   e.preventDefault();if(busy)return;
+   const pw=form.elements.password.value,cf=form.elements.confirm.value,seed=form.elements.seed.checked;
+   if(pw!==cf){statusEl.textContent='两次输入的诱饵口令不一致。';return}
+   if(pw.length<10){statusEl.textContent='诱饵口令至少需要 10 个字符。';return}
+   busy=true;const btn=form.querySelector('button[type=submit]');btn.disabled=true;statusEl.textContent='正在本地派生独立 AES-256-GCM 诱饵密钥并封存…';
+   try{
+    const decoyData={personal:{tracks:[{id:'privateSpace',name:'私密空间',goal:'',icon:'✦',kind:'life',subjects:['私密文件'],milestones:[]}],privateSpace:defaultDecoySpace(seed)},materials:[]};
+    const vault=await window.LouieVault.createDecoyVault(pw,decoyData);
+    await window.LouieVault.setupDuress(pw,vault);
+    form.reset();
+    toast('双口令诱饵空间已启用！锁定后可用诱饵口令体验。');
+    await window.managePrivateDuress();
+   }catch(err){statusEl.textContent=err?.message||'配置未完成，请重试。'}
+   finally{busy=false;btn.disabled=false}
+  };
+  const disBtn=box.querySelector('#duressDisableBtn');
+  if(disBtn)disBtn.onclick=async()=>{
+   if(busy||!confirm('关闭诱饵空间并清除诱饵数据？不影响你的真实私密空间。'))return;
+   busy=true;disBtn.disabled=true;statusEl.textContent='正在清除诱饵空间…';
+   try{await window.LouieVault.disableDuress();toast('诱饵空间已关闭');await window.managePrivateDuress()}
+   catch(err){statusEl.textContent=err?.message||'操作未完成';busy=false;disBtn.disabled=false}
+  };
+ }catch(err){if(box.isConnected)box.textContent=err?.message||'状态读取失败，请重试。'}
+};
+
+const extrasCss=document.createElement('style');extrasCss.textContent=`
+.ev-banner{padding:12px 16px;border-radius:12px;background:rgba(216,181,119,.09);border:1px solid rgba(216,181,119,.24);font-size:13px;color:#e5d3aa;margin-bottom:16px;line-height:1.7}
+.ev-alert{padding:14px 16px;border-radius:12px;background:rgba(217,108,92,.12);border:1px solid rgba(217,108,92,.36);color:#f3c4bc;margin-bottom:16px;font-size:13px;line-height:1.7}
+.ev-alert>div{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:6px}
+.ev-toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-bottom:18px}
+.ev-cats{display:flex;flex-wrap:wrap;gap:6px}
+.ev-cats button{font-size:12px;padding:7px 11px}
+.ev-toolbar input[type=search]{min-width:220px;flex:1;max-width:340px}
+.ev-grid,.cap-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(360px,100%),1fr));gap:16px}
+.ev-card.is-pinned{border-color:rgba(216,181,119,.45)!important}
+.ev-card-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;margin-bottom:14px}
+.ev-card-head h3{margin:8px 0 4px;font-size:17px}
+.ev-card-tags{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ev-ident{margin:0;font-size:12.5px;color:#9aa3b8}
+.ev-badge{font-size:11px;padding:2px 8px;border-radius:999px;background:rgba(187,197,236,.12);color:#c2cbdf}
+.ev-badge.is-gold{background:rgba(216,181,119,.18);color:#ebd29c}
+.ev-badge.is-warn{background:rgba(230,164,74,.2);color:#f4cd8b}
+.ev-badge.is-danger{background:rgba(220,96,82,.22);color:#f7b4ab}
+.ev-badge.is-ready-badge{background:rgba(136,196,184,.2);color:#9ee0d3}
+.ev-fields{display:grid;gap:8px}
+.ev-field{display:grid;grid-template-columns:minmax(78px,auto) minmax(0,1fr) auto;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;background:#101420;border:1px solid #262c3d}
+.ev-field-label{font-size:12px;color:#98a1b6;white-space:nowrap}
+.ev-field-val{font:13px/1.5 ui-monospace,SFMono-Regular,monospace;color:#8e96aa;overflow-wrap:anywhere;letter-spacing:.08em}
+.ev-field-val.is-shown{color:#f4e2b8;letter-spacing:0}
+.ev-field-ops{display:flex;gap:6px;flex-shrink:0}
+.ev-field-ops button{padding:5px 8px;font-size:11px}
+.ev-linked{margin-top:12px;padding-top:10px;border-top:1px solid #262c3d}
+.ev-linked>small{display:block;font-size:11px;color:#98a1b6;margin-bottom:6px}
+.ev-linked button{font-size:12px;padding:6px 10px}
+.ev-note{margin:12px 0 0;font-size:12.5px;color:#9aa3b8;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7}
+.ev-secret-input{display:flex;gap:8px;align-items:center;margin-top:6px}
+.ev-secret-input input{flex:1;min-width:0;margin:0}
+.ev-secret-input button{flex:none;white-space:nowrap;font-size:12px;padding:9px 10px}
+.ev-extra-section{margin:14px 0}
+.ev-extra-head{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;margin-bottom:8px}
+.ev-extra-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto auto;gap:6px;align-items:center;margin-bottom:8px}
+.ev-extra-row input{margin:0;min-width:0}
+.ev-inline-check{display:inline-flex!important;align-items:center;gap:6px;margin:8px 0!important;font-size:13px;cursor:pointer}
+.ev-inline-check input{width:16px!important;height:16px!important;margin:0!important;flex:none}
+.ev-file-picks{display:grid;gap:4px;max-height:160px;overflow:auto;padding:8px 0}
+.cap-stats{margin-bottom:18px}
+.cap-card.is-ready{border-color:rgba(136,196,184,.5)!important;box-shadow:0 0 28px rgba(136,196,184,.12)}
+.cap-card.is-opened{border-color:rgba(216,181,119,.35)!important}
+.cap-head{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.cap-card h3{margin:0 0 6px;font-size:18px}
+.cap-dates{font-size:12px;margin:0 0 10px}
+.cap-hint{margin:0 0 12px;padding:9px 12px;border-radius:9px;background:rgba(216,181,119,.08);color:#e4cfa1;font-size:13px}
+.cap-clock{font:600 17px/1.4 ui-monospace,SFMono-Regular,monospace;color:#c2d0f7;background:#101420;border:1px solid #283044;border-radius:10px;padding:10px 12px;margin:0 0 14px;text-align:center}
+.cap-preview{font-size:13.5px;color:#cfd5e4;line-height:1.8;white-space:pre-wrap;margin:0 0 14px}
+.cap-presets{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.cap-presets button{font-size:11.5px;padding:5px 9px}
+.cap-offline-box{padding:12px 14px;border-radius:12px;background:#101420;border:1px solid #2c344a;margin:14px 0}
+.cap-letter{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15.5px;line-height:2;padding:18px;border-radius:14px;background:#101420;border:1px solid #2b3348;color:#eef1f8;margin-top:12px;max-height:52dvh;overflow:auto}
+@media(max-width:650px){
+ .ev-field{grid-template-columns:minmax(0,1fr);gap:6px}
+ .ev-extra-row{grid-template-columns:1fr 1fr}
+ .ev-secret-input{flex-wrap:wrap}
+}
+`;document.head.append(extrasCss);
 if(personalTrackId==='selfdiscipline')tab='discipline';window.LouiePrivateSpaceReady=true;
 })();
