@@ -96,7 +96,7 @@ function index(chats=[],products=[]){
  }
  for(const entry of personal.finance?.entries||[]){
   if(entry.archived||!tracks.has('savings'))continue;
-  const kind={income:'收入',expense:'支出',saving:'攒钱存入'}[entry.kind]||'收支';
+  const kind=entry.refund?'退款冲减':({income:'收入',expense:'支出',saving:'攒钱存入'}[entry.kind]||'收支');
   push('收支记录',entry.name||entry.title||entry.category,[kind,entry.category,entry.date,entry.currency].filter(Boolean).join(' · '),[entry.note],()=>{
    openTrack('savings');window.financeTab('entries');window.financeMonth(entry.date.slice(0,7));window.financeForm('entries',entry.id);
   });
