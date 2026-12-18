@@ -69,29 +69,67 @@ const post=(path,v)=>api(path,{method:'POST',headers:{'Content-Type':'applicatio
 const json=(path,v)=>api(path,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(v)});
 const vaultMod=p=>import(p+(window.LouieAssetCommit?'?v='+encodeURIComponent(window.LouieAssetCommit):''));
 const cipherCacheDB='louie-vault-cipher-v1';
-function openCipherCache(){if(typeof indexedDB==='undefined')return Promise.resolve(null);return new Promise(resolve=>{try{const req=indexedDB.open(cipherCacheDB,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('cipher'))req.result.createObjectStore('cipher',{keyPath:'id'})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>resolve(null)}catch{resolve(null)}})}
+function openCipherCache(){if(typeof indexedDB==='undefined')return Promise.resolve(null);return new Promise(resolve=>{try{const req=indexedDB.open(cipherCacheDB,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('cipher'))req.result.createObjectStore('cipher',{keyPath:'id'})};req.onblocked=()=>resolve(null);req.onsuccess=()=>{req.result.onversionchange=()=>req.result.close();resolve(req.result)};req.onerror=()=>resolve(null)}catch{resolve(null)}})}
 async function readCipherCache(){const db=await openCipherCache();if(!db)return null;return new Promise(resolve=>{try{const tx=db.transaction('cipher','readonly'),req=tx.objectStore('cipher').get('latest');req.onsuccess=()=>resolve(req.result||null);req.onerror=()=>resolve(null)}catch{resolve(null)}}).finally(()=>{try{db.close()}catch{}})}
 async function writeCipherCache(tag,configId,payload){if(!tag||!configId||!payload?.iv||!payload?.ct)return;const db=await openCipherCache();if(!db)return;await new Promise(resolve=>{try{const tx=db.transaction('cipher','readwrite');tx.objectStore('cipher').put({id:'latest',tag,configId,payload});tx.oncomplete=resolve;tx.onerror=resolve}catch{resolve()}}).finally(()=>{try{db.close()}catch{}})}
 async function computeVaultTag(configId,payload){if(!configId||!payload?.iv||!payload?.ct||!crypto?.subtle)return '';const raw=new TextEncoder().encode(configId+':'+payload.iv+':'+payload.ct),dig=new Uint8Array(await crypto.subtle.digest('SHA-256',raw));let s='';for(let i=0;i<dig.length;i++)s+=String.fromCharCode(dig[i]);return btoa(s).replaceAll('+','-').replaceAll('/','_').replace(/=+$/,'')}
 async function fetchPrivateBootstrap(setSt=null){
- const cached=await readCipherCache();
- const run=async useCache=>{
-  const opts=useCache&&cached?.tag?{timeoutMs:45000,headers:{'X-Louie-Vault-Tag':cached.tag}}:{timeoutMs:45000};
+ const status=msg=>setSt?.(msg);
+ status('验证通过，正在检查本机缓存…');
+ let cacheTimer;
+ const cached=await Promise.race([readCipherCache().catch(()=>null),new Promise(resolve=>{cacheTimer=setTimeout(()=>resolve(null),800)})]).finally(()=>clearTimeout(cacheTimer));
+ async function download(tag){
+  let text='',sync='',length=0;
   for(let attempt=0;attempt<2;attempt++){
-   setSt?.(attempt?'网络波动，正在自动重试同步…':useCache&&cached?.tag?'验证通过，正在快速解锁…':'验证通过，正在同步加密记录…');
-   try{return await api('/api/private/bootstrap',opts).then(r=>r.json())}
-   catch(err){if(attempt===1||!err?.retryable)throw err;await new Promise(r=>setTimeout(r,800))}
-  }
- };
- let result=await run(true);
- if(result?.vault?.payloadCached){
-  if(cached&&cached.tag===result.vaultTag&&cached.configId===result.vault.config?.id&&cached.payload?.iv&&cached.payload?.ct){
-   result.vault.payload=cached.payload;delete result.vault.payloadCached;
-  }else{
-   result=await run(false);
+   const controller=new AbortController();
+   let timer,slow;
+   const arm=ms=>{clearTimeout(timer);timer=setTimeout(()=>controller.abort(),ms)};
+   const resume=text.length&&sync;
+   const path='/api/private/bootstrap'+(resume?'?sync='+encodeURIComponent(sync)+'&offset='+text.length:'');
+   status(resume?'连接中断，正在继续同步…':attempt?'正在重新连接…':'验证通过，正在连接云端…');
+   arm(22000);
+   slow=setTimeout(()=>status('正在等待云端响应，请稍候…'),5000);
+   try{
+    const response=await api(path,{signal:controller.signal,headers:tag?{'X-Louie-Vault-Tag':tag}:{}});
+    clearTimeout(slow);
+    arm(12000);
+    if(!response.body?.getReader||typeof TextDecoder==='undefined')return await response.json();
+    const next=response.headers.get('X-Louie-Sync')||'';
+    if(!resume||next!==sync||Number(response.headers.get('X-Louie-Offset'))!==text.length)text='';
+    sync=next;
+    length=Number(response.headers.get('X-Louie-Length'))||0;
+    const reader=response.body.getReader(),decoder=new TextDecoder();
+    let last=-1;
+    while(true){
+     const {done,value}=await reader.read();
+     if(done)break;
+     arm(12000);
+     text+=decoder.decode(value,{stream:true});
+     const progress=length?Math.min(99,Math.floor(text.length*100/length)):Math.floor(text.length/1024);
+     if(progress!==last){last=progress;status('正在同步私密空间 · '+progress+(length?'%':' KB'))}
+    }
+    text+=decoder.decode();
+    if(length&&text.length!==length)throw Error('数据传输不完整');
+    status('同步完成，正在校验…');
+    return JSON.parse(text);
+   }catch(err){
+    if(err.status&&err.status<500)throw err;
+    if(attempt)throw Error('同步未完成，请点击「解锁进入」重试。云端记录未修改。');
+    if(!length||text.length>=length){text='';sync=''}
+   }finally{clearTimeout(timer);clearTimeout(slow)}
   }
  }
- if(result?.vault?.payload&&result.vaultTag)void writeCipherCache(result.vaultTag,result.vault.config?.id,result.vault.payload);
+ let result=await download(cached?.tag);
+ if(result?.vault?.payloadCached){
+  if(cached&&cached.tag===result.vaultTag&&cached.configId===result.vault.config?.id&&cached.payload?.iv&&cached.payload?.ct&&
+     await computeVaultTag(cached.configId,cached.payload)===cached.tag){
+   result.vault.payload=cached.payload;
+   delete result.vault.payloadCached;
+   return result;
+  }
+  result=await download('');
+ }
+ if(result?.vault?.payload&&result.vaultTag)void writeCipherCache(result.vaultTag,result.vault.config?.id,result.vault.payload).catch(()=>{});
  return result;
 }
 const hiddenFiles=data=>{const visible=partition.lockedOwnerDocument({data,files:{}}).data,shown=new Set((visible.materials||[]).map(m=>m.id));return [...new Set((data.materials||[]).filter(m=>!shown.has(m.id)).map(m=>m.fileId).filter(Boolean))]};
