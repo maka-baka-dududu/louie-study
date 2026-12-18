@@ -98,10 +98,16 @@ function customersOK(rows){
   &&new Set(rows.map(row=>row.id)).size===rows.length&&JSON.stringify(rows).length<=15000000;
 }
 const externalWorkLink=(value,label)=>value&&sourceLinkOK(value)?`<a href="${esc(value)}" target="_blank" rel="noopener noreferrer">${label}</a>`:'';
+function inquiryMatches(fields){
+ const normalize=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/[\s‐‑–—_-]+/g,'');
+ const terms=query.trim().split(/\s+/).map(normalize).filter(Boolean);
+ if(!terms.length)return true;
+ const text=fields.map(normalize).join(' ');
+ return terms.every(term=>text.includes(term));
+}
 function customerMatches(row){
- const term=query.trim().toLowerCase();
- return !term||[row.name,row.country,row.contact,row.email,row.volume||'',row.revenue||'',row.scale||'',row.customs||'',row.matchedModels||'',row.background,row.stage,row.nextStep,
-  ...row.history.flatMap(entry=>[entry.subject,entry.summary,entry.questions||''])].some(value=>value.toLowerCase().includes(term));
+ return inquiryMatches([row.name,row.website,row.country,row.contact,row.email,row.volume,row.revenue,row.scale,row.customs,row.matchedModels,row.background,row.stage,row.nextStep,row.followUp,
+  ...(row.history||[]).flatMap(entry=>[entry.date,entry.subject,entry.summary,entry.questions,entry.body,...(entry.attachments||[]).map(a=>a.name)])]);
 }
 function recentContact(history){
  return history.reduce((latest,entry)=>entry.date>latest?entry.date:latest,'');
@@ -440,7 +446,7 @@ function customerView(){
    ${nextParts.hasDraft&&!replyAttachedToMail?`<section class="card" style="padding:16px 18px;margin-top:12px">${renderRecommendedReplyCard(selected.nextStep,selected.id,'')}</section>`:''}
   </section>`;
  }
- const pending=inquiryInboxRows();
+ const pending=inquiryInboxRows().filter(m=>inquiryMatches([m.sender,m.subject,m.date,m.mail,m.translationZh]));
  if(!triggerChecked&&owner()){triggerChecked=true;void window.workCheckInquiryTrigger?.(true)}
  const needsBridgeRefresh=/重启|刷新/.test(triggerStatusText);
  const activeBridgeMsg=/正在|等待本机|将在 1 分钟内/.test(triggerStatusText);
@@ -480,7 +486,7 @@ function customerView(){
   ${cCell(row,'customs',row.customs,`<span class="work-customs-tag ${cm.tone}">${esc(cm.label)}</span>`,true,'work-col-nowrap')}
   <td class="work-col-stage work-editable-cell" title="${esc('点击切换阶段'+(first&&recent&&first!==recent?`\n首封 ${first} · 最新 ${recent}`:''))}" onclick="event.stopPropagation();workCustomerInlineStage('${row.id}',this)"><span class="work-stage-badge ${stageTone(row.stage)}">${esc(row.stage)}</span>${shownDate?`<small class="work-date-line">${shownDate}</small>`:''}${row.followUp?`<small class="work-date-line">跟进 ${row.followUp}</small>`:''}</td>
   <td class="work-col-act"><button type="button" class="work-ghost-btn work-row-more-btn" title="弹窗编辑或删除" onclick="event.stopPropagation();workCustomerForm('${row.id}')">⋯</button></td>
- </tr>`}).join('')}</tbody></table></div>`:`<section class="card empty">${hasFilter?'当前筛选条件下没有匹配的客户。':'添加第一个 Cudy 询盘客户，集中查看背景与跟进。'}</section>`;
+ </tr>`}).join('')}</tbody></table></div>`:pending.length&&query.trim()?'':`<section class="card empty">${hasFilter?'当前筛选条件下没有匹配的客户。':'添加第一个 Cudy 询盘客户，集中查看背景与跟进。'}</section>`;
  return `${triggerBanner}${inboxHtml}${filterBar}${tableHtml}`;
 }
 window.workCustomerFilter=function(kind,value){
@@ -2206,7 +2212,7 @@ function view(){
   ?`<button type="button" onclick="workOpenMyClient()">← 返回列表</button><button type="button" onclick="workCustomerQuestion()">奶蛙问答</button><button type="button" onclick="workMyClientForm('${myClientId}')">编辑客户</button><button type="button" onclick="workMyClientEventForm()">＋ 新建项目事件</button><button type="button" class="primary" onclick="workMyClientLogForm()">＋ 记录进展 / 心得</button>`
   :`<button type="button" class="primary" onclick="workMyClientForm()">＋ 新增客户</button>`;
  const action=tab==='overview'||tab==='company'?backBtn+'<button type="button" onclick="workCustomerQuestion()">工作问答</button>':tab==='myClients'?(myClientId?myClientActions:backBtn+myClientActions):tab==='customers'?(customerId||inboxViewId?customerActions:backBtn+customerActions):tab==='odm'?backBtn+'<button type="button" class="primary" onclick="workOdmForm()">＋ 新增 ODM 客户</button>':tab==='catalog'?backBtn+(catCompare.length>=2?`<button type="button" class="primary" onclick="workCompareCatalog()">并排对比 (${catCompare.length})</button>`:'')+'<button type="button" class="primary" onclick="workTriggerCatalogSync()">↻ 查官网更新</button><a class="button" href="https://www.cudy.com" target="_blank" rel="noopener noreferrer">Cudy 官网 ↗</a>':tab==='trash'?backBtn:tab==='knowledgeCards'?backBtn+'<button class="primary" onclick="workKnowledgeForm()">＋ 知识卡片</button>':tab==='study'?backBtn+'<button type="button" onclick="workTab(\'knowledgeCards\')">知识卡片</button>'+(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?backBtn+'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':backBtn+`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
- const filter=tab==='overview'||tab==='company'?'':tab==='myClients'?(myClientId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索我负责的客户" placeholder="搜索客户名、型号、进展、对接人或学习记录" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='customers'?(customerId||inboxViewId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、地区、联系人或询盘主题" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='odm'?`<div class="work-customer-search"><input type="search" aria-label="搜索 ODM 客户" placeholder="搜索国家、客户、型号、联系人或备注" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:tab==='catalog'?`<div class="work-customer-search"><input type="search" aria-label="搜索 Cudy 产品规格" placeholder="搜型号、芯片、RAM/Flash、频段（如 B20 / n78）、TR-069、2.5G、IP65… 支持空格多词组合" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':tab==='knowledgeCards'?'搜索术语、解释或例子':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
+ const filter=tab==='overview'||tab==='company'?'':tab==='myClients'?(myClientId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索我负责的客户" placeholder="搜索客户名、型号、进展、对接人或学习记录" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='customers'?(customerId||inboxViewId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、邮箱、型号或邮件正文" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='odm'?`<div class="work-customer-search"><input type="search" aria-label="搜索 ODM 客户" placeholder="搜索国家、客户、型号、联系人或备注" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:tab==='catalog'?`<div class="work-customer-search"><input type="search" aria-label="搜索 Cudy 产品规格" placeholder="搜型号、芯片、RAM/Flash、频段（如 B20 / n78）、TR-069、2.5G、IP65… 支持空格多词组合" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':tab==='knowledgeCards'?'搜索术语、解释或例子':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
  const headingHtml=tab==='customers'
   ?'<div><h1>Cudy 询盘客户</h1></div>'
   :tab==='myClients'

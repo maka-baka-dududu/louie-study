@@ -169,7 +169,7 @@ function persistCandidate(data){
  if(!localDisk){localStorage.setItem(KEY,JSON.stringify(data));return Promise.resolve()}
  const snapshot=JSON.stringify(data);
  // Only identical adjacent writes may share an acknowledgement. Never skip A → B → A.
- if(compactState&&lastQueuedState?.snapshot===snapshot)return lastQueuedState.write;
+ if((compactState||window.LouiePrivatePage)&&lastQueuedState?.snapshot===snapshot)return lastQueuedState.write;
  diskPending++;
  paintSaveStatus();
  const write=diskQueue.catch(()=>{}).then(async()=>{
@@ -182,7 +182,7 @@ function persistCandidate(data){
   diskError='';
  });
  diskQueue=write;
- if(compactState)lastQueuedState={snapshot,write};
+ if(compactState||window.LouiePrivatePage)lastQueuedState={snapshot,write};
  function finish(){
   if(lastQueuedState?.write===write)lastQueuedState=null;
   diskPending--;
