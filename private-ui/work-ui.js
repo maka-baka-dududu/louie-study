@@ -988,6 +988,9 @@ window.workSearch=function(value,results=document.querySelector('#workResults'))
 function queueWorkSearch(input,immediate){
  if(!input||!owner())return;
  clearTimeout(workFilterTimer);
+ // Preserve input if a pending catalog load or filter change rebuilds the view.
+ query=input.value.slice(0,200);
+ if(tab==='catalog')catLimit=60;
  const panel=tab;
  const update=()=>{
   if(!input.isConnected||!owner()||tab!==panel)return;
