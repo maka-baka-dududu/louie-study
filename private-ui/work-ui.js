@@ -456,9 +456,12 @@ function customerView(){
   <div class="work-inbox-list">${pending.map(item=>`<div class="row work-inbox-row"><button type="button" class="work-inbox-open" onclick="workOpenInboxMail('${esc(item.id)}')"><b>${esc(item.subject||'无主题邮件')}</b><small>${esc([item.sender,item.date,item.translationZh?'含中文翻译':''].filter(Boolean).join(' · '))}</small></button><div class="actions"><button type="button" onclick="workDismissInboxInquiry('${esc(item.id)}')">忽略</button></div></div>`).join('')}</div>
  </section>`:'';
  const allCust=customerRows();
- const custWithDate=allCust.map(row=>({row,first:firstContact(row.history),recent:recentContact(row.history)}));
+ const matches=query.trim()?allCust.filter(customerMatches):allCust;
+ const byCountry=matches.filter(row=>custCountry==='all'||row.country===custCountry);
+ const byStage=matches.filter(row=>custStage==='all'||row.stage===custStage);
+ const custWithDate=byCountry.map(row=>({row,first:firstContact(row.history),recent:recentContact(row.history)}));
  const countries=[...new Set(allCust.map(r=>r.country).filter(Boolean))];
- const rows=custWithDate.filter(({row})=>(custCountry==='all'||row.country===custCountry)&&(custStage==='all'||row.stage===custStage)&&customerMatches(row))
+ const rows=custWithDate.filter(({row})=>custStage==='all'||row.stage===custStage)
   .sort((a,b)=>{
    if(custSort==='recent_desc')return b.recent.localeCompare(a.recent)||a.row.name.localeCompare(b.row.name);
    if(custSort==='recent_asc')return (a.recent||'9999-99-99').localeCompare(b.recent||'9999-99-99')||a.row.name.localeCompare(b.row.name);
@@ -467,9 +470,9 @@ function customerView(){
    if(custSort==='followup_asc')return (a.row.followUp||'9999-99-99').localeCompare(b.row.followUp||'9999-99-99')||b.first.localeCompare(a.first);
    return b.first.localeCompare(a.first)||a.row.name.localeCompare(b.row.name);
   });
- const countrySel=`<select class="work-filter-select" aria-label="按国家筛选" onchange="workCustomerFilter('country',this.value)"><option value="all" ${custCountry==='all'?'selected':''}>全部地区 (${allCust.length})</option>${countries.map(c=>`<option value="${esc(c)}" ${custCountry===c?'selected':''}>${esc(c)} (${allCust.filter(r=>r.country===c).length})</option>`).join('')}</select>`;
+ const countrySel=`<select class="work-filter-select" aria-label="按国家筛选" onchange="workCustomerFilter('country',this.value)"><option value="all" ${custCountry==='all'?'selected':''}>全部地区 (${byStage.length})</option>${countries.map(c=>`<option value="${esc(c)}" ${custCountry===c?'selected':''}>${esc(c)} (${byStage.filter(r=>r.country===c).length})</option>`).join('')}</select>`;
  const sortSel=`<select class="work-filter-select" aria-label="排序方式" onchange="workCustomerFilter('sort',this.value)"><option value="first_desc" ${custSort==='first_desc'?'selected':''}>默认（首封邮件时间）</option><option value="recent_desc" ${custSort==='recent_desc'?'selected':''}>最新回复时间 · 降序</option><option value="recent_asc" ${custSort==='recent_asc'?'selected':''}>最新回复时间 · 升序</option><option value="country_asc" ${custSort==='country_asc'?'selected':''}>按地区排序</option><option value="name_asc" ${custSort==='name_asc'?'selected':''}>按公司名 A–Z</option><option value="followup_asc" ${custSort==='followup_asc'?'selected':''}>有计划跟进优先</option></select>`;
- const stageSeg=`<div class="work-seg-group"><button type="button" class="work-seg-btn ${custStage==='all'?'is-active':''}" onclick="workCustomerFilter('stage','all')">全部 ${allCust.length}</button>${customerStages.map(st=>{const n=allCust.filter(r=>r.stage===st).length;return n||custStage===st?`<button type="button" class="work-seg-btn ${custStage===st?'is-active':''}" onclick="workCustomerFilter('stage','${st}')"><span class="work-seg-dot ${stageTone(st)}"></span>${st} ${n}</button>`:''}).join('')}</div>`;
+ const stageSeg=`<div class="work-seg-group"><button type="button" class="work-seg-btn ${custStage==='all'?'is-active':''}" onclick="workCustomerFilter('stage','all')">全部 ${byCountry.length}</button>${customerStages.map(st=>{const n=byCountry.filter(r=>r.stage===st).length;return n||custStage===st?`<button type="button" class="work-seg-btn ${custStage===st?'is-active':''}" onclick="workCustomerFilter('stage','${st}')"><span class="work-seg-dot ${stageTone(st)}"></span>${st} ${n}</button>`:''}).join('')}</div>`;
  const hasFilter=custCountry!=='all'||custStage!=='all'||custSort!=='first_desc'||Boolean(query);
  const resetBtn=hasFilter?`<button type="button" class="work-link-btn" onclick="workCustomerFilter('reset')">重置</button>`:'';
  const filterBar=allCust.length?`<div class="card work-filter-bar">${countrySel}${sortSel}${stageSeg}${resetBtn}</div>`:'';
@@ -487,7 +490,8 @@ function customerView(){
   <td class="work-col-stage work-editable-cell" title="${esc('点击切换阶段'+(first&&recent&&first!==recent?`\n首封 ${first} · 最新 ${recent}`:''))}" onclick="event.stopPropagation();workCustomerInlineStage('${row.id}',this)"><span class="work-stage-badge ${stageTone(row.stage)}">${esc(row.stage)}</span>${shownDate?`<small class="work-date-line">${shownDate}</small>`:''}${row.followUp?`<small class="work-date-line">跟进 ${row.followUp}</small>`:''}</td>
   <td class="work-col-act"><button type="button" class="work-ghost-btn work-row-more-btn" title="弹窗编辑或删除" onclick="event.stopPropagation();workCustomerForm('${row.id}')">⋯</button></td>
  </tr>`}).join('')}</tbody></table></div>`:pending.length&&query.trim()?'':`<section class="card empty">${hasFilter?'当前筛选条件下没有匹配的客户。':'添加第一个 Cudy 询盘客户，集中查看背景与跟进。'}</section>`;
- return `${triggerBanner}${inboxHtml}${filterBar}${tableHtml}`;
+ const count=query.trim()?`<p role="status" class="work-match-count">找到 <b>${rows.length}</b> 家客户${pending.length?' · '+pending.length+' 封待归档询盘':''}</p>`:'';
+ return `${triggerBanner}${count}${inboxHtml}${filterBar}${tableHtml}`;
 }
 window.workCustomerFilter=function(kind,value){
  if(!owner())return;
@@ -971,6 +975,35 @@ const previous=trackView;trackView=function(){return personalTrackId===project?v
 const files=()=>db.materials.filter(m=>m.trackId===project&&matchesCompany(m)),notes=()=>state().notes.filter(n=>!n.archived&&matchesCompany(n)),sorted=rows=>rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.updatedAt.localeCompare(a.updatedAt));
 window.workOpenCompany=function(id=''){if(!owner())return;odmQuestionId='';if(!id){company='all';tab='overview';query='';notebook='';customerId='';myClientId='';inboxViewId='';render();return}if(!companyOK(id))return;company=id;tab='company';query='';notebook='';customerId='';myClientId='';inboxViewId='';render()};
 window.workTab=function(value){if(!owner()||!['overview','company','files','trash','myClients','customers','odm','catalog','knowledgeCards',...Object.keys(kinds)].includes(value))return;odmQuestionId='';if(value==='overview')company='all';tab=value;query='';notebook='';customerId='';myClientId='';inboxViewId='';if(value==='catalog')void ensureCatalogLoaded();render()};
+// Update the list in this input's panel. Leave the active IME field untouched.
+let inquiryTimer;
+function filterInquiries(input,immediate){
+ if(!input||!owner()||tab!=='customers')return;
+ clearTimeout(inquiryTimer);
+ const update=()=>{
+  if(!input.isConnected||!owner()||tab!=='customers'||customerId||inboxViewId)return;
+  const results=input.closest('.work-shell')?.querySelector('#workResults');
+  if(!results)return;
+  query=input.value.slice(0,200);
+  results.innerHTML=customerView();
+ };
+ if(immediate||!input.value)update();
+ else inquiryTimer=setTimeout(update,140);
+}
+if(typeof document.addEventListener==='function'){
+ for(const type of ['input','compositionend','change','search','keydown','click']){
+  document.addEventListener(type,e=>{
+   if(type==='click'){
+    const group=e.target.closest?.('[data-inquiry-submit]')?.closest('.work-inquiry-search');
+    if(group)filterInquiries(group.querySelector('input'),true);
+    return;
+   }
+   if(!e.target.matches?.('[data-inquiry-search]'))return;
+   if(type==='keydown'&&(e.key!=='Enter'||e.isComposing))return;
+   filterInquiries(e.target,type!=='input');
+  },true);
+ }
+}
 window.workSearch=function(value){query=String(value).slice(0,200);const results=document.querySelector('#workResults');if(results)results.innerHTML=tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():tab==='catalog'?catalogView():recordList()};
 const workSections=[['workOverview','overview','全部公司','◫'],['workCompanyHome','company','公司主页','⌂'],['workMyClients','myClients','我负责的客户','★'],['workCustomers','customers','Cudy 询盘客户','◎'],['workOdm','odm','ODM 客户表','▦'],['workCatalog','catalog','产品规格库','⊞'],['workStudy','study','学习笔记','▤'],['workKnowledge','knowledgeCards','知识卡片','◇'],['workFiles','files','重要文件','▣'],['workMeetings','meeting','会议记录','◷'],['workTrash','trash','回收站','♲']];
 for(const [key,,label,glyph]of workSections){labels[key]=label;navGlyph[key]=glyph}
@@ -2212,7 +2245,7 @@ function view(){
   ?`<button type="button" onclick="workOpenMyClient()">← 返回列表</button><button type="button" onclick="workCustomerQuestion()">奶蛙问答</button><button type="button" onclick="workMyClientForm('${myClientId}')">编辑客户</button><button type="button" onclick="workMyClientEventForm()">＋ 新建项目事件</button><button type="button" class="primary" onclick="workMyClientLogForm()">＋ 记录进展 / 心得</button>`
   :`<button type="button" class="primary" onclick="workMyClientForm()">＋ 新增客户</button>`;
  const action=tab==='overview'||tab==='company'?backBtn+'<button type="button" onclick="workCustomerQuestion()">工作问答</button>':tab==='myClients'?(myClientId?myClientActions:backBtn+myClientActions):tab==='customers'?(customerId||inboxViewId?customerActions:backBtn+customerActions):tab==='odm'?backBtn+'<button type="button" class="primary" onclick="workOdmForm()">＋ 新增 ODM 客户</button>':tab==='catalog'?backBtn+(catCompare.length>=2?`<button type="button" class="primary" onclick="workCompareCatalog()">并排对比 (${catCompare.length})</button>`:'')+'<button type="button" class="primary" onclick="workTriggerCatalogSync()">↻ 查官网更新</button><a class="button" href="https://www.cudy.com" target="_blank" rel="noopener noreferrer">Cudy 官网 ↗</a>':tab==='trash'?backBtn:tab==='knowledgeCards'?backBtn+'<button class="primary" onclick="workKnowledgeForm()">＋ 知识卡片</button>':tab==='study'?backBtn+'<button type="button" onclick="workTab(\'knowledgeCards\')">知识卡片</button>'+(notebook?'<button onclick="workOpenNotebook(\'\')">← 全部笔记本</button><button class="primary" onclick="workNoteForm(undefined,\'study\')">＋ 写笔记</button>':'<button class="primary" onclick="workNotebookForm()">＋ 新建笔记本</button>'):tab==='overview'?'<button class="primary" onclick="workCompanyForm()">＋ 新增公司经历</button>':tab==='files'?backBtn+'<button class="primary" onclick="workFileForm()">＋ 上传文件</button>':backBtn+`<button class="primary" onclick="workNoteForm(undefined,'${Object.hasOwn(kinds,tab)?tab:'study'}')">＋ ${kinds[tab]||'记录'}</button>`;
- const filter=tab==='overview'||tab==='company'?'':tab==='myClients'?(myClientId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索我负责的客户" placeholder="搜索客户名、型号、进展、对接人或学习记录" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='customers'?(customerId||inboxViewId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索客户" placeholder="搜索公司、邮箱、型号或邮件正文" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='odm'?`<div class="work-customer-search"><input type="search" aria-label="搜索 ODM 客户" placeholder="搜索国家、客户、型号、联系人或备注" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:tab==='catalog'?`<div class="work-customer-search"><input type="search" aria-label="搜索 Cudy 产品规格" placeholder="搜型号、芯片、RAM/Flash、频段（如 B20 / n78）、TR-069、2.5G、IP65… 支持空格多词组合" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':tab==='knowledgeCards'?'搜索术语、解释或例子':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
+ const filter=tab==='overview'||tab==='company'?'':tab==='myClients'?(myClientId?'':`<div class="work-customer-search"><input type="search" aria-label="搜索我负责的客户" placeholder="搜索客户名、型号、进展、对接人或学习记录" value="${esc(query)}" oninput="workSearch(this.value)"></div>`):tab==='customers'?(customerId||inboxViewId?'':`<div class="work-customer-search work-inquiry-search"><input type="search" aria-label="搜索客户" data-inquiry-search maxlength="200" placeholder="搜索公司、联系人、邮箱、型号或邮件正文" value="${esc(query)}"><button type="button" data-inquiry-submit>搜索</button></div>`):tab==='odm'?`<div class="work-customer-search"><input type="search" aria-label="搜索 ODM 客户" placeholder="搜索国家、客户、型号、联系人或备注" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:tab==='catalog'?`<div class="work-customer-search"><input type="search" aria-label="搜索 Cudy 产品规格" placeholder="搜型号、芯片、RAM/Flash、频段（如 B20 / n78）、TR-069、2.5G、IP65… 支持空格多词组合" value="${esc(query)}" oninput="workSearch(this.value)"></div>`:`<section class="card work-filter-row"><div class="work-company-picker"><label>公司<select aria-label="按公司筛选工作内容" onchange="workCompany(this.value)">${companyOptions(company,true,true)}</select></label></div><input type="search" aria-label="搜索工作记录" placeholder="${tab==='files'?'搜索文件名称或备注':tab==='knowledgeCards'?'搜索术语、解释或例子':'搜索标题、正文或待办'}" value="${esc(query)}" oninput="workSearch(this.value)"></section>`;
  const headingHtml=tab==='customers'
   ?'<div><h1>Cudy 询盘客户</h1></div>'
   :tab==='myClients'
@@ -2819,6 +2852,10 @@ dialog:has(#workNoteForm){width:min(940px,calc(100vw - 40px))!important;max-widt
 .work-entrance > span:first-child {color:var(--accent,var(--ink));font-size:18px}
 .work-entrance > span:last-child,.work-customer-head span:not(.tag) {color:var(--muted)}
 .work-customer-search {margin-bottom:14px}
+.work-inquiry-search{display:flex;gap:8px;align-items:center}
+.work-inquiry-search input{min-width:0;flex:1}
+.work-inquiry-search button{flex:none}
+.work-match-count{margin:0 0 12px;font-size:14px}
 .work-customer-search input {width:100%;max-width:540px}
 .work-customer-list {display:grid;gap:8px}
 .work-customer-row {grid-template-columns:minmax(0,1fr) auto;margin:0;overflow-wrap:anywhere}
