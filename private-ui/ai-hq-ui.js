@@ -150,7 +150,7 @@
   };
 
   const LOCAL_PROVIDER_KEY = 'louie-aihq-custom-provider-v1';
-  let stageCtrl = null;
+  let stageCtrl = null, floorTimer;
   let threeLoadPromise = null;
   let selectedEmpId = 'muse';
   let activeTab = 'employee'; // 'employee' | 'muse' | 'quotas' | 'roster'
@@ -231,7 +231,7 @@
     const idLow = String(emp.id || '').toLowerCase();
     const nameLow = String(emp.name || '').toLowerCase().replace(/\s+/g, '');
     return dailyState.tasks.find(t => {
-      const tid = String(t.employee_id || '').toLowerCase();
+      const tid = String(t.employee_id || '').toLowerCase().replace(/^eggy$/, 'muse');
       const tn = String(t.name || '').toLowerCase().replace(/\s+/g, '');
       return (tid && tid === idLow) || (tn && tn === nameLow);
     }) || null;
@@ -242,13 +242,13 @@
     const idLow = String(emp.id || '').toLowerCase();
     const nameLow = String(emp.name || '').toLowerCase().replace(/\s+/g, '');
     return quotasState.quotas.find(q => {
-      const qid = String(q.employee_id || '').toLowerCase();
+      const qid = String(q.employee_id || '').toLowerCase().replace(/^eggy$/, 'muse');
       const qn = String(q.name || '').toLowerCase().replace(/\s+/g, '');
       return (qid && qid === idLow) || (qn && qn === nameLow);
     }) || null;
   }
 
-  async function fetchQuotas(silent = false) {
+  async function fetchQuotas(silent = false, floorOnly = false) {
     if (quotasState.loading) return;
     quotasState.loading = true;
     quotasState.error = '';
@@ -306,7 +306,7 @@
       quotasState.error = err.message || '额度与日报读取失败';
     }
     sync3D();
-    renderInspector();
+    if (!floorOnly) renderInspector();
   }
 
   async function saveQuotasToServer(payload, method = 'PATCH') {
@@ -417,16 +417,19 @@
 
   function build3DEmployeePayload(co) {
     return co.employees.map(e => {
-      const dt = findDailyTask(e);
-      const activeDirectiveTask = e.id === 'muse'
-        ? (isOrchestrating ? '正在拆解总裁指令…' : (co.directives.find(d => d.status !== 'done')?.title || ''))
-        : getEmployeeActiveTask(co, e.id);
-      const effectiveStatus = (!activeDirectiveTask && dt?.status && e.status === 'idle') ? dt.status : e.status;
+      const dt = dailyState.is_sample ? null : findDailyTask(e);
+      const quota = quotasState.is_sample ? null : findEmployeeQuota(e);
+      const assigned = co.directives.flatMap(d => d.tasks || []).filter(t => t.employeeId === e.id);
+      const active = getEmployeeActiveTask(co, e.id);
       return {
         ...e,
-        status: effectiveStatus,
-        quota: findEmployeeQuota(e),
-        currentTask: activeDirectiveTask || dt?.current_task || ''
+        status: analyzeQuota(quota)?.exhausted ? 'exhausted' : dt?.status || (active ? 'assigned' : 'unknown'),
+        quota,
+        currentTask: dt?.current_task || (!dt && active ? '已派单 · ' + active : ''),
+        progress: dt?.progress,
+        output: dt?.output || assigned.find(t => t.output)?.output,
+        stamp: dt ? fmtTime(dt.updated_at || dailyState.updated_at) : '',
+        quotaStamp: quota ? fmtTime(quota.updated_at || quotasState.updated_at) : ''
       };
     });
   }
@@ -439,6 +442,7 @@
   }
 
   function destroyStage() {
+    clearInterval(floorTimer);
     if (stageCtrl) {
       stageCtrl.destroy();
       stageCtrl = null;
@@ -571,7 +575,7 @@
     const hud = document.getElementById('aihqHudStats');
     const co = ensureCompanyData();
     if (hud) {
-      const workingCount = co.employees.filter(e => !analyzeQuota(findEmployeeQuota(e))?.exhausted && (e.status === 'working' || e.status === 'orchestrating')).length;
+      const workingCount = build3DEmployeePayload(co).filter(e => ['working','orchestrating'].includes(e.status)).length;
       const alertCount = co.employees.filter(e => {
         const qa = analyzeQuota(findEmployeeQuota(e));
         return qa && (qa.low || qa.exhausted || qa.expiringSoon);
@@ -1796,6 +1800,7 @@
     const mountEl = document.getElementById('aihqStageMount');
     loadThreeEngine().then(engine => {
       if (page !== 'aiHq' || !mountEl?.isConnected) return;
+      floorTimer = setInterval(() => { if (!document.hidden) void fetchQuotas(true, true); }, 30000);
       stageCtrl = engine.mount(mountEl, {
         modelUrl: assetUrl('/ai-hq-assets/hq-office.glb'),
         employees: build3DEmployeePayload(ensureCompanyData()),

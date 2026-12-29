@@ -1,0 +1,18 @@
+# AI HQ 楼层
+
+在仓库根目录运行以下命令。Blender 5.3.1 使用工厂设置导出 GLB。脚本沿用一期人物和座椅的建模函数，保留人体关节，通过父节点和材质合并静态部件。
+
+```sh
+blender --background --factory-startup --python-exit-code 1 --python floor-src/build.py
+npm --prefix floor-src install
+npm --prefix floor-src run build
+cd access-server
+npm ci
+node test-ai-hq.mjs
+```
+
+- 同一提交发布 private-ui 的两个入口、引擎与 ai-hq-assets/hq-office.glb，后续更新 ASSET_COMMIT 并重建启动包。独立域名使用部署目录中的 Worker，切勿用仓库副本替换登录代码。
+- 沿用 GET /api/ai-hq/state。PUT /api/ai-hq/sync 的 daily.tasks[] 可增加数字 progress（0 至 100）和字符串 output（最多 800 字符），保留 employee_id、current_task、status、updated_at。旧上报格式兼容。eggy 对应 muse。
+- 前台约 30 秒刷新。只对实际任务状态播放工作动画，耗尽优先。样例不作为工作状态。进度缺失时不推算百分比。监控墙与显示器复用纹理，任务文字过长时可点员工详情。屏幕仅展示同步摘要。
+- 屏幕和键盘朝 +Z，摄像机默认由 +Z 看向 -Z。Station_ 后缀与员工 ID 相同，自定义员工沿用 Codex 骨架。Envelope 在俯瞰时隐藏。调整模型尺寸时检查 stage.mjs 中屏幕平面、巡视碰撞与镜头距离。
+- 回归检查包括巡视靠近、点击模型、监控墙选屏、Esc 返回、拖动及移动端方向键。旧入口与独立 App 共享 LouieAiHq3D.mount。

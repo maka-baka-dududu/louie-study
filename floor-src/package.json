@@ -1,0 +1,1 @@
+{"private":true,"scripts":{"build":"esbuild stage.mjs --bundle --minify --outfile=../private-ui/ai-hq-3d.js"},"dependencies":{"three":"0.188.0","esbuild":"0.28.2"}}

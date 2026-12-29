@@ -115,19 +115,21 @@
   }
 
   function findQuota(emp) {
+    if (quotasDoc.is_sample) return null;
     const idL = String(emp.id || '').toLowerCase();
     const nL = String(emp.name || '').toLowerCase().replace(/\s+/g, '');
     return (quotasDoc.quotas || []).find(q =>
-      String(q.employee_id || '').toLowerCase() === idL ||
+      String(q.employee_id || '').toLowerCase().replace(/^eggy$/, 'muse') === idL ||
       String(q.name || '').toLowerCase().replace(/\s+/g, '') === nL
     ) || null;
   }
 
   function findDailyTask(emp) {
+    if (dailyDoc.is_sample) return null;
     const idL = String(emp.id || '').toLowerCase();
     const nL = String(emp.name || '').toLowerCase().replace(/\s+/g, '');
     return (dailyDoc.tasks || []).find(t =>
-      String(t.employee_id || '').toLowerCase() === idL ||
+      String(t.employee_id || '').toLowerCase().replace(/^eggy$/, 'muse') === idL ||
       String(t.name || '').toLowerCase().replace(/\s+/g, '') === nL
     ) || null;
   }
@@ -145,17 +147,17 @@
   function effectiveStatus(emp) {
     const qa = analyzeQuota(findQuota(emp));
     if (qa?.exhausted) return 'exhausted';
-    const openTask = empDirectiveTasks(emp.id).find(x => x.task.status !== 'done');
-    if (openTask) return emp.isCoordinator ? 'orchestrating' : 'working';
     const dt = findDailyTask(emp);
-    if (dt?.status && emp.status === 'idle') return dt.status;
-    return emp.status || 'idle';
+    if (dt?.status) return dt.status;
+    if (empDirectiveTasks(emp.id).some(x => x.task.status !== 'done')) return 'assigned';
+    return 'unknown';
   }
 
   function statusInfo(st) {
     return ({
       orchestrating: { label: '统筹中', color: '#f5c869' },
       working: { label: '干活中', color: '#3ce6a5' },
+      assigned: { label: '已派单', color: '#f5c869' },
       reporting: { label: '待汇报', color: '#f5c869' },
       idle: { label: '待命', color: '#9aa3b2' },
       unknown: { label: '待查', color: '#94a3b8' },
@@ -167,13 +169,19 @@
   function build3DPayload() {
     return company.employees.map(emp => {
       const st = effectiveStatus(emp);
-      const open = empDirectiveTasks(emp.id).find(x => x.task.status !== 'done');
+      const assigned = empDirectiveTasks(emp.id).map(x => x.task);
+      const open = assigned.find(t => t.status !== 'done');
       const dt = findDailyTask(emp);
       return {
         ...emp,
         status: st,
         quota: findQuota(emp),
-        currentTask: open?.task?.title || dt?.current_task || ''
+        currentTask: dt?.current_task || (!dt && open ? '已派单 · ' + open.title : ''),
+        progress: dt?.progress,
+        completion: !dt && assigned.length ? '派单完成 ' + assigned.filter(t => t.status === 'done').length + '/' + assigned.length : '',
+        output: dt?.output || assigned.find(t => t.output)?.output,
+        stamp: dt ? fmtTime(dt.updated_at || dailyDoc.updated_at) : '',
+        quotaStamp: findQuota(emp) ? fmtTime(findQuota(emp)?.updated_at || quotasDoc.updated_at) : ''
       };
     });
   }
@@ -208,7 +216,8 @@
       const st = effectiveStatus(e);
       return st === 'working' || st === 'orchestrating';
     }).length;
-    const upd = quotasDoc.updated_at ? fmtTime(quotasDoc.updated_at) : '待同步';
+    const latest = [!dailyDoc.is_sample && dailyDoc.updated_at, !quotasDoc.is_sample && quotasDoc.updated_at].filter(Boolean).sort((a,b) => Date.parse(b)-Date.parse(a))[0];
+    const upd = latest ? fmtTime(latest) : '待同步';
     const statsEl = document.getElementById('hqStats');
     if (statsEl) statsEl.textContent = `${company.employees.length} 员工 · ${workingCount} 干活中 · 更新 ${upd}`;
 
@@ -222,7 +231,7 @@
         return `
           <button type="button" class="hq-jump-btn ${emp.id === selectedEmpId ? 'is-active' : ''} ${qa?.exhausted ? 'is-exhausted' : ''}" data-fly-emp="${esc(emp.id)}">
             <span class="hq-dot" style="background:${dotColor}"></span>
-            <span>${esc(emp.name)}</span>
+            <span>${esc(emp.id === 'muse' ? 'eggy · Muse' : emp.name)}</span>
           </button>
         `;
       }).join('');
@@ -238,7 +247,7 @@
     const body = document.getElementById('hqEmpCardBody');
     if (!card || !body) return;
     const emp = company.employees.find(e => e.id === selectedEmpId);
-    if (!emp) {
+    if (!emp || !cardPinned) {
       card.classList.remove('is-open');
       return;
     }
@@ -251,8 +260,8 @@
     const openTasks = tasks.filter(x => x.task.status !== 'done');
     const doneTasks = tasks.filter(x => x.task.status === 'done');
     const totalTasks = tasks.length;
-    const progPct = totalTasks ? Math.round((doneTasks.length / totalTasks) * 100) : (st === 'working' || st === 'orchestrating' ? 50 : 0);
-    const doingText = openTasks[0]?.task?.title || dt?.current_task || (st === 'exhausted' ? '额度已耗尽，暂不承接新派单。' : '当前待命，可由 Muse 随时调度。');
+    const progPct = totalTasks ? Math.round((doneTasks.length / totalTasks) * 100) : null;
+    const doingText = dt?.current_task || (!dt && openTasks[0]?.task?.title) || (st === 'exhausted' ? '额度已耗尽，暂不承接新派单。' : '暂无任务上报。');
     const chats = (company.chats?.[emp.id] || []).slice(-10);
 
     const links = [];
@@ -286,6 +295,8 @@
           <span>${totalTasks ? `${doneTasks.length}/${totalTasks} (${progPct}%)` : stInfo.label}</span>
         </div>
         <p class="hq-doing">${esc(doingText)}</p>
+        ${dt?.progress != null ? '<p>任务进度 ' + esc(dt.progress) + '%</p>' : ''}
+        ${dt?.output ? '<p class="hq-doing">最近产出 · ' + esc(dt.output) + '</p>' : ''}
         ${totalTasks ? `<div class="hq-bar-track"><span class="hq-bar-fill is-gold" style="width:${progPct}%"></span></div>` : ''}
         ${openTasks.slice(0, 3).map(({ directive, task }) => `
           <div class="hq-task-row">
@@ -457,8 +468,8 @@
       if (data?.daily) dailyDoc = data.daily;
       stageCtrl?.setEmployees(build3DPayload());
       renderTopBar();
-      if (selectedEmpId) renderEmpCard();
-      renderDrawer();
+      if (selectedEmpId && !document.querySelector('.hq-chat-fold[open]')) renderEmpCard();
+      if (document.querySelector('#hqDrawer.is-open')) renderDrawer();
     } catch {}
   }
 
@@ -549,9 +560,9 @@
     }
   }
 
-  function flyToEmployee(empId, pin = true) {
+  function flyToEmployee(empId) {
     selectedEmpId = empId;
-    cardPinned = pin;
+    cardPinned = false;
     stageCtrl?.selectEmployee(empId, true);
     renderTopBar();
     renderEmpCard();
@@ -560,12 +571,12 @@
   // Global event delegation
   document.addEventListener('click', e => {
     const fly = e.target.closest('[data-fly-emp]');
-    if (fly) { flyToEmployee(fly.dataset.flyEmp, true); return; }
+    if (fly) { flyToEmployee(fly.dataset.flyEmp); return; }
 
     const dfly = e.target.closest('[data-drawer-fly]');
     if (dfly) {
       document.getElementById('hqDrawer')?.classList.remove('is-open');
-      flyToEmployee(dfly.dataset.drawerFly, true);
+      flyToEmployee(dfly.dataset.drawerFly);
       return;
     }
 
@@ -754,6 +765,12 @@
       initialMode: 'overview',
       onSelect: empId => {
         selectedEmpId = empId;
+        cardPinned = false;
+        renderTopBar();
+        renderEmpCard();
+      },
+      onDetails: empId => {
+        selectedEmpId = empId;
         cardPinned = true;
         renderTopBar();
         renderEmpCard();
@@ -772,12 +789,17 @@
       },
       onModeChange: m => {
         currentMode = m;
+        cardPinned = false;
+        selectedEmpId = '';
+        renderEmpCard();
+        document.getElementById('hqWall')?.classList.toggle('is-on', m === 'wall');
         renderTopBar();
       }
     });
 
-    // Periodic silent refresh every 60s so eggy's 10:36 push reflects automatically
-    setInterval(() => { if (!document.hidden) void refreshState(); }, 60000);
+    // Periodic silent refresh every 30s so eggy's 10:36 push reflects automatically
+    setInterval(() => { if (!document.hidden) void refreshState(); }, 30000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshState(); });
   }
 
   void init();

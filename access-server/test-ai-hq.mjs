@@ -95,8 +95,8 @@ const syncRes=await aiHqRoute(
     freebies:[{platform:'Trae',title:'每日签到',benefit:'+50 积分',url:'https://www.trae.cn/',claimed:true}],
     expiring_alerts:[{name:'Google 影像官',plan:'Google AI Pro (Paid)',remaining:400,total:1000,expires_at:soonIso,note:'3天后过期'}],
     tasks:[
-     {name:'Muse',status:'working',current_task:'统筹巡检',cost_tier:'free'},
-     {name:'Gemini 网页版',status:'idle',current_task:'待命',cost_tier:'paid'},
+     {name:'Muse',status:'working',current_task:'统筹巡检',progress:0,output:'巡检报告',cost_tier:'free'},
+     {name:'Gemini 网页版',status:'idle',current_task:'待命',progress:101,cost_tier:'paid'},
      {name:'WorkBuddy',status:'unknown',current_task:'已登录待查',cost_tier:'free'}
     ]
    }
@@ -117,6 +117,9 @@ assert.equal(synced.daily.tasks.find(t=>t.employee_id==='workbuddy').status,'unk
 const stateRes=await aiHqRoute(new Request('https://me.louiehub.win/api/ai-hq/state',{method:'GET'}),{},{role:'edit'},'/api/ai-hq/state',H);
 assert.equal(stateRes.status,200);
 const combined=await stateRes.json();
+assert.equal(combined.daily.tasks[0].progress,0);
+assert.equal(combined.daily.tasks[0].output,'巡检报告');
+assert.equal(combined.daily.tasks[1].progress,undefined);
 assert.equal(combined.daily.date,'2026-12-29');
 assert.equal(combined.daily.checkins.length,1);
 

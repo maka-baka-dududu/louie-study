@@ -168,7 +168,13 @@
       .hq-jump-strip{order:3;width:100%}
       .hq-card{top:auto;bottom:78px;left:12px;right:12px;width:auto;max-height:54dvh}
     }
-  </style>
+  @media(max-width:760px){
+    .hq-controls{max-width:100%;overflow:auto;gap:1px;padding:4px}
+    .hq-controls .hq-btn{padding:4px 7px;white-space:nowrap}
+    .hq-patrol-hint{display:none}
+    .hq-jump-strip{flex-shrink:0}
+    }
+    </style>
 </head>
 <body>
   <div id="hqApp">
@@ -186,12 +192,13 @@
       <div class="hq-pill-group hq-controls">
         <button type="button" class="hq-btn is-on" id="hqBtnOverview" data-mode="overview">全局俯瞰</button>
         <button type="button" class="hq-btn" id="hqBtnPatrol" data-mode="patrol">老板巡视</button>
-        <button type="button" class="hq-btn" id="hqBtnDrawer">额度·日报</button>
+        <button type="button" class="hq-btn" id="hqWall" data-mode="wall">总裁室 · 监控墙</button>
+        <button type="button" class="hq-btn" id="hqBtnDrawer" >额度·日报</button>
         <button type="button" class="hq-btn is-gold" id="hqBtnInstall" hidden>安装 App</button>
       </div>
     </header>
 
-    <div class="hq-patrol-hint" id="hqPatrolHint">WASD / 方向键自由走动 · 鼠标拖拽环顾 · 走到工位前自动弹出状态卡</div>
+    <div class="hq-patrol-hint" id="hqPatrolHint">WASD / 方向键自由走动 · 鼠标拖拽环顾 · 靠近座椅查看屏幕</div>
 
     <section class="hq-card" id="hqEmpCard" aria-live="polite">
       <div class="hq-card-scroll" id="hqEmpCardBody"></div>

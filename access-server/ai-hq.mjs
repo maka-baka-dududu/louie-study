@@ -249,11 +249,14 @@ export function normalizeDailyPayload(raw,existing=null){
   const name=cleanText(t?.name,80);
   const eid=mapEmployeeId(t?.employee_id||t?.employeeId||t?.id,name);
   const st=cleanText(t?.status,24).toLowerCase();
+  const progress=typeof t?.progress==='number'?cleanNullableNumber(t.progress):null;
   const tier=cleanText(t?.cost_tier,16).toLowerCase();
   return {
    employee_id:eid||name,
    name:name||eid,
    status:validTaskStatus.has(st)?st:'unknown',
+   ...(progress!==null&&progress<=100?{progress}:{}),
+   ...(typeof t?.output==='string'?{output:cleanText(t.output,800)}:{}),
    current_task:cleanText(t?.current_task||t?.task,200),
    cost_tier:['free','paid','unknown'].includes(tier)?tier:'unknown',
    updated_at:cleanIso(t?.updated_at)||updated_at
