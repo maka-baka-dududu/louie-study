@@ -1,0 +1,28 @@
+{
+  "id": "https://ai.louiehub.win/",
+  "name": "AI 总部",
+  "short_name": "AI 总部",
+  "description": "Louie 3D 可视化 AI 公司控制台 · Muse 统筹中心",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "orientation": "any",
+  "background_color": "#0e0f13",
+  "theme_color": "#0e0f13",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "/ai-hq-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/ai-hq-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

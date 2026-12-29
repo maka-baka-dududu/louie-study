@@ -1,0 +1,784 @@
+/* Standalone immersive 3D AI HQ PWA App for ai.louiehub.win */
+(() => {
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const uid = p => p + '-' + Math.random().toString(36).slice(2, 9);
+  const nowIso = () => new Date().toISOString();
+  const fmtTime = iso => {
+    if (!iso) return '待查';
+    try {
+      return new Intl.DateTimeFormat('zh-CN', {
+        timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric',
+        hour: '2-digit', minute: '2-digit', hour12: false
+      }).format(new Date(iso));
+    } catch { return String(iso).slice(0, 16); }
+  };
+  const safeHref = u => {
+    if (!u || typeof u !== 'string') return '';
+    try { const x = new URL(u.trim()); return (x.protocol === 'https:' || x.protocol === 'http:') ? x.href : ''; } catch { return ''; }
+  };
+
+  const DEFAULT_EMPLOYEES = [
+    { id: 'muse', name: 'Muse', role: '首席统筹官 · 全局总管', shortRole: '统筹总管', platform: 'Meta Muse · 指挥中枢', launchUrl: 'https://muse.meta.ai/', accent: '#f0c46c', status: 'orchestrating', isCoordinator: true, specialty: '统筹全局、维护额度台账、简单任务优先免费额度、复杂任务调用付费/积分' },
+    { id: 'codex', name: 'Codex', role: '首席研发工程师', shortRole: '研发工程', platform: 'OpenAI Codex', launchUrl: 'https://chatgpt.com/codex', accent: '#32d48f', status: 'idle', isCoordinator: false, specialty: '复杂代码架构、后端/脚本实现、代码审查与自动化测试' },
+    { id: 'antigravity', name: 'Antigravity', role: '全栈本地执行官', shortRole: '全栈特工', platform: 'Google Antigravity', launchUrl: '', accent: '#7b8cff', status: 'working', isCoordinator: false, specialty: '本机全栈开发、Blender 3D 建模、邮件/文件自动化与线上部署' },
+    { id: 'trae', name: 'Trae', role: '前端与 IDE 工程师', shortRole: 'IDE 前端', platform: 'Trae IDE', launchUrl: 'https://www.trae.cn/', accent: '#3be0b8', status: 'idle', isCoordinator: false, specialty: '前端界面搭建、交互精修与轻量迭代（免费积分优先）' },
+    { id: 'gemini', name: 'Gemini 网页版', role: '首席研究与知识官', shortRole: '深度研究', platform: 'Google AI Pro', launchUrl: 'https://gemini.google.com/', accent: '#58a6ff', status: 'idle', isCoordinator: false, specialty: '深度资料调研、长文档分析、竞品拆解与方案构思' },
+    { id: 'workbuddy', name: 'WorkBuddy', role: '商务协同与效率管家', shortRole: '办公协同', platform: 'WorkBuddy AI', launchUrl: '', accent: '#f5a542', status: 'unknown', isCoordinator: false, specialty: '日常办公协同、商务跟单资料整理、日程排期与表格汇总' },
+    {
+      id: 'google_media', name: 'Google 影像官', role: '视频与图片创意总监', shortRole: '视觉影像',
+      platform: 'Google Flow · Veo · Whisk · Imagen', launchUrl: 'https://labs.google/fx/tools/flow',
+      extraLinks: [
+        { label: 'Flow 视频', url: 'https://labs.google/fx/tools/flow' },
+        { label: 'Whisk 生图', url: 'https://labs.google/fx/tools/whisk' }
+      ],
+      accent: '#ff5e9c', status: 'idle', isCoordinator: false, specialty: 'AI 视频生成（Flow / Veo）、商业视觉与分镜提示词创作'
+    }
+  ];
+
+  const QUOTA_TYPE_LABELS = {
+    points: '积分', weekly: '每周额度', '5h_window': '5小时窗口',
+    daily_requests: '每日请求', generation_credits: '生成积分',
+    fast_requests: '快速请求', pro_credits: 'Pro 积分', video_credits: '视频积分', requests: '请求'
+  };
+
+  let bootDoc = null;
+  let bootRevision = 0;
+  let company = { companyName: 'Louie AI Corp', companyNote: '', employees: structuredClone(DEFAULT_EMPLOYEES), directives: [], chats: {} };
+  let quotasDoc = { is_sample: true, maintained_by: 'Muse (eggy)', updated_at: '', routing_policy: { summary: '简单任务优先免费额度，复杂任务才用付费/积分；耗尽自动避让。' }, quotas: [] };
+  let dailyDoc = { is_sample: true, date: '', run_time: '10:36', updated_at: '', summary: '', boundaries: [], checkins: [], freebies: [], expiring_alerts: [], tasks: [] };
+
+  let stageCtrl = null;
+  let selectedEmpId = '';
+  let cardPinned = false;
+  let currentMode = 'overview';
+  let busyOrchestrate = false;
+  let busyChat = false;
+  let deferredInstall = null;
+  let toastTimer = null;
+
+  function toast(msg) {
+    const el = document.getElementById('hqToast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('is-show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('is-show'), 2600);
+  }
+
+  function copyText(str, okMsg = '已复制') {
+    if (!str) return;
+    navigator.clipboard?.writeText(str).then(() => toast(okMsg)).catch(() => {
+      const ta = document.createElement('textarea');
+      ta.value = str; ta.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast(okMsg); } catch {}
+      ta.remove();
+    });
+  }
+
+  function assetUrl(p) {
+    const tag = window.LouieAssetCommit;
+    return tag ? p + '?v=' + encodeURIComponent(tag) : p;
+  }
+
+  function isPaidPlan(q) {
+    const txt = ((q?.plan || '') + ' ' + (q?.quota_type || '')).toLowerCase();
+    if (/free|免费|trial/.test(txt) && !/paid|付费|pro|plus|ultra|max|credit/.test(txt)) return false;
+    return /paid|付费|pro|plus|ultra|max|credit|积分|vip|team|enterprise/.test(txt);
+  }
+
+  function analyzeQuota(q) {
+    if (!q || typeof q !== 'object') return null;
+    const hasRem = q.remaining !== null && q.remaining !== undefined && Number.isFinite(Number(q.remaining));
+    const hasTot = q.total !== null && q.total !== undefined && Number.isFinite(Number(q.total));
+    const total = hasTot ? Number(q.total) : null;
+    const remaining = hasRem ? Number(q.remaining) : null;
+    const now = Date.now();
+    const expMs = q.expires_at ? Date.parse(q.expires_at) : NaN;
+    const msLeft = Number.isFinite(expMs) ? expMs - now : Infinity;
+    const expired = Number.isFinite(expMs) && msLeft <= 0;
+    const exhausted = q.status === 'exhausted' || expired || (hasRem && remaining <= 0);
+    const unknown = !exhausted && (!hasRem || !hasTot || q.status === 'unknown');
+    const pct = exhausted ? 0 : (unknown ? null : (total > 0 ? Math.max(0, Math.min(100, Math.round((remaining / total) * 100))) : 100));
+    const low = !exhausted && !unknown && (q.status === 'low' || (total > 0 && remaining / total <= 0.2));
+    const expiringSoon = !exhausted && Number.isFinite(msLeft) && msLeft > 0 && msLeft <= 7 * 86400 * 1000;
+    const paid = isPaidPlan(q);
+    let countdown = '';
+    if (expiringSoon) {
+      const days = Math.floor(msLeft / 86400000);
+      const hrs = Math.max(1, Math.floor((msLeft % 86400000) / 3600000));
+      countdown = days > 0 ? `剩 ${days} 天 ${hrs} 小时过期` : `仅剩 ${hrs} 小时过期`;
+    }
+    const state = exhausted ? 'exhausted' : (low ? 'low' : (expiringSoon ? 'expiring' : (unknown ? 'unknown' : 'ok')));
+    const stateLabel = exhausted ? '额度耗尽' : (low ? '低余量预警' : (expiringSoon ? '7天内过期' : (unknown ? '待查（不编数字）' : (q.status === 'idle' ? '空闲待命' : '额度健康'))));
+    return { total, remaining, pct, exhausted, unknown, low, expiringSoon, paid, countdown, state, stateLabel };
+  }
+
+  function findQuota(emp) {
+    const idL = String(emp.id || '').toLowerCase();
+    const nL = String(emp.name || '').toLowerCase().replace(/\s+/g, '');
+    return (quotasDoc.quotas || []).find(q =>
+      String(q.employee_id || '').toLowerCase() === idL ||
+      String(q.name || '').toLowerCase().replace(/\s+/g, '') === nL
+    ) || null;
+  }
+
+  function findDailyTask(emp) {
+    const idL = String(emp.id || '').toLowerCase();
+    const nL = String(emp.name || '').toLowerCase().replace(/\s+/g, '');
+    return (dailyDoc.tasks || []).find(t =>
+      String(t.employee_id || '').toLowerCase() === idL ||
+      String(t.name || '').toLowerCase().replace(/\s+/g, '') === nL
+    ) || null;
+  }
+
+  function empDirectiveTasks(empId) {
+    const list = [];
+    for (const d of (company.directives || [])) {
+      for (const t of (d.tasks || [])) {
+        if (t.employeeId === empId) list.push({ directive: d, task: t });
+      }
+    }
+    return list;
+  }
+
+  function effectiveStatus(emp) {
+    const qa = analyzeQuota(findQuota(emp));
+    if (qa?.exhausted) return 'exhausted';
+    const openTask = empDirectiveTasks(emp.id).find(x => x.task.status !== 'done');
+    if (openTask) return emp.isCoordinator ? 'orchestrating' : 'working';
+    const dt = findDailyTask(emp);
+    if (dt?.status && emp.status === 'idle') return dt.status;
+    return emp.status || 'idle';
+  }
+
+  function statusInfo(st) {
+    return ({
+      orchestrating: { label: '统筹中', color: '#f5c869' },
+      working: { label: '干活中', color: '#3ce6a5' },
+      reporting: { label: '待汇报', color: '#f5c869' },
+      idle: { label: '待命', color: '#9aa3b2' },
+      unknown: { label: '待查', color: '#94a3b8' },
+      paused: { label: '休整中', color: '#6b7280' },
+      exhausted: { label: '额度耗尽', color: '#6b7280' }
+    })[st] || { label: '待命', color: '#9aa3b2' };
+  }
+
+  function build3DPayload() {
+    return company.employees.map(emp => {
+      const st = effectiveStatus(emp);
+      const open = empDirectiveTasks(emp.id).find(x => x.task.status !== 'done');
+      const dt = findDailyTask(emp);
+      return {
+        ...emp,
+        status: st,
+        quota: findQuota(emp),
+        currentTask: open?.task?.title || dt?.current_task || ''
+      };
+    });
+  }
+
+  async function saveCompanyState(retried = false) {
+    if (!bootDoc || !bootRevision) return;
+    bootDoc.personal ??= {};
+    bootDoc.personal.aiCompany = company;
+    try {
+      const r = await fetch('/api/state', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(30000),
+        body: JSON.stringify({ revision: bootRevision, data: bootDoc })
+      });
+      const v = await r.json().catch(() => ({}));
+      if (r.ok && Number.isInteger(v.revision)) {
+        bootRevision = v.revision;
+      } else if (r.status === 409 && !retried) {
+        const fresh = await fetch('/api/bootstrap', { cache: 'no-store', signal: AbortSignal.timeout(20000) }).then(x => x.ok ? x.json() : null).catch(() => null);
+        if (fresh?.data && Number.isInteger(fresh.revision)) {
+          bootDoc = fresh.data;
+          bootRevision = fresh.revision;
+          return saveCompanyState(true);
+        }
+      }
+    } catch {}
+  }
+
+  function renderTopBar() {
+    const workingCount = company.employees.filter(e => {
+      const st = effectiveStatus(e);
+      return st === 'working' || st === 'orchestrating';
+    }).length;
+    const upd = quotasDoc.updated_at ? fmtTime(quotasDoc.updated_at) : '待同步';
+    const statsEl = document.getElementById('hqStats');
+    if (statsEl) statsEl.textContent = `${company.employees.length} 员工 · ${workingCount} 干活中 · 更新 ${upd}`;
+
+    const strip = document.getElementById('hqJumpStrip');
+    if (strip) {
+      strip.innerHTML = company.employees.map(emp => {
+        const st = effectiveStatus(emp);
+        const info = statusInfo(st);
+        const qa = analyzeQuota(findQuota(emp));
+        const dotColor = qa?.low ? '#ef4444' : info.color;
+        return `
+          <button type="button" class="hq-jump-btn ${emp.id === selectedEmpId ? 'is-active' : ''} ${qa?.exhausted ? 'is-exhausted' : ''}" data-fly-emp="${esc(emp.id)}">
+            <span class="hq-dot" style="background:${dotColor}"></span>
+            <span>${esc(emp.name)}</span>
+          </button>
+        `;
+      }).join('');
+    }
+    document.getElementById('hqBtnOverview')?.classList.toggle('is-on', currentMode === 'overview');
+    document.getElementById('hqBtnPatrol')?.classList.toggle('is-on', currentMode === 'patrol');
+    document.getElementById('hqPatrolHint')?.classList.toggle('is-show', currentMode === 'patrol');
+    document.getElementById('hqDpad')?.classList.toggle('is-show', currentMode === 'patrol');
+  }
+
+  function renderEmpCard() {
+    const card = document.getElementById('hqEmpCard');
+    const body = document.getElementById('hqEmpCardBody');
+    if (!card || !body) return;
+    const emp = company.employees.find(e => e.id === selectedEmpId);
+    if (!emp) {
+      card.classList.remove('is-open');
+      return;
+    }
+    const st = effectiveStatus(emp);
+    const stInfo = statusInfo(st);
+    const q = findQuota(emp);
+    const qa = analyzeQuota(q);
+    const dt = findDailyTask(emp);
+    const tasks = empDirectiveTasks(emp.id);
+    const openTasks = tasks.filter(x => x.task.status !== 'done');
+    const doneTasks = tasks.filter(x => x.task.status === 'done');
+    const totalTasks = tasks.length;
+    const progPct = totalTasks ? Math.round((doneTasks.length / totalTasks) * 100) : (st === 'working' || st === 'orchestrating' ? 50 : 0);
+    const doingText = openTasks[0]?.task?.title || dt?.current_task || (st === 'exhausted' ? '额度已耗尽，暂不承接新派单。' : '当前待命，可由 Muse 随时调度。');
+    const chats = (company.chats?.[emp.id] || []).slice(-10);
+
+    const links = [];
+    if (safeHref(emp.launchUrl)) links.push({ label: `打开 ${emp.name} ↗`, url: safeHref(emp.launchUrl) });
+    if (Array.isArray(emp.extraLinks)) {
+      for (const l of emp.extraLinks) {
+        const href = safeHref(l?.url);
+        if (href && !links.some(x => x.url === href)) links.push({ label: l.label + ' ↗', url: href });
+      }
+    }
+
+    body.innerHTML = `
+      <div class="hq-card-head">
+        <div class="hq-avatar" style="border-color:${esc(qa?.exhausted ? '#6b7280' : (emp.accent || '#f0c46c'))};color:${esc(qa?.exhausted ? '#9ca3af' : (emp.accent || '#f0c46c'))}">
+          ${esc(emp.name.slice(0, 2).toUpperCase())}
+        </div>
+        <div class="hq-card-title">
+          <h2>
+            ${esc(emp.name)}
+            <span class="hq-badge is-${esc(st)}">${esc(stInfo.label)}</span>
+            ${qa ? `<span class="hq-badge ${qa.paid ? 'is-paid' : 'is-free'}">${qa.paid ? '付费/积分' : '免费优先'}</span>` : ''}
+          </h2>
+          <p>${esc(emp.role)} · ${esc(emp.platform || '')}</p>
+        </div>
+        <button type="button" class="hq-close" id="hqCardClose" aria-label="关闭状态卡">×</button>
+      </div>
+
+      <div class="hq-section">
+        <div class="hq-label">
+          <span>在干什么 / 进度</span>
+          <span>${totalTasks ? `${doneTasks.length}/${totalTasks} (${progPct}%)` : stInfo.label}</span>
+        </div>
+        <p class="hq-doing">${esc(doingText)}</p>
+        ${totalTasks ? `<div class="hq-bar-track"><span class="hq-bar-fill is-gold" style="width:${progPct}%"></span></div>` : ''}
+        ${openTasks.slice(0, 3).map(({ directive, task }) => `
+          <div class="hq-task-row">
+            <div>
+              <strong>${esc(task.title)}</strong>
+              ${task.quotaNote ? `<small>${esc(task.quotaNote)}</small>` : ''}
+            </div>
+            <div style="display:flex;gap:4px">
+              ${task.readyPrompt ? `<button type="button" class="hq-mini-btn" data-copy-prompt="${esc(directive.id)}:${esc(task.id)}">复制 Prompt</button>` : ''}
+              <button type="button" class="hq-mini-btn" data-done-task="${esc(directive.id)}:${esc(task.id)}">完成</button>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="hq-section ${qa ? 'is-' + qa.state : ''}">
+        <div class="hq-label">
+          <span>剩余额度 · ${esc(q?.plan || '待查')} (${esc(QUOTA_TYPE_LABELS[q?.quota_type] || q?.quota_type || '待查')})</span>
+          <span>${qa ? esc(qa.stateLabel) : '待查'}</span>
+        </div>
+        ${qa ? `
+          <div class="hq-qnum">
+            <strong class="is-${qa.state}">${qa.remaining === null ? '待查' : esc(String(qa.remaining))} <small>/ ${qa.total === null ? '待查' : esc(String(qa.total))}</small></strong>
+            <small>${qa.pct === null ? '不编数字' : qa.pct + '%'}</small>
+          </div>
+          <div class="hq-bar-track"><span class="hq-bar-fill is-${qa.state}" style="width:${qa.pct === null ? 100 : qa.pct}%"></span></div>
+          ${qa.low ? '<span class="hq-badge is-low">⚠ 低余量（≤20%）· 建议节省或改用免费员工</span>' : ''}
+          ${qa.expiringSoon ? `<span class="hq-badge is-expiring">⏳ ${esc(qa.countdown)}</span>` : ''}
+          ${qa.exhausted ? '<span class="hq-badge is-exhausted">⛔ 额度耗尽 · Muse 自动避让</span>' : ''}
+          <div class="hq-meta-row">
+            ${q.reset_at ? `<span>重置：${esc(fmtTime(q.reset_at))}</span>` : ''}
+            <span>更新：${esc(fmtTime(q.updated_at))}</span>
+          </div>
+        ` : '<p class="hq-doing" style="color:#9b9486">暂无实测数据，等待 Muse (eggy) 同步。</p>'}
+      </div>
+
+      <div class="hq-actions-row">
+        ${links.map(l => `<a class="hq-link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>`).join('')}
+        ${!qa?.exhausted ? `
+          <button type="button" class="hq-mini-btn" data-toggle-status="${esc(emp.id)}">
+            切为 ${st === 'working' || st === 'orchestrating' ? '待命' : '干活中'}
+          </button>
+        ` : ''}
+      </div>
+
+      <details class="hq-chat-fold">
+        <summary>与 ${esc(emp.name)} 1v1 沟通 (${chats.length})</summary>
+        <div class="hq-chat-box">
+          <div class="hq-chat-msgs" id="hqCardChats">
+            ${chats.length ? chats.map(m => `<div class="hq-chat-msg ${m.role === 'user' ? 'is-user' : 'is-ai'}">${esc(m.content).replace(/\n/g, '<br>')}</div>`).join('') : '<small style="color:#938d81">直接发消息与 TA 细化方案或打磨 Prompt。</small>'}
+          </div>
+          <form class="hq-chat-input-row" data-chat-emp="${esc(emp.id)}">
+            <input name="msg" type="text" placeholder="给 ${esc(emp.name)} 发消息…" autocomplete="off" ${busyChat ? 'disabled' : ''}>
+            <button type="submit" class="hq-btn is-gold" style="min-height:33px" ${busyChat ? 'disabled' : ''}>${busyChat ? '…' : '发'}</button>
+          </form>
+        </div>
+      </details>
+    `;
+    card.classList.add('is-open');
+  }
+
+  function renderDrawer() {
+    const body = document.getElementById('hqDrawerBody');
+    if (!body) return;
+    const rows = company.employees.map(emp => ({ emp, q: findQuota(emp) }));
+    body.innerHTML = `
+      <div class="hq-section">
+        <div class="hq-label">
+          <span>⚖ 调度规则</span>
+          <span>${quotasDoc.is_sample ? '初始占位' : 'Muse 实测'} · ${esc(fmtTime(quotasDoc.updated_at))}</span>
+        </div>
+        <div style="display:flex;gap:5px;flex-wrap:wrap">
+          <span class="hq-badge is-free">简单任务 → 免费额度优先</span>
+          <span class="hq-badge is-paid">复杂任务 → 付费/积分</span>
+        </div>
+        <p class="hq-doing" style="font-size:12px;color:#cfc8ba">${esc(quotasDoc.routing_policy?.summary || '')}</p>
+        <div style="display:flex;gap:6px">
+          <button type="button" class="hq-mini-btn" id="hqRefreshState">刷新云端数据</button>
+          <a class="hq-link" href="https://me.louiehub.win/" target="_blank" rel="noopener noreferrer">回到完整个人站 ↗</a>
+        </div>
+      </div>
+
+      <div class="hq-section">
+        <div class="hq-label"><span>全员剩余额度 (${rows.length})</span><span>点击直达工位</span></div>
+        ${rows.map(({ emp, q }) => {
+          const qa = analyzeQuota(q);
+          return `
+            <div class="hq-task-row" style="cursor:pointer;${qa?.exhausted ? 'opacity:.58;filter:grayscale(.9)' : ''}" data-drawer-fly="${esc(emp.id)}">
+              <div style="flex:1;min-width:0">
+                <div style="display:flex;justify-content:space-between;gap:6px">
+                  <strong>${esc(emp.name)} <small style="font-weight:400;color:#9b9486">${esc(q?.plan || '待查')}</small></strong>
+                  <span style="font-size:11px;color:${qa?.low ? '#f87171' : (qa?.expiringSoon ? '#fbbf24' : '#cbd5e1')}">${qa ? (qa.remaining === null ? '待查' : `${qa.remaining}/${qa.total}`) : '待查'}</span>
+                </div>
+                <div class="hq-bar-track" style="margin-top:5px"><span class="hq-bar-fill is-${qa?.state || 'unknown'}" style="width:${qa ? (qa.pct === null ? 100 : qa.pct) : 100}%"></span></div>
+                ${qa?.expiringSoon ? `<small style="color:#fbbf24">⏳ ${esc(qa.countdown)}</small>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+
+      <div class="hq-section">
+        <div class="hq-label"><span>Muse (eggy) 每日战报 · ${esc(dailyDoc.date || '')}</span><span>${esc(dailyDoc.run_time || '10:36')}</span></div>
+        ${dailyDoc.summary ? `<p class="hq-doing" style="font-size:12px">${esc(dailyDoc.summary)}</p>` : ''}
+        <div style="display:flex;gap:5px;flex-wrap:wrap">
+          ${(dailyDoc.boundaries || []).map(b => `<span class="hq-badge is-free">🛡 ${esc(b)}</span>`).join('')}
+        </div>
+        ${(dailyDoc.checkins || []).map(c => `
+          <div class="hq-task-row">
+            <div>
+              <strong>${esc(c.platform)} · ${esc(c.action)}</strong>
+              <small>${esc(c.reward || '')}${c.time ? ' · ' + esc(fmtTime(c.time)) : ' · 时间待补'}</small>
+            </div>
+            <span class="hq-badge ${c.status === 'done' ? 'is-working' : 'is-idle'}">${c.status === 'done' ? '已领' : '待办'}</span>
+          </div>
+        `).join('')}
+        ${(dailyDoc.freebies || []).map(f => `
+          <div class="hq-task-row">
+            <div><strong>🎁 ${esc(f.platform)} · ${esc(f.title)}</strong><small>${esc(f.benefit || '')}</small></div>
+            ${safeHref(f.url) ? `<a class="hq-link" href="${esc(safeHref(f.url))}" target="_blank" rel="noopener noreferrer">↗</a>` : ''}
+          </div>
+        `).join('')}
+      </div>
+
+      <button type="button" class="hq-mini-btn" id="hqLogoutBtn" style="align-self:flex-start">退出登录</button>
+    `;
+  }
+
+  function showDispatchSummary(record) {
+    const el = document.getElementById('hqDispatchToast');
+    if (!el) return;
+    const empById = new Map(company.employees.map(e => [e.id, e]));
+    el.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <strong style="color:#fae0a2;font-size:13px">✦ Muse 已派单：${esc(record.title)}</strong>
+        <button type="button" class="hq-close" id="hqCloseDispatch">×</button>
+      </div>
+      <p style="margin:0;font-size:12px;color:#e5dfd2;line-height:1.5">${esc(record.museSummary)}</p>
+      <div style="display:flex;flex-direction:column;gap:5px">
+        ${(record.tasks || []).map(t => {
+          const emp = empById.get(t.employeeId);
+          return `
+            <div class="hq-task-row">
+              <div>
+                <strong>${esc(emp?.name || t.employeeId)} · ${esc(t.title)}
+                  <span class="hq-badge ${t.costTier === 'paid_complex' ? 'is-paid' : 'is-free'}" style="margin-left:4px">${t.costTier === 'paid_complex' ? '复杂·付费' : '简单·免费'}</span>
+                </strong>
+                ${t.quotaNote ? `<small>${esc(t.quotaNote)}</small>` : ''}
+              </div>
+              <div style="display:flex;gap:4px">
+                <button type="button" class="hq-mini-btn" data-fly-emp="${esc(t.employeeId)}">飞去工位</button>
+                ${t.readyPrompt ? `<button type="button" class="hq-mini-btn" data-copy-prompt="${esc(record.id)}:${esc(t.id)}">复制 Prompt</button>` : ''}
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+    el.classList.add('is-open');
+  }
+
+  async function refreshState() {
+    try {
+      const r = await fetch('/api/ai-hq/state', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (r.status === 401) { location.reload(); return; }
+      if (!r.ok) return;
+      const data = await r.json();
+      if (data?.quotas) quotasDoc = data.quotas;
+      if (data?.daily) dailyDoc = data.daily;
+      stageCtrl?.setEmployees(build3DPayload());
+      renderTopBar();
+      if (selectedEmpId) renderEmpCard();
+      renderDrawer();
+    } catch {}
+  }
+
+  async function submitDirective(text) {
+    const directive = text.trim();
+    if (!directive || busyOrchestrate) return;
+    busyOrchestrate = true;
+    const btn = document.getElementById('hqCmdBtn');
+    const inp = document.getElementById('hqCmdInput');
+    if (btn) { btn.disabled = true; btn.textContent = 'Muse 统筹中…'; }
+    if (inp) inp.disabled = true;
+    try {
+      const r = await fetch('/api/ai-hq/orchestrate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(100000),
+        body: JSON.stringify({ mode: 'dispatch', directive, companyNote: company.companyNote || '', employees: company.employees })
+      });
+      const data = await r.json();
+      if (!r.ok) throw Error(data.error || 'Muse 调度失败');
+      const assignedIds = [];
+      const tasks = (data.assignments || []).map(a => {
+        assignedIds.push(a.employeeId);
+        const emp = company.employees.find(e => e.id === a.employeeId);
+        if (emp && !emp.isCoordinator) emp.status = 'working';
+        return {
+          id: uid('task'), employeeId: a.employeeId, title: a.title, reason: a.reason || '',
+          brief: a.brief || '', readyPrompt: a.readyPrompt || '', expectedOutput: a.expectedOutput || '',
+          priority: a.priority || 'P1', complexity: a.complexity || 'simple', costTier: a.costTier || 'free_first',
+          quotaNote: a.quotaNote || '', status: 'working', output: '', updatedAt: nowIso()
+        };
+      });
+      const record = {
+        id: uid('dir'), title: data.directiveTitle || directive.slice(0, 20), directive,
+        createdAt: nowIso(), museSummary: data.answer || '', workflow: data.workflow || [],
+        provider: data.provider || 'DeepSeek', status: 'active', tasks
+      };
+      company.directives.unshift(record);
+      if (company.directives.length > 40) company.directives.length = 40;
+      if (inp) inp.value = '';
+      stageCtrl?.setEmployees(build3DPayload());
+      if (currentMode !== 'overview') stageCtrl?.focusView('overview');
+      setTimeout(() => stageCtrl?.fireDispatchBeams(assignedIds), 220);
+      showDispatchSummary(record);
+      renderTopBar();
+      if (selectedEmpId) renderEmpCard();
+      void saveCompanyState();
+      toast(`Muse 已按额度规则派单给 ${assignedIds.length} 位员工`);
+    } catch (err) {
+      toast(err.message || '调度失败，请稍后重试');
+    } finally {
+      busyOrchestrate = false;
+      if (btn) { btn.disabled = false; btn.textContent = '✦ 派单'; }
+      if (inp) inp.disabled = false;
+    }
+  }
+
+  async function sendChat(empId, msg) {
+    const text = msg.trim();
+    if (!text || busyChat) return;
+    const emp = company.employees.find(e => e.id === empId);
+    if (!emp) return;
+    company.chats ??= {};
+    company.chats[empId] ??= [];
+    const history = company.chats[empId].slice(-8).map(m => ({ role: m.role, content: m.content }));
+    company.chats[empId].push({ role: 'user', content: text, at: nowIso() });
+    busyChat = true;
+    renderEmpCard();
+    try {
+      const r = await fetch('/api/ai-hq/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(90000),
+        body: JSON.stringify({ employee: emp, history, tasks: empDirectiveTasks(empId).map(x => x.task), message: text })
+      });
+      const data = await r.json();
+      if (!r.ok) throw Error(data.error || '回复失败');
+      company.chats[empId].push({ role: 'assistant', content: data.answer, readyPrompt: data.readyPrompt || '', at: nowIso() });
+      if (company.chats[empId].length > 24) company.chats[empId] = company.chats[empId].slice(-24);
+      void saveCompanyState();
+    } catch (err) {
+      company.chats[empId].push({ role: 'assistant', content: '（' + (err.message || '请求失败') + '）', at: nowIso() });
+    } finally {
+      busyChat = false;
+      renderEmpCard();
+      const box = document.getElementById('hqCardChats');
+      if (box) box.scrollTop = box.scrollHeight;
+    }
+  }
+
+  function flyToEmployee(empId, pin = true) {
+    selectedEmpId = empId;
+    cardPinned = pin;
+    stageCtrl?.selectEmployee(empId, true);
+    renderTopBar();
+    renderEmpCard();
+  }
+
+  // Global event delegation
+  document.addEventListener('click', e => {
+    const fly = e.target.closest('[data-fly-emp]');
+    if (fly) { flyToEmployee(fly.dataset.flyEmp, true); return; }
+
+    const dfly = e.target.closest('[data-drawer-fly]');
+    if (dfly) {
+      document.getElementById('hqDrawer')?.classList.remove('is-open');
+      flyToEmployee(dfly.dataset.drawerFly, true);
+      return;
+    }
+
+    const modeBtn = e.target.closest('[data-mode]');
+    if (modeBtn) {
+      const next = modeBtn.dataset.mode;
+      currentMode = next;
+      stageCtrl?.setMode(next);
+      renderTopBar();
+      return;
+    }
+
+    if (e.target.id === 'hqCardClose') {
+      selectedEmpId = '';
+      cardPinned = false;
+      stageCtrl?.selectEmployee('', false);
+      renderTopBar();
+      renderEmpCard();
+      return;
+    }
+
+    if (e.target.id === 'hqCloseDispatch') {
+      document.getElementById('hqDispatchToast')?.classList.remove('is-open');
+      return;
+    }
+
+    if (e.target.id === 'hqBtnDrawer') {
+      renderDrawer();
+      document.getElementById('hqDrawer')?.classList.add('is-open');
+      return;
+    }
+    if (e.target.id === 'hqDrawerClose' || e.target.id === 'hqDrawer') {
+      document.getElementById('hqDrawer')?.classList.remove('is-open');
+      return;
+    }
+
+    if (e.target.id === 'hqRefreshState') {
+      toast('正在同步最新额度与日报…');
+      void refreshState();
+      return;
+    }
+
+    if (e.target.id === 'hqLogoutBtn') {
+      fetch('/auth/logout', { method: 'POST', signal: AbortSignal.timeout(15000) }).finally(() => location.reload());
+      return;
+    }
+
+    if (e.target.id === 'hqBtnInstall') {
+      if (deferredInstall) {
+        deferredInstall.prompt();
+        deferredInstall.userChoice.finally(() => {
+          deferredInstall = null;
+          document.getElementById('hqBtnInstall').hidden = true;
+        });
+      } else {
+        toast('Safari：点「共享 → 添加到主屏幕 / 添加到程序坞」；Chrome：点地址栏右侧安装图标');
+      }
+      return;
+    }
+
+    const cp = e.target.closest('[data-copy-prompt]');
+    if (cp) {
+      const [did, tid] = cp.dataset.copyPrompt.split(':');
+      const task = (company.directives || []).find(d => d.id === did)?.tasks?.find(t => t.id === tid);
+      if (task?.readyPrompt) copyText(task.readyPrompt, '专属执行 Prompt 已复制');
+      return;
+    }
+
+    const dt = e.target.closest('[data-done-task]');
+    if (dt) {
+      const [did, tid] = dt.dataset.doneTask.split(':');
+      const task = (company.directives || []).find(d => d.id === did)?.tasks?.find(t => t.id === tid);
+      if (task) {
+        task.status = 'done'; task.updatedAt = nowIso();
+        stageCtrl?.setEmployees(build3DPayload());
+        renderTopBar(); renderEmpCard();
+        void saveCompanyState();
+        toast('任务已标记完成');
+      }
+      return;
+    }
+
+    const ts = e.target.closest('[data-toggle-status]');
+    if (ts) {
+      const emp = company.employees.find(x => x.id === ts.dataset.toggleStatus);
+      if (emp) {
+        const cur = effectiveStatus(emp);
+        emp.status = (cur === 'working' || cur === 'orchestrating') ? 'idle' : (emp.isCoordinator ? 'orchestrating' : 'working');
+        stageCtrl?.setEmployees(build3DPayload());
+        renderTopBar(); renderEmpCard();
+        void saveCompanyState();
+      }
+    }
+  });
+
+  document.addEventListener('submit', e => {
+    if (e.target.id === 'hqCmdForm') {
+      e.preventDefault();
+      const inp = document.getElementById('hqCmdInput');
+      if (inp) submitDirective(inp.value);
+      return;
+    }
+    if (e.target.dataset.chatEmp) {
+      e.preventDefault();
+      const inp = e.target.querySelector('input[name="msg"]');
+      if (inp?.value.trim()) {
+        const val = inp.value; inp.value = '';
+        sendChat(e.target.dataset.chatEmp, val);
+      }
+    }
+  });
+
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      document.getElementById('hqDrawer')?.classList.remove('is-open');
+      if (selectedEmpId) {
+        selectedEmpId = ''; cardPinned = false;
+        stageCtrl?.selectEmployee('', false);
+        renderTopBar(); renderEmpCard();
+      }
+    }
+  });
+
+  // Mobile touch D-pad bindings (dispatches synthetic key events to 3D engine)
+  document.querySelectorAll('#hqDpad button[data-key]').forEach(btn => {
+    const code = btn.dataset.key;
+    const press = () => window.dispatchEvent(new KeyboardEvent('keydown', { code }));
+    const rel = () => window.dispatchEvent(new KeyboardEvent('keyup', { code }));
+    btn.addEventListener('pointerdown', e => { e.preventDefault(); press(); });
+    btn.addEventListener('pointerup', rel);
+    btn.addEventListener('pointercancel', rel);
+    btn.addEventListener('pointerleave', rel);
+  });
+
+  // PWA install prompt + Service Worker registration
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    deferredInstall = e;
+    const b = document.getElementById('hqBtnInstall');
+    if (b) b.hidden = false;
+  });
+  window.addEventListener('appinstalled', () => {
+    deferredInstall = null;
+    const b = document.getElementById('hqBtnInstall');
+    if (b) b.hidden = true;
+    toast('已安装「AI 总部」桌面/主屏应用！');
+  });
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+  }
+
+  // Bootstrap data + mount 3D office
+  async function init() {
+    try {
+      const [bootRes, stateRes] = await Promise.all([
+        fetch('/api/bootstrap', { cache: 'no-store', signal: AbortSignal.timeout(20000) }).then(r => r.ok ? r.json() : null).catch(() => null),
+        fetch('/api/ai-hq/state', { cache: 'no-store', signal: AbortSignal.timeout(15000) }).then(r => r.ok ? r.json() : null).catch(() => null)
+      ]);
+      if (bootRes?.data) {
+        bootDoc = bootRes.data;
+        bootRevision = bootRes.revision || 0;
+        const saved = bootDoc.personal?.aiCompany;
+        if (saved && Array.isArray(saved.employees) && saved.employees.length) {
+          company = {
+            companyName: saved.companyName || 'Louie AI Corp',
+            companyNote: saved.companyNote || '',
+            employees: saved.employees,
+            directives: Array.isArray(saved.directives) ? saved.directives : [],
+            chats: saved.chats || {}
+          };
+        }
+      }
+      if (stateRes?.quotas) quotasDoc = stateRes.quotas;
+      if (stateRes?.daily) dailyDoc = stateRes.daily;
+    } catch {}
+
+    renderTopBar();
+    const mountEl = document.getElementById('hqStage');
+    if (!window.LouieAiHq3D) {
+      mountEl.innerHTML = '<div class="aihq-loader"><span>3D 引擎未加载，请刷新重试。</span></div>';
+      return;
+    }
+    stageCtrl = window.LouieAiHq3D.mount(mountEl, {
+      modelUrl: assetUrl('/ai-hq-assets/hq-office.glb'),
+      employees: build3DPayload(),
+      initialMode: 'overview',
+      onSelect: empId => {
+        selectedEmpId = empId;
+        cardPinned = true;
+        renderTopBar();
+        renderEmpCard();
+      },
+      onProximity: empId => {
+        if (empId) {
+          selectedEmpId = empId;
+          cardPinned = false;
+          renderTopBar();
+          renderEmpCard();
+        } else if (!cardPinned) {
+          selectedEmpId = '';
+          renderTopBar();
+          renderEmpCard();
+        }
+      },
+      onModeChange: m => {
+        currentMode = m;
+        renderTopBar();
+      }
+    });
+
+    // Periodic silent refresh every 60s so eggy's 10:36 push reflects automatically
+    setInterval(() => { if (!document.hidden) void refreshState(); }, 60000);
+  }
+
+  void init();
+})();

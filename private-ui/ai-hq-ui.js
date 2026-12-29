@@ -1759,9 +1759,10 @@
             </div>
             <div class="aihq-cam-bar" role="group" aria-label="视角切换">
               <button type="button" class="${cameraMode === 'overview' ? 'is-active' : ''}" data-aihq-view="overview">全局俯瞰</button>
+              <button type="button" class="${cameraMode === 'patrol' ? 'is-active' : ''}" data-aihq-view="patrol">老板巡视</button>
               <button type="button" class="${cameraMode === 'muse' ? 'is-active' : ''}" data-aihq-view="muse">Muse 中控</button>
-              <button type="button" class="${cameraMode === 'patrol' ? 'is-active' : ''}" data-aihq-view="patrol">环绕巡检</button>
               <button type="button" data-aihq-view="fullscreen" title="全屏切换">全屏</button>
+              <a class="aihq-standalone-link" href="https://ai.louiehub.win/" target="_blank" rel="noopener noreferrer" title="打开独立全屏 PWA 应用">独立 App ↗</a>
             </div>
           </div>
 
@@ -1802,6 +1803,19 @@
           selectedEmpId = empId;
           activeTab = 'employee';
           renderInspector();
+        },
+        onProximity: empId => {
+          if (empId && empId !== selectedEmpId) {
+            selectedEmpId = empId;
+            activeTab = 'employee';
+            renderInspector();
+          }
+        },
+        onModeChange: m => {
+          cameraMode = m;
+          document.querySelectorAll('#aihqShell [data-aihq-view]').forEach(b => {
+            if (b.dataset.aihqView !== 'fullscreen') b.classList.toggle('is-active', b.dataset.aihqView === m);
+          });
         },
         onReady: () => {
           stageCtrl?.selectEmployee(selectedEmpId, false);
@@ -1937,6 +1951,12 @@
     .aihq-tag-dot{width:7px;height:7px;border-radius:50%;flex:none}
     .aihq-tag.is-active .aihq-tag-dot{box-shadow:0 0 8px currentColor}
     .aihq-tag-role{color:#a8a296;font-size:10.5px}
+    .aihq-tag-status{font-size:10px;padding:1px 5px;border-radius:5px;background:#ffffff12;color:#c7c0b4}
+    .aihq-tag-status.is-working{background:#10b98128;color:#6ee7b7}
+    .aihq-tag-status.is-orchestrating{background:#f0c46c2a;color:#f7d991}
+    .aihq-tag-status.is-exhausted{background:#6b728030;color:#d1d5db}
+    .aihq-standalone-link{display:inline-flex;align-items:center;padding:4px 9px;border-radius:8px;background:#f0c46c22;border:1px solid #f0c46c55;color:#fae0a2;font-size:11.5px;font-weight:600;text-decoration:none;white-space:nowrap}
+    .aihq-standalone-link:hover{background:#f0c46c38}
     .aihq-tag-exp{padding:1px 5px;border-radius:5px;background:#f59e0b2e;border:1px solid #f59e0b88;color:#fcd34d;font-size:10px;font-weight:700}
     .aihq-tag-task{max-width:110px;overflow:hidden;text-overflow:ellipsis;padding:1px 5px;border-radius:5px;background:#f0c46c1c;color:#f4d38a;font-size:10px}
     .aihq-tag-qbar{display:block;height:3.5px;border-radius:999px;background:#ffffff1c;overflow:hidden;min-width:86px}

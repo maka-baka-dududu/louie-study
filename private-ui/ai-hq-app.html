@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#0e0f13">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="AI 总部">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>AI 总部</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/ai-hq-icon-192.png">
+  <link rel="apple-touch-icon" sizes="192x192" href="/ai-hq-icon-192.png">
+  <style>
+    *,*::before,*::after{box-sizing:border-box}
+    html,body{margin:0;padding:0;width:100%;height:100%;height:100dvh;overflow:hidden;background:#0e0f13;color:#f3ede0;font:13.5px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Helvetica Neue",sans-serif;-webkit-font-smoothing:antialiased}
+    #hqApp{position:relative;width:100%;height:100%;overflow:hidden;background:#0f1014}
+    #hqStage{position:absolute;inset:0;width:100%;height:100%}
+    .aihq-loader{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#e8c474;font-size:13px;background:radial-gradient(circle at 50% 45%,#1b1c24,#0e0f13 72%);z-index:40}
+    .aihq-loader-ring{width:36px;height:36px;border-radius:50%;border:2px solid #d6b26a33;border-top-color:#f0c46c;animation:hqSpin .9s linear infinite}
+    @keyframes hqSpin{to{transform:rotate(360deg)}}
+
+    /* 3D Floating Nameplate */
+    .aihq-tag{position:absolute;top:0;left:0;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:5px 9px;border-radius:11px;background:#13151ce0;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid #ffffff24;color:#f5efe2;font-size:11.5px;line-height:1.2;white-space:nowrap;cursor:pointer;box-shadow:0 8px 22px #00000060;transition:border-color .18s,background .18s,box-shadow .18s,opacity .18s}
+    .aihq-tag-top{display:flex;align-items:center;gap:5px}
+    .aihq-tag:hover{border-color:#f0c46c99;background:#1c1d24f5}
+    .aihq-tag.is-muse{border-color:#f0c46c88;background:#221c12eb}
+    .aihq-tag.is-selected{border-color:#f5cf7a;box-shadow:0 0 0 2px #f5cf7a44,0 10px 26px #00000080;background:#241e15f5}
+    .aihq-tag.is-low-quota{border-color:#ef4444aa;box-shadow:0 0 12px #ef444438}
+    .aihq-tag.is-expiring-quota{border-color:#f59e0baa;box-shadow:0 0 12px #f59e0b38}
+    .aihq-tag.is-exhausted{opacity:.56;filter:grayscale(.9);border-color:#6b728066}
+    .aihq-tag-dot{width:7px;height:7px;border-radius:50%;flex:none}
+    .aihq-tag.is-active .aihq-tag-dot{box-shadow:0 0 9px currentColor}
+    .aihq-tag-status{font-size:10px;padding:1px 5px;border-radius:5px;background:#ffffff12;color:#c7c0b4}
+    .aihq-tag-status.is-working{background:#10b98128;color:#6ee7b7}
+    .aihq-tag-status.is-orchestrating{background:#f0c46c2a;color:#f7d991}
+    .aihq-tag-status.is-exhausted{background:#6b728030;color:#d1d5db}
+    .aihq-tag-exp{padding:1px 5px;border-radius:5px;background:#f59e0b30;border:1px solid #f59e0b88;color:#fde68a;font-size:10px;font-weight:700}
+    .aihq-tag-qbar{display:block;height:3.5px;border-radius:999px;background:#ffffff1c;overflow:hidden;min-width:84px}
+    .aihq-tag-qbar i{display:block;height:100%;border-radius:999px;transition:width .3s}
+    .aihq-tag-qbar i.is-ok{background:linear-gradient(90deg,#2ec98a,#63f2bb)}
+    .aihq-tag-qbar i.is-low{background:linear-gradient(90deg,#dc2626,#f87171)}
+    .aihq-tag-qbar i.is-expiring{background:linear-gradient(90deg,#d97706,#fcd34d)}
+    .aihq-tag-qbar i.is-unknown{background:repeating-linear-gradient(90deg,#64748b 0 6px,#334155 6px 12px)}
+    .aihq-tag-qbar i.is-exhausted{background:#6b7280}
+
+    /* 1. Top Status Bar */
+    .hq-topbar{position:fixed;top:max(12px,env(safe-area-inset-top));left:max(14px,env(safe-area-inset-left));right:max(14px,env(safe-area-inset-right));z-index:30;display:flex;align-items:center;justify-content:space-between;gap:10px;pointer-events:none;flex-wrap:wrap}
+    .hq-pill-group{pointer-events:auto;display:flex;align-items:center;gap:8px;padding:6px 12px;border-radius:14px;background:#13141ad9;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid #d6b26a2e;box-shadow:0 10px 28px #00000048}
+    .hq-brand{gap:9px}
+    .hq-brand img{width:24px;height:24px;border-radius:7px;display:block}
+    .hq-brand strong{font-size:14px;letter-spacing:.2px;color:#faf4e6}
+    .hq-brand-meta{font-size:11.5px;color:#a9a295;white-space:nowrap}
+
+    .hq-jump-strip{pointer-events:auto;display:flex;align-items:center;gap:4px;padding:4px 6px;border-radius:14px;background:#13141ad4;backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border:1px solid #ffffff16;box-shadow:0 10px 28px #00000040;overflow-x:auto;max-width:100%;scrollbar-width:none}
+    .hq-jump-strip::-webkit-scrollbar{display:none}
+    .hq-jump-btn{display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border-radius:9px;border:1px solid transparent;background:transparent;color:#d6cfc1;font:inherit;font-size:12px;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
+    .hq-jump-btn:hover{background:#ffffff10;color:#fff}
+    .hq-jump-btn.is-active{background:#f0c46c22;border-color:#f0c46c55;color:#fae0a2;font-weight:600}
+    .hq-jump-btn.is-exhausted{opacity:.52;filter:grayscale(.9)}
+    .hq-dot{width:6.5px;height:6.5px;border-radius:50%;flex:none}
+
+    .hq-controls{padding:4px;gap:4px}
+    .hq-btn{min-height:31px;padding:4px 11px;border-radius:9px;border:1px solid transparent;background:transparent;color:#d1cabd;font:inherit;font-size:12px;font-weight:550;cursor:pointer;white-space:nowrap;transition:background .15s,border-color .15s,color .15s}
+    .hq-btn:hover{background:#ffffff10;color:#fff}
+    .hq-btn.is-on{background:#f0c46c26;border-color:#f0c46c60;color:#fae0a2}
+    .hq-btn.is-gold{background:linear-gradient(135deg,#e3bf72,#ba8f3e);color:#17130d;border-color:#dfba6c;font-weight:650}
+    .hq-btn.is-gold:hover{filter:brightness(1.07)}
+
+    .hq-patrol-hint{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 54px);left:50%;transform:translateX(-50%);z-index:26;padding:5px 12px;border-radius:999px;background:#13141ad6;backdrop-filter:blur(10px);border:1px solid #f0c46c40;color:#f3d58e;font-size:11.5px;pointer-events:none;opacity:0;transition:opacity .25s}
+    .hq-patrol-hint.is-show{opacity:1}
+
+    /* 2. Floating Employee Status Card (Auto-popup on proximity or click) */
+    .hq-card{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 58px);right:max(14px,env(safe-area-inset-right));z-index:32;width:min(368px,calc(100vw - 28px));max-height:calc(100dvh - 156px);display:flex;flex-direction:column;border-radius:18px;background:#13151ce8;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid #d6b26a3c;box-shadow:0 22px 54px #00000072;overflow:hidden;transform:translateX(16px);opacity:0;pointer-events:none;transition:transform .22s cubic-bezier(.16,1,.3,1),opacity .2s}
+    .hq-card.is-open{transform:translateX(0);opacity:1;pointer-events:auto}
+    .hq-card-scroll{overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:11px;scrollbar-width:thin}
+    .hq-card-head{display:flex;align-items:flex-start;gap:10px}
+    .hq-avatar{width:40px;height:40px;border-radius:12px;border:1.5px solid;display:flex;align-items:center;justify-content:center;font-weight:750;font-size:13.5px;background:#0d0e12;flex:none}
+    .hq-card-title{flex:1;min-width:0}
+    .hq-card-title h2{margin:0;font-size:16px;color:#faf4e6;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .hq-card-title p{margin:2px 0 0;font-size:11.5px;color:#a9a295}
+    .hq-close{width:28px;height:28px;border-radius:8px;border:1px solid #ffffff16;background:#ffffff08;color:#c7c0b4;font-size:17px;line-height:1;cursor:pointer;flex:none}
+    .hq-close:hover{background:#ffffff18;color:#fff}
+
+    .hq-badge{display:inline-flex;align-items:center;padding:2px 7px;border-radius:6px;font-size:10.5px;font-weight:650;white-space:nowrap}
+    .hq-badge.is-working{background:#10b98126;border:1px solid #34d39955;color:#6ee7b7}
+    .hq-badge.is-orchestrating{background:#f0c46c26;border:1px solid #f0c46c55;color:#fae0a2}
+    .hq-badge.is-idle,.hq-badge.is-unknown{background:#64748b28;border:1px solid #94a3b844;color:#cbd5e1}
+    .hq-badge.is-exhausted{background:#6b72802e;border:1px solid #6b728066;color:#d1d5db}
+    .hq-badge.is-free{background:#10b98120;border:1px solid #34d39948;color:#6ee7b7}
+    .hq-badge.is-paid{background:#f59e0b20;border:1px solid #f0c46c50;color:#fcd34d}
+    .hq-badge.is-low{background:#ef444428;border:1px solid #ef444466;color:#fca5a5}
+    .hq-badge.is-expiring{background:#f59e0b2c;border:1px solid #f59e0b88;color:#fde68a}
+
+    .hq-section{padding:10px 11px;border-radius:12px;background:#0e1016b8;border:1px solid #ffffff12;display:flex;flex-direction:column;gap:6px}
+    .hq-section.is-low{border-color:#ef444466;background:#1d1114d6}
+    .hq-section.is-expiring{border-color:#f59e0b66;background:#1d170fd6}
+    .hq-section.is-exhausted{opacity:.72;filter:grayscale(.85)}
+    .hq-label{font-size:11px;color:#9b9486;display:flex;align-items:center;justify-content:space-between;gap:6px}
+    .hq-doing{margin:0;font-size:12.5px;line-height:1.55;color:#f1eadc}
+    .hq-bar-track{height:7px;border-radius:999px;background:#ffffff16;overflow:hidden}
+    .hq-bar-fill{display:block;height:100%;border-radius:999px;transition:width .3s}
+    .hq-bar-fill.is-ok{background:linear-gradient(90deg,#2bb982,#5ef2ba)}
+    .hq-bar-fill.is-gold{background:linear-gradient(90deg,#e0b965,#3ce6a5)}
+    .hq-bar-fill.is-low{background:linear-gradient(90deg,#dc2626,#f87171)}
+    .hq-bar-fill.is-expiring{background:linear-gradient(90deg,#d97706,#fcd34d)}
+    .hq-bar-fill.is-unknown{background:repeating-linear-gradient(90deg,#64748b 0 8px,#334155 8px 16px)}
+    .hq-bar-fill.is-exhausted{background:#6b7280}
+    .hq-qnum{display:flex;align-items:baseline;justify-content:space-between;font-variant-numeric:tabular-nums}
+    .hq-qnum strong{font-size:15px;color:#faf4e6}
+    .hq-qnum strong.is-low{color:#f87171}
+    .hq-qnum strong.is-expiring{color:#fbbf24}
+    .hq-qnum strong.is-exhausted{color:#9ca3af}
+    .hq-qnum small{font-size:11px;color:#9b9486}
+    .hq-meta-row{display:flex;flex-wrap:wrap;gap:8px;font-size:10.5px;color:#938d81}
+
+    .hq-task-row{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;padding:7px 8px;border-radius:9px;background:#151720;border:1px solid #ffffff10}
+    .hq-task-row strong{display:block;font-size:12px;color:#f3ece0}
+    .hq-task-row small{display:block;font-size:11px;color:#a59e91;margin-top:2px}
+    .hq-mini-btn{padding:3px 8px;border-radius:7px;border:1px solid #ffffff1c;background:#ffffff0a;color:#e0d9cb;font:inherit;font-size:11px;cursor:pointer;white-space:nowrap}
+    .hq-mini-btn:hover{border-color:#f0c46c66;color:#fae0a2}
+
+    .hq-actions-row{display:flex;gap:6px;flex-wrap:wrap}
+    .hq-link{display:inline-flex;align-items:center;padding:5px 10px;border-radius:8px;background:#f0c46c1e;border:1px solid #f0c46c4a;color:#f7d991;font-size:11.5px;text-decoration:none}
+    .hq-link:hover{background:#f0c46c34}
+
+    .hq-chat-fold summary{cursor:pointer;font-size:12px;color:#e5c884;user-select:none}
+    .hq-chat-box{margin-top:8px;display:flex;flex-direction:column;gap:7px}
+    .hq-chat-msgs{max-height:170px;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+    .hq-chat-msg{padding:7px 9px;border-radius:9px;font-size:11.5px;line-height:1.55}
+    .hq-chat-msg.is-user{background:#241e14;border:1px solid #f0c46c30}
+    .hq-chat-msg.is-ai{background:#12141c;border:1px solid #ffffff14}
+    .hq-chat-input-row{display:flex;gap:6px}
+    .hq-chat-input-row input{flex:1;min-width:0;height:33px;padding:0 10px;border-radius:8px;border:1px solid #ffffff20;background:#0b0c10;color:#f5efe2;font:inherit;font-size:12px}
+
+    /* 3. Bottom CEO Command Bar */
+    .hq-cmdwrap{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;width:min(760px,calc(100vw - 24px));display:flex;flex-direction:column;gap:8px;pointer-events:none}
+    .hq-dispatch-toast{pointer-events:auto;padding:10px 13px;border-radius:14px;background:#171612f2;backdrop-filter:blur(14px);border:1px solid #f0c46c55;box-shadow:0 16px 38px #00000072;display:none;flex-direction:column;gap:7px;max-height:38dvh;overflow-y:auto}
+    .hq-dispatch-toast.is-open{display:flex}
+    .hq-cmdbar{pointer-events:auto;display:flex;align-items:center;gap:8px;padding:7px 8px 7px 12px;border-radius:16px;background:#13141ae6;backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid #d6b26a40;box-shadow:0 16px 40px #00000066}
+    .hq-cmd-tag{flex:none;font-size:11px;font-weight:700;padding:4px 8px;border-radius:8px;background:#f0c46c22;color:#f6d68c;border:1px solid #f0c46c4a}
+    .hq-cmdbar input{flex:1;min-width:0;height:36px;padding:0 10px;border:0;background:transparent;color:#faf4e6;font:inherit;font-size:13.5px}
+    .hq-cmdbar input:focus{outline:none}
+    .hq-cmdbar input::placeholder{color:#8c8579}
+
+    /* On-demand Drawer for Full Quotas & Eggy Daily Report */
+    .hq-drawer{position:fixed;inset:0;z-index:50;display:none;justify-content:flex-end;background:#00000066;backdrop-filter:blur(4px)}
+    .hq-drawer.is-open{display:flex}
+    .hq-drawer-panel{width:min(430px,100vw);height:100%;background:#121319;border-left:1px solid #d6b26a30;display:flex;flex-direction:column;overflow:hidden}
+    .hq-drawer-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #ffffff12}
+    .hq-drawer-head h3{margin:0;font-size:15px;color:#fae0a2}
+    .hq-drawer-body{flex:1;overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:12px}
+
+    /* Mobile touch D-pad for Boss Patrol */
+    .hq-dpad{position:fixed;left:16px;bottom:84px;z-index:28;display:none;grid-template-columns:repeat(3,40px);grid-template-rows:repeat(3,40px);gap:4px}
+    @media(pointer:coarse){.hq-dpad.is-show{display:grid}}
+    .hq-dpad button{border-radius:10px;border:1px solid #f0c46c44;background:#13141ad6;color:#f5d58c;font-size:15px;touch-action:none}
+    .hq-dpad button:active{background:#f0c46c38}
+
+    .hq-toast{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 56px);left:50%;transform:translateX(-50%);z-index:60;padding:8px 14px;border-radius:10px;background:#1e1a13f2;border:1px solid #f0c46c66;color:#fae4ae;font-size:12.5px;box-shadow:0 12px 28px #00000070;opacity:0;pointer-events:none;transition:opacity .2s}
+    .hq-toast.is-show{opacity:1}
+
+    @media(max-width:760px){
+      .hq-brand-meta,.hq-cmd-tag{display:none}
+      .hq-topbar{gap:6px}
+      .hq-jump-strip{order:3;width:100%}
+      .hq-card{top:auto;bottom:78px;left:12px;right:12px;width:auto;max-height:54dvh}
+    }
+  </style>
+</head>
+<body>
+  <div id="hqApp">
+    <div id="hqStage"></div>
+
+    <header class="hq-topbar">
+      <div class="hq-pill-group hq-brand">
+        <img src="/ai-hq-icon-192.png" alt="AI 总部">
+        <strong>AI 总部</strong>
+        <span class="hq-brand-meta" id="hqStats">加载中…</span>
+      </div>
+
+      <nav class="hq-jump-strip" id="hqJumpStrip" aria-label="飞到员工工位"></nav>
+
+      <div class="hq-pill-group hq-controls">
+        <button type="button" class="hq-btn is-on" id="hqBtnOverview" data-mode="overview">全局俯瞰</button>
+        <button type="button" class="hq-btn" id="hqBtnPatrol" data-mode="patrol">老板巡视</button>
+        <button type="button" class="hq-btn" id="hqBtnDrawer">额度·日报</button>
+        <button type="button" class="hq-btn is-gold" id="hqBtnInstall" hidden>安装 App</button>
+      </div>
+    </header>
+
+    <div class="hq-patrol-hint" id="hqPatrolHint">WASD / 方向键自由走动 · 鼠标拖拽环顾 · 走到工位前自动弹出状态卡</div>
+
+    <section class="hq-card" id="hqEmpCard" aria-live="polite">
+      <div class="hq-card-scroll" id="hqEmpCardBody"></div>
+    </section>
+
+    <div class="hq-dpad" id="hqDpad" aria-label="触屏移动控制">
+      <span></span><button type="button" data-key="KeyW">↑</button><span></span>
+      <button type="button" data-key="KeyA">←</button><button type="button" data-key="KeyS">↓</button><button type="button" data-key="KeyD">→</button>
+    </div>
+
+    <div class="hq-cmdwrap">
+      <div class="hq-dispatch-toast" id="hqDispatchToast"></div>
+      <form class="hq-cmdbar" id="hqCmdForm">
+        <span class="hq-cmd-tag">Muse 统筹</span>
+        <input id="hqCmdInput" type="text" maxlength="1200" autocomplete="off" placeholder="下达总裁指令给 Muse（简单任务优先免费额度，复杂才动用付费/积分）…">
+        <button type="submit" class="hq-btn is-gold" id="hqCmdBtn">✦ 派单</button>
+      </form>
+    </div>
+
+    <div class="hq-drawer" id="hqDrawer" role="dialog" aria-modal="true" aria-label="额度与每日战报">
+      <div class="hq-drawer-panel">
+        <div class="hq-drawer-head">
+          <h3>额度台账 &amp; Muse 每日战报</h3>
+          <button type="button" class="hq-close" id="hqDrawerClose" aria-label="关闭">×</button>
+        </div>
+        <div class="hq-drawer-body" id="hqDrawerBody"></div>
+      </div>
+    </div>
+
+    <div class="hq-toast" id="hqToast" role="status"></div>
+  </div>
+  <script src="ai-hq-3d.js"></script>
+  <script src="ai-hq-app.js"></script>
+</body>
+</html>
