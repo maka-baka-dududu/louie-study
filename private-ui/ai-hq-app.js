@@ -609,7 +609,7 @@
     }
 
     if (e.target.id === 'hqLogoutBtn') {
-      fetch('/auth/logout', { method: 'POST', signal: AbortSignal.timeout(15000) }).finally(() => location.reload());
+      fetch('/auth/logout', { method: 'POST', signal: AbortSignal.timeout(15000) }).finally(() => location.replace('/?logged_out=1'));
       return;
     }
 
