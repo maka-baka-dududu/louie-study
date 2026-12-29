@@ -50,7 +50,7 @@
   let stageCtrl = null;
   let selectedEmpId = '';
   let cardPinned = false;
-  let currentMode = 'overview';
+  let currentMode = 'patrol';
   let busyOrchestrate = false;
   let busyChat = false;
   let deferredInstall = null;
@@ -211,7 +211,23 @@
     } catch {}
   }
 
+  const hideUI = document.getElementById('hqHide');
+  function setImmersion(on) {
+    document.getElementById('hqApp').classList.toggle('no-ui', on);
+    hideUI.setAttribute('aria-pressed', String(on));
+    hideUI.querySelector('span').textContent = on ? '显示菜单' : '沉浸巡视';
+  }
+  hideUI.addEventListener('click', () => setImmersion(hideUI.getAttribute('aria-pressed') !== 'true'));
+  window.addEventListener('keydown', e => {
+    if (currentMode !== 'patrol' || e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
+        e.target?.closest?.('input,textarea,[contenteditable]') || document.querySelector('#hqDrawer.is-open')) return;
+    if (e.code === 'KeyH') hideUI.click();
+    if (e.key === 'Escape') setImmersion(false);
+  });
+
   function renderTopBar() {
+    hideUI.hidden = currentMode !== 'patrol';
+    if (hideUI.hidden) setImmersion(false);
     const workingCount = company.employees.filter(e => {
       const st = effectiveStatus(e);
       return st === 'working' || st === 'orchestrating';
@@ -219,7 +235,7 @@
     const latest = [!dailyDoc.is_sample && dailyDoc.updated_at, !quotasDoc.is_sample && quotasDoc.updated_at].filter(Boolean).sort((a,b) => Date.parse(b)-Date.parse(a))[0];
     const upd = latest ? fmtTime(latest) : '待同步';
     const statsEl = document.getElementById('hqStats');
-    if (statsEl) statsEl.textContent = `${company.employees.length} 员工 · ${workingCount} 干活中 · 更新 ${upd}`;
+    if (statsEl) statsEl.textContent = !latest ? `${company.employees.length} 个工位 · 待同步` : `${company.employees.length} 员工 · ${workingCount} 干活中 · 更新 ${upd}`;
 
     const strip = document.getElementById('hqJumpStrip');
     if (strip) {
@@ -511,7 +527,6 @@
       if (company.directives.length > 40) company.directives.length = 40;
       if (inp) inp.value = '';
       stageCtrl?.setEmployees(build3DPayload());
-      if (currentMode !== 'overview') stageCtrl?.focusView('overview');
       setTimeout(() => stageCtrl?.fireDispatchBeams(assignedIds), 220);
       showDispatchSummary(record);
       renderTopBar();
@@ -762,7 +777,7 @@
     stageCtrl = window.LouieAiHq3D.mount(mountEl, {
       modelUrl: assetUrl('/ai-hq-assets/hq-office.glb'),
       employees: build3DPayload(),
-      initialMode: 'overview',
+      initialMode: 'patrol',
       onSelect: empId => {
         selectedEmpId = empId;
         cardPinned = false;
@@ -774,18 +789,6 @@
         cardPinned = true;
         renderTopBar();
         renderEmpCard();
-      },
-      onProximity: empId => {
-        if (empId) {
-          selectedEmpId = empId;
-          cardPinned = false;
-          renderTopBar();
-          renderEmpCard();
-        } else if (!cardPinned) {
-          selectedEmpId = '';
-          renderTopBar();
-          renderEmpCard();
-        }
       },
       onModeChange: m => {
         currentMode = m;

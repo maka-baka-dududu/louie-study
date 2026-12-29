@@ -72,7 +72,7 @@
     .hq-patrol-hint{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 54px);left:50%;transform:translateX(-50%);z-index:26;padding:5px 12px;border-radius:999px;background:#13141ad6;backdrop-filter:blur(10px);border:1px solid #f0c46c40;color:#f3d58e;font-size:11.5px;pointer-events:none;opacity:0;transition:opacity .25s}
     .hq-patrol-hint.is-show{opacity:1}
 
-    /* 2. Floating Employee Status Card (Auto-popup on proximity or click) */
+    /* 2. Floating Employee Status Card (Explicit details action) */
     .hq-card{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 58px);right:max(14px,env(safe-area-inset-right));z-index:32;width:min(368px,calc(100vw - 28px));max-height:calc(100dvh - 156px);display:flex;flex-direction:column;border-radius:18px;background:#13151ce8;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid #d6b26a3c;box-shadow:0 22px 54px #00000072;overflow:hidden;transform:translateX(16px);opacity:0;pointer-events:none;transition:transform .22s cubic-bezier(.16,1,.3,1),opacity .2s}
     .hq-card.is-open{transform:translateX(0);opacity:1;pointer-events:auto}
     .hq-card-scroll{overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:11px;scrollbar-width:thin}
@@ -174,6 +174,77 @@
     .hq-patrol-hint{display:none}
     .hq-jump-strip{flex-shrink:0}
     }
+    /* White glass controls leave the floor visible at standing height. */
+    #hqApp {background:#e5ecef}
+    .aihq-loader {background:#f1f5f5;color:#345059}
+    .aihq-loader-ring {border-color:#34505922;border-top-color:#345059}
+    .hq-topbar {gap:12px;flex-wrap:nowrap}
+    .hq-pill-group,.hq-jump-strip,.hq-cmdbar,.hq-patrol-hint,.hq-hide,.hq-dpad button {
+      border:1px solid #fff9;border-radius:13px;color:#354852;
+      background:#fffffff0;box-shadow:0 3px 18px #20323f17,0 1px 3px #2832391c;
+      backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px)
+    }
+    .hq-brand,.hq-controls{flex:none}
+    .hq-brand {height:43px}
+    .hq-brand strong {color:#152d3b}
+    .hq-brand-meta {color:#64737d;font-size:11px}
+    .hq-jump-strip {min-width:0;min-height:43px;gap:1px}
+    .hq-jump-btn {color:#384a56;padding:6px 9px}
+    .hq-jump-btn.is-active,.hq-jump-btn:hover,.hq-controls .hq-btn:hover {background:#e8f0f1;color:#1b4753;border-color:transparent}
+    .hq-controls .hq-btn{font-size:12px;min-height:33px;color:#3f515a}
+    .hq-controls .hq-btn.is-on, .hq-cmdbar .hq-btn.is-gold, .hq-dpad button:active {
+      background:#244c55;color:white;border-color:#254852
+    }
+    .hq-cmdbar .hq-btn.is-gold:hover{background:#153841}
+    .hq-cmdbar .hq-btn.is-gold{height:35px;min-width:74px;font-size:13px}
+    .hq-cmdbar input{color:#1b3541}
+    .hq-cmdbar input::placeholder {color:#77878b}
+    .hq-cmd-tag {background:#e6f1ef;color:#28575b;border:none;font-size:12px;padding:5px 10px}
+    .hq-cmdwrap {width:min(600px,calc(100vw - 24px));bottom:max(21px,env(safe-area-inset-bottom))}
+    .hq-patrol-hint {top:auto;left:21px;bottom:max(26px,env(safe-area-inset-bottom));transform:none;padding:9px 14px;color:#41515e;border-radius:11px;font-size:12px}
+    .hq-patrol-hint b {font:600 12px system-ui;letter-spacing:1px}
+    .hq-hide {position:fixed;right:20px;bottom:max(26px,env(safe-area-inset-bottom));z-index:34;padding:9px 13px;cursor:pointer;display:flex;align-items:center;gap:7px;font:500 12px system-ui}
+    .hq-hide[hidden]{display:none}
+    .hq-hide:hover {color:#16535e;background:white}
+    .hq-hide svg {width:16px;height:16px}
+    .no-ui .hq-topbar,.no-ui .hq-cmdwrap,.no-ui .hq-patrol-hint {display:none}
+    .no-ui .hq-hide {opacity:.45}
+    .no-ui .hq-hide:hover,.no-ui .hq-hide:focus {opacity:1}
+    .hq-dpad button {border-radius:10px}
+    @media(max-width:1260px) {
+      .hq-patrol-hint{left:50%;transform:translateX(-50%);bottom:89px}
+      .hq-brand-meta{display:none}
+      .hq-jump-btn{padding:6px}
+    }
+    @media(max-width:920px){
+      .hq-topbar{flex-wrap:wrap;gap:7px}
+      .hq-jump-strip{order:3;width:100%;flex-shrink:0;min-height:36px}
+      .hq-brand {height:38px}
+      .hq-patrol-hint{display:none}
+      .hq-hide{bottom:88px;right:14px}
+      .no-ui .hq-hide{bottom:max(18px,env(safe-area-inset-bottom))}
+    }
+    @media(max-width:620px){
+      .hq-topbar{top:max(9px,env(safe-area-inset-top));left:9px;right:9px;gap:6px}
+      .hq-brand{padding:3px 6px;gap:4px;font-size:12px}
+      .hq-brand strong{font-size:12px}
+      .hq-brand img{width:18px;height:18px}
+      .hq-controls{flex:1;min-width:0;gap:0;padding:2px;justify-content:space-around}
+      .hq-controls .hq-btn{font-size:11.5px;padding:4px 6px;min-height:32px}
+      .hq-jump-strip {padding:1px 5px}
+      .hq-jump-btn{font-size:11px}
+      .hq-cmdwrap {bottom:max(11px,env(safe-area-inset-bottom))}
+      .hq-cmdbar {gap:4px;padding:4px}
+      .hq-cmdbar input {font-size:13px}
+      .hq-cmdbar .hq-btn.is-gold{min-width:55px}
+      .hq-hide{bottom:72px}
+    }
+    @media(max-height:525px) {
+      .hq-topbar{top:6px}
+      .hq-cmdwrap,.hq-patrol-hint {display:none}
+      .hq-hide,.hq-dpad{bottom:12px}
+      .hq-jump-strip{display:none}
+    }
     </style>
 </head>
 <body>
@@ -190,16 +261,20 @@
       <nav class="hq-jump-strip" id="hqJumpStrip" aria-label="飞到员工工位"></nav>
 
       <div class="hq-pill-group hq-controls">
-        <button type="button" class="hq-btn is-on" id="hqBtnOverview" data-mode="overview">全局俯瞰</button>
-        <button type="button" class="hq-btn" id="hqBtnPatrol" data-mode="patrol">老板巡视</button>
-        <button type="button" class="hq-btn" id="hqWall" data-mode="wall">总裁室 · 监控墙</button>
+        <button type="button" class="hq-btn" id="hqBtnOverview" data-mode="overview">全局俯瞰</button>
+        <button type="button" class="hq-btn is-on" id="hqBtnPatrol" data-mode="patrol">老板巡视</button>
+        <button type="button" class="hq-btn" id="hqWall" title="总裁室监控墙" data-mode="wall">监控墙</button>
         <button type="button" class="hq-btn" id="hqBtnDrawer" >额度·日报</button>
         <button type="button" class="hq-btn is-gold" id="hqBtnInstall" hidden>安装 App</button>
       </div>
     </header>
 
-    <div class="hq-patrol-hint" id="hqPatrolHint">WASD / 方向键自由走动 · 鼠标拖拽环顾 · 靠近座椅查看屏幕</div>
+    <div class="hq-patrol-hint" id="hqPatrolHint"><b>WASD</b> 移动　拖动环顾　点击员工看屏幕</div>
 
+    <button type="button" id="hqHide" class="hq-hide" aria-pressed="false" title="切换沉浸模式 (H)">
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg>
+      <span>沉浸巡视</span>
+    </button>
     <section class="hq-card" id="hqEmpCard" aria-live="polite">
       <div class="hq-card-scroll" id="hqEmpCardBody"></div>
     </section>
@@ -213,8 +288,8 @@
       <div class="hq-dispatch-toast" id="hqDispatchToast"></div>
       <form class="hq-cmdbar" id="hqCmdForm">
         <span class="hq-cmd-tag">Muse 统筹</span>
-        <input id="hqCmdInput" type="text" maxlength="1200" autocomplete="off" placeholder="下达总裁指令给 Muse（简单任务优先免费额度，复杂才动用付费/积分）…">
-        <button type="submit" class="hq-btn is-gold" id="hqCmdBtn">✦ 派单</button>
+        <input id="hqCmdInput" type="text" maxlength="1200" autocomplete="off" placeholder="给团队下达任务…">
+        <button type="submit" class="hq-btn is-gold" id="hqCmdBtn">派单</button>
       </form>
     </div>
 

@@ -1,3 +1,4 @@
+import {furnish} from "./interior.mjs";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -5,7 +6,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 function createStudioEnv(renderer) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   const env = new THREE.Scene();
-  env.background = new THREE.Color(0x16171d);
+  env.background = new THREE.Color(0xadbac2);
   const panel = (pos, size, color, intensity) => {
     const m = new THREE.Mesh(
       new THREE.PlaneGeometry(size[0], size[1]),
@@ -18,10 +19,10 @@ function createStudioEnv(renderer) {
     m.lookAt(0, 0, 0);
     env.add(m);
   };
-  panel([4, 7, 5], [8, 5], 0xfff0d6, 2.8);
-  panel([-6, 5, 4], [6, 4], 0xa8c8ff, 1.8);
-  panel([0, 6, -7], [9, 4], 0xf2c97d, 2.1);
-  panel([0, -4, 0], [14, 14], 0x24211e, 0.6);
+  panel([4, 7, 5], [8, 5], 0xfff6e6, 2.6);
+  panel([-6, 5, 4], [6, 4], 0xe0ecff, 2.5);
+  panel([0, 6, -7], [9, 4], 0xfffbf1, 2.2);
+  panel([0, -4, 0], [14, 14], 0xafafaa, 0.92);
   const tex = pmrem.fromScene(env, 0.03, 0.1, 30).texture;
   env.traverse((o) => {
     if (o.geometry) o.geometry.dispose();
@@ -75,8 +76,6 @@ const STATUS_META = {
 function mount(container, options = {}) {
   const onSelect =
     typeof options.onSelect === "function" ? options.onSelect : () => {};
-  const onProximity =
-    typeof options.onProximity === "function" ? options.onProximity : () => {};
   const onModeChange =
     typeof options.onModeChange === "function"
       ? options.onModeChange
@@ -132,43 +131,51 @@ function mount(container, options = {}) {
 
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.18;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = .99;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
 
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0x15212b);
-  scene.fog = new THREE.FogExp2(0x15212b, 0.009);
+  scene.background = new THREE.Color(0xebf3f9);
+  scene.fog = new THREE.Fog(0xe8f3fb, 12, 76);
   const envTex = createStudioEnv(renderer);
   scene.environment = envTex;
-  scene.environmentIntensity = 0.84;
+  scene.environmentIntensity = 0.86;
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.035, 100);
-  camera.position.set(0, 8.9, 12.8);
+  camera.position.set(0, 1.65, 8.08);
 
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.dampingFactor = 0.075;
   controls.minDistance = 2.4;
-  controls.maxDistance = 58.0;
+  controls.maxDistance = 78.0;
   controls.maxPolarAngle = Math.PI * 0.47;
   controls.minPolarAngle = 0.22;
   controls.target.set(0, 0.85, 0.05);
   controls.autoRotate = false;
   controls.autoRotateSpeed = 0.65;
 
-  // Studio lighting
-  const hemi = new THREE.HemisphereLight(0xdce8ff, 0x2a231c, 0.78);
+  // Warm ceiling bounce and cool daylight from the curtain wall
+  const hemi = new THREE.HemisphereLight(0xfff8f1, 0xf2ede5, 1.14);
   scene.add(hemi);
+  const daylight = new THREE.DirectionalLight(0xe1eeff, .53);
+  daylight.position.set(5,3,-3);
+  scene.add(daylight);
+  const wash = new THREE.PointLight(0xfff3db,2.2,4,1.8);
+  wash.position.set(0,2.68,-.93);
+  scene.add(wash);
 
-  const keyLight = new THREE.DirectionalLight(0xfff1dc, 2.15);
-  keyLight.position.set(5.5, 11.5, 8.5);
+  const keyLight = new THREE.DirectionalLight(0xfff9ed, 1.22);
+  keyLight.position.set(-4, 12, 2.5);
   keyLight.castShadow = true;
-  keyLight.shadow.mapSize.set(1024, 1024);
+  const shadowSize=container.clientWidth<820?1024:2048;
+  keyLight.shadow.mapSize.set(shadowSize, shadowSize);
+  keyLight.shadow.radius=4;
   keyLight.shadow.camera.near = 2;
   keyLight.shadow.camera.far = 30;
-  const d = 11;
+  const d = 12;
   Object.assign(keyLight.shadow.camera, {
     left: -d,
     right: d,
@@ -187,29 +194,30 @@ function mount(container, options = {}) {
     seats = new Map(),
     keys = new Set();
   let list = options.employees || [],
-    mode = "overview",
+    mode = options.initialMode === "overview" ? "overview" : "patrol",
     focus = "",
     tween,
     yaw = 0,
-    pitch = -0.17,
+    pitch = -0.095,
     drag,
-    lastNear,
     disposed = false,
     frame,
     previous = 0;
   const signals = [];
-  const eye = new V(0, 1.61, 5.98);
+  // Only translate this standing eye from movement input. A screen view
+  // leaves both the eye and look angles untouched until the user returns.
+  const eye = new V(0, 1.65, 8.08);
   const ray = new THREE.Raycaster();
   const ui = document.createElement("div");
   ui.style.cssText =
-    "position:absolute;bottom:12%;left:50%;transform:translateX(-50%);display:flex;gap:8px;white-space:nowrap;z-index:4";
+    "position:absolute;bottom:max(12%,82px);left:50%;transform:translateX(-50%);display:flex;gap:8px;white-space:nowrap;z-index:4";
   container.append(ui);
   function button(text, action, host = ui) {
     const el = document.createElement("button");
     el.type = "button";
     el.textContent = text;
     el.style.cssText =
-      "background:#12212ef5;border:1px solid #ceae7666;color:#ffdfa0;padding:9px 14px;border-radius:12px;cursor:pointer;pointer-events:auto;font:600 13px system-ui";
+      "background:#fffffff2;box-shadow:0 3px 16px #20323f24;border:1px solid #dee6e7;color:#20434b;padding:9px 14px;border-radius:12px;cursor:pointer;pointer-events:auto;font:600 13px system-ui";
     el.onclick = action;
     host.append(el);
     return el;
@@ -311,11 +319,11 @@ function mount(container, options = {}) {
     );
     r.tex.needsUpdate = true;
     r.label.textContent = name + " · " + meta.label;
-    r.label.style.borderColor = accent;
+    r.label.style.borderBottom = "3px solid "+accent;
     const plate = r.plate.image.getContext("2d");
-    plate.fillStyle = "#172634";
+    plate.fillStyle = "#eff3f5";
     plate.fillRect(0, 0, 480, 144);
-    plate.fillStyle = accent;
+    plate.fillStyle = "#233b47";
     plate.font = "bold 62px system-ui";
     plate.textAlign = "center";
     plate.fillText(name, 240, 94, 440);
@@ -335,6 +343,7 @@ function mount(container, options = {}) {
   }
   function rebuild() {
     if (!templates.size) return;
+    model.getObjectByName("Supply").visible = list.length<8;
     const cols = Math.max(3, Math.ceil(Math.sqrt(list.length * 1.25))),
       rows = Math.ceil(list.length / cols);
     const width = Math.min(4.92 / cols, 4.45 / rows);
@@ -383,7 +392,7 @@ function mount(container, options = {}) {
           : [-5.1, -1.95, 1.95, 5.1];
       const row = Math.floor(i / columns.length);
       const x = columns[i % columns.length],
-        z = list.length > 8 ? -0.48 + 2.55 * row : 0.45 + 3.28 * row;
+        z = list.length > 8 ? .3 + 2.7 * row : .35 + 3.48 * row;
       r.root.scale.x = list.length > 12 ? 0.88 : 1;
       r.root.position.set(x, 0, z);
       r.wall.position.set(
@@ -413,8 +422,9 @@ function mount(container, options = {}) {
         r.signature = signature;
       }
     });
+    interior?.update(seats);
     renderer.shadowMap.needsUpdate = true;
-    if (focus && !seats.has(focus)) setMode("overview");
+    if (focus && !seats.has(focus)) setMode("patrol");
   }
   function pose() {
     const a = camera.aspect;
@@ -446,12 +456,21 @@ function mount(container, options = {}) {
           ),
       ];
     const k = Math.max(1, 1.37 / a);
-    return [new V(0, 13 * k, 14 * k), new V(0, 0.36, 0.32)];
+    return [new V(0, 15 * k, 16.9 * k), new V(0, 0.36, 1.5)];
   }
   function move(instant = false) {
+    const a = camera.aspect;
+    camera.fov = mode === "overview" ? 40 :
+      mode === "wall" ? Math.max(60, 2 * Math.atan(.74 / a) * 180 / Math.PI) :
+      mode === "monitor" ? 54 :
+      THREE.MathUtils.clamp(2 * Math.atan(.98 / a) * 180 / Math.PI, 60, 94);
+    
     const [end, target] = pose();
     if (model) {
       model.getObjectByName("Envelope").visible = mode !== "overview";
+      scene.fog.near=mode==="overview"?80:12
+      scene.fog.far=mode==="overview"?100:76
+      scene.background.set(mode==="overview"?0xc6d1d9:0xebf3f9)
       model.getObjectByName("CEO").visible = mode !== "wall";
     }
     controls.enabled = mode === "overview";
@@ -476,28 +495,23 @@ function mount(container, options = {}) {
     }
     for (const [id, r] of seats) {
       r.worker.visible = id !== focus;
-      r.label.hidden = !!focus || mode === "wall";
+      r.label.hidden = mode !== "overview";
     }
     tools();
   }
   function setMode(m) {
+    if (m === "patrol" && mode === "patrol") return;
     focus = "";
     mode = m === "wall" || m === "patrol" ? m : "overview";
-    camera.fov =
-      mode === "overview"
-        ? 40
-        : mode === "wall"
-          ? Math.max(60, (2 * Math.atan(0.74 / camera.aspect) * 180) / Math.PI)
-          : 58;
     move();
     onModeChange(mode);
-    onProximity(null);
+
   }
   function inspect(id) {
     if (!seats.has(id)) return;
     focus = id;
     mode = "monitor";
-    camera.fov = 54;
+
     move();
     onModeChange(mode);
     onSelect(id);
@@ -514,11 +528,6 @@ function mount(container, options = {}) {
       h = container.clientHeight || 1;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    if (mode === "wall")
-      camera.fov = Math.max(
-        60,
-        (2 * Math.atan(0.74 / camera.aspect) * 180) / Math.PI,
-      );
     move(true);
   }
   const observer = new ResizeObserver(resize);
@@ -526,12 +535,16 @@ function mount(container, options = {}) {
   listen(window, "keydown", (e) => {
     if (e.target?.closest?.("input,textarea,[contenteditable]")) return;
     if (e.code === "Escape" && (mode === "wall" || focus)) setMode("patrol");
-    if (mode === "patrol") keys.add(e.code);
+    if (mode === "patrol") {
+      if (e.code.startsWith("Arrow")) e.preventDefault();
+      keys.add(e.code);
+    }
   });
   listen(window, "keyup", (e) => keys.delete(e.code));
   listen(window, "blur", () => keys.clear());
   listen(canvas, "pointerdown", (e) => {
     drag = { x: e.clientX, y: e.clientY, dist: 0 };
+    if (!e.isPrimary) { drag=null; return; }
     if (mode === "overview" && tween) tween = null;
     if (mode === "patrol") canvas.setPointerCapture(e.pointerId);
   });
@@ -549,7 +562,7 @@ function mount(container, options = {}) {
   });
   listen(canvas, "pointercancel", () => (drag = null));
   listen(canvas, "pointerup", (e) => {
-    const click = drag && drag.dist < 7;
+    const click = drag && drag.dist+Math.hypot(e.clientX-drag.x,e.clientY-drag.y) < 6 && e.button===0;
     drag = null;
     if (!click || focus) return;
     const rect = canvas.getBoundingClientRect();
@@ -560,10 +573,11 @@ function mount(container, options = {}) {
       },
       camera,
     );
-    const hit = ray.intersectObjects(
-      [...seats.values()].flatMap((r) => [r.root, r.wall]),
-      true,
-    )[0];
+    // Ignore the cutaway ceiling, but never select somebody behind a solid wall.
+    const hit = ray.intersectObjects(scene.children, true).find(({object})=>{
+      for(let node=object;node;node=node.parent) if(!node.visible)return false;
+      return object.isMesh && !object.material.transparent
+    });
     let obj = hit?.object;
     while (obj && !obj.userData.emp) obj = obj.parent;
     if (obj) inspect(obj.userData.emp);
@@ -577,19 +591,17 @@ function mount(container, options = {}) {
       (dt * (held("ShiftLeft", "ShiftRight") ? 4.3 : 2.65)) /
       Math.max(1, Math.hypot(f, s));
     function blocked(x, z) {
-      if (Math.abs(x) > 7.62 || z < -5.86 || z > 6.18) return true;
-      if (
-        (Math.abs(z + 2) < 0.21 && Math.abs(x) > 1.7) ||
-        (z < -1.8 && Math.abs(x) < 0.26)
-      )
-        return true;
-      if (
-        z < -2.37 &&
-        (x > 5.56 ||
-          (x > 1.69 && x < 5.44 && z > -4.85 && z < -2.69) ||
-          (x < -1.56 && x > -6.46 && z > -5.68 && z < -2.58))
-      )
-        return true;
+      if (Math.abs(x) > 7.56 || z < -5.79 || z > 8.34) return true;
+      const ax=Math.abs(x);
+      if (Math.abs(z+2)<.24 && (ax<1.74 || ax>2.82))return true;
+      if (ax<1.69 && z> -2.12 && z< -1.23) return true;
+      if (z< -1.8 && ax<.31) return true;
+      if (z< -2.37 && (x>5.56 ||
+           (x>1.69 && x<5.44 && z> -4.85 && z< -2.69) ||
+           (x< -1.56 && x> -6.46 && z> -5.68 && z< -2.58)))return true;
+      if(list.length<8 && x>4.13 && x<6.64 && Math.abs(z-3.79)<.68)return true;
+      if (ax>6.8 && z> -1.9 && z<7.95) return true;
+      if (ax>3.65 && z>7.7) return true;
       for (const { root } of seats.values()) {
         const p = root.position;
         if (
@@ -606,20 +618,6 @@ function mount(container, options = {}) {
     if (!blocked(eye.x, z)) eye.z = z;
     camera.position.copy(eye);
     camera.rotation.set(pitch, yaw, 0, "YXZ");
-    let near = null,
-      d = 1.38;
-    for (const [id, r] of seats) {
-      const p = r.root.position,
-        dist = Math.hypot(p.x - eye.x, p.z + 0.47 - eye.z);
-      if (dist < d && eye.z > p.z) {
-        near = id;
-        d = dist;
-      }
-    }
-    if (near !== lastNear) {
-      lastNear = near;
-      if (near && (f || s)) inspect(near);
-    }
   }
   function animate(now) {
     frame = requestAnimationFrame(animate);
@@ -657,12 +655,11 @@ function mount(container, options = {}) {
         : 0.009 * Math.sin(t * 1.55);
       r.left.rotation.x = (off ? -1.56 : busy ? -0.225 : -0.14) + typing;
       r.right.rotation.x = (off ? -1.56 : busy ? -0.225 : -0.14) - typing;
-      if (focus || mode === "wall") continue;
+      if (mode !== "overview") continue;
       const pt = r.root.position.clone().add(new V(0, 1.89, 0.5));
-      const far = mode === "patrol" && pt.distanceTo(camera.position) > 5;
+
       pt.project(camera);
       r.label.hidden =
-        far ||
         Math.abs(pt.z) > 1 ||
         (camera.aspect < 0.8 && mode === "overview");
       if (!r.label.hidden) {
@@ -689,7 +686,7 @@ function mount(container, options = {}) {
       o.material?.dispose();
     });
   }
-  let model;
+  let model,interior;
   resize();
   new GLTFLoader().load(
     modelUrl,
@@ -699,10 +696,11 @@ function mount(container, options = {}) {
         return;
       }
       model = g.scene;
+      interior=furnish(model);
       model.traverse((o) => {
         if (o.isMesh) {
           o.castShadow =
-            !o.material.transparent && o.parent.name !== "Envelope";
+            !o.material.transparent && !o.isInstancedMesh && o.parent.name !== "Envelope" && o.material.name!=="lamp" && o.material.name!=="down";
           o.receiveShadow = true;
         }
         if (o.name.startsWith("Station_")) {
@@ -711,43 +709,31 @@ function mount(container, options = {}) {
         }
       });
       scene.add(model);
-      const signText = (title, x, z, y, w, h) => {
-        const texture = surface(1024, 160),
-          ctx = texture.image.getContext("2d");
-        ctx.fillStyle = "#182e37";
-        ctx.fillRect(0, 0, 1024, 160);
-        ctx.fillStyle = "#e5c48c";
-        ctx.fillRect(0, 0, 14, 160);
-        ctx.font = "600 70px system-ui";
-        ctx.textAlign = "center";
-        ctx.fillText(title, 512, 106, 954);
-        return panel(w, h, x, y, z, model, texture);
-      };
-      signText(
-        "01     /     BOARDROOM     会议室",
-        -4.94,
-        -1.956,
-        2.25,
-        2.62,
-        0.41,
-      );
-      signText(
-        "02     /     PRESIDENT     总裁室",
-        4.94,
-        -1.956,
-        2.25,
-        2.62,
-        0.41,
-      );
-      signText(
-        "LOUIE      /      AI   HEADQUARTERS",
-        0,
-        6.49,
-        1.68,
-        5.25,
-        0.82,
-      ).rotation.y = Math.PI;
-
+      function plaque(primary, secondary, x,z,y,w,h, large=false) {
+        const texture=surface(1024,384),g=texture.image.getContext("2d")
+        if (!large) {
+          g.fillStyle="#fafaf9";g.fillRect(0,0,1024,384)
+          g.fillStyle="#648989";g.fillRect(0,0,18,384)
+        }
+        g.textAlign="center"
+        g.fillStyle="#293f4d"
+        g.shadowColor="#2d364444"
+        g.shadowOffsetY=large?9:0
+        g.shadowBlur=large?9:0
+        g.font=large?"600 205px Helvetica Neue,Arial":"600 149px system-ui"
+        g.fillText(primary,512,216,970)
+        g.shadowBlur=0;g.shadowOffsetY=0
+        g.fillStyle="#48616c"
+        g.font=large?"600 48px Arial":"500 62px Arial"
+        g.fillText(secondary,512,329,936)
+        const badge=panel(w,h,x,y,z,model,texture)
+        badge.material.transparent=large
+        return badge
+      }
+      plaque("会 议 室","01    /    BOARDROOM",-3.671,-1.966,1.67,1.062,.398)
+      plaque("总 裁 室","02    /    PRESIDENT",3.671,-1.966,1.67,1.062,.398)
+      plaque("L O U I E","A I    H E A D Q U A R T E R S",0,-1.81,1.773,2.25,.844,true)
+      plaque("L O U I E","A I    H E A D Q U A R T E R S",0,8.6,1.74,2.36,.883,true).rotation.y=Math.PI
       for (const o of templates.values()) {
         o.removeFromParent();
         o.visible = true;
@@ -816,6 +802,7 @@ function mount(container, options = {}) {
       signals.forEach(release);
       for (const r of seats.values()) freeSeat(r);
       for (const o of templates.values()) release(o);
+      interior?.dispose();
       if (model) release(model);
       envTex.dispose();
       renderer.dispose();

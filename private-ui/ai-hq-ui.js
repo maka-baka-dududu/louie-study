@@ -155,7 +155,7 @@
   let selectedEmpId = 'muse';
   let activeTab = 'employee'; // 'employee' | 'muse' | 'quotas' | 'roster'
   let activeDirectiveId = '';
-  let cameraMode = 'overview';
+  let cameraMode = 'patrol';
   let isOrchestrating = false;
   let isSummarizing = false;
   let chattingEmpId = '';
@@ -1356,7 +1356,7 @@
     if (muse) muse.status = 'orchestrating';
     sync3D();
     updateDirectiveBarBusy(true);
-    stageCtrl?.focusView('muse');
+    if (cameraMode !== 'patrol') stageCtrl?.focusView('muse');
 
     try {
       const res = await fetch('/api/ai-hq/orchestrate', {
@@ -1417,7 +1417,7 @@
       if (input) input.value = '';
       persistCompany();
       renderInspector();
-      stageCtrl?.focusView('overview');
+      if (cameraMode !== 'patrol') stageCtrl?.focusView('overview');
       setTimeout(() => stageCtrl?.fireDispatchBeams(assignedIds), 240);
       window.toast?.(`Muse 已按额度规则派单给 ${assignedIds.length} 位 AI 员工！`);
     } catch (err) {
@@ -1435,7 +1435,7 @@
     if (!d || isSummarizing) return;
     isSummarizing = true;
     renderInspector();
-    stageCtrl?.focusView('muse');
+    if (cameraMode !== 'patrol') stageCtrl?.focusView('muse');
     try {
       const empById = new Map(co.employees.map(e => [e.id, e.name]));
       const res = await fetch('/api/ai-hq/orchestrate', {
@@ -1648,7 +1648,7 @@
       if (btn.dataset.replayBeams) {
         const d = co.directives.find(x => x.id === btn.dataset.replayBeams);
         if (d) {
-          stageCtrl?.focusView('overview');
+          if (cameraMode !== 'patrol') stageCtrl?.focusView('overview');
           setTimeout(() => stageCtrl?.fireDispatchBeams((d.tasks || []).map(t => t.employeeId)), 200);
         }
         return;
@@ -1748,6 +1748,7 @@
     const view = document.querySelector('#view');
     const co = ensureCompanyData();
     destroyStage();
+    cameraMode = "patrol";
     document.body.classList.add('aihq-page');
     const crumb = document.querySelector('#crumb');
     if (crumb) crumb.textContent = 'AI 总部 · Muse 统筹控制台';
@@ -1802,19 +1803,13 @@
       if (page !== 'aiHq' || !mountEl?.isConnected) return;
       floorTimer = setInterval(() => { if (!document.hidden) void fetchQuotas(true, true); }, 30000);
       stageCtrl = engine.mount(mountEl, {
+        initialMode: "patrol",
         modelUrl: assetUrl('/ai-hq-assets/hq-office.glb'),
         employees: build3DEmployeePayload(ensureCompanyData()),
         onSelect: empId => {
           selectedEmpId = empId;
           activeTab = 'employee';
           renderInspector();
-        },
-        onProximity: empId => {
-          if (empId && empId !== selectedEmpId) {
-            selectedEmpId = empId;
-            activeTab = 'employee';
-            renderInspector();
-          }
         },
         onModeChange: m => {
           cameraMode = m;
