@@ -80,7 +80,7 @@ def bm_box(sx, sy, sz, bevel=0.0, segs=2, center=(0, 0, 0)):
     bmesh.ops.create_cube(bm, size=1.0)
     bmesh.ops.scale(bm, vec=(sx, sy, sz), verts=bm.verts)
     if bevel > 0:
-        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=segs, affect="EDGES", clamp_overlap=True)
+        bmesh.ops.bevel(bm, geom=list(bm.verts)+list(bm.edges), offset=bevel, segments=segs, profile=.5, affect="EDGES", clamp_overlap=True)
     if center != (0, 0, 0):
         bmesh.ops.translate(bm, vec=center, verts=bm.verts)
     return bm
@@ -587,27 +587,29 @@ def build_all():
     import random
     rand = random.Random(352)
     palette = dict(
-        plaster='f8f7f3', ceiling='e6e6e4', tile='dcdedc', carpet='a6b1b5',
-        shell='f2f3f2', ceramic='fcfbf7', stone='e8e5df', snow='ffffff',
-        ash='ddd0b9', oak='cfb393', walnut='967156', mesh='41515e',
-        film='e2eeef', divider='c1cccf', alloy='9da7ac', aluminum='c7ced0',
-        trim='6d7779', graphite='424d53', slate='314453', ink='182126',
+        plaster='e4d7c1', ceiling='d0c5b6', tile='c7b79f', carpet='788582',
+        bronze='b18e5d', cacao='473128', moss='27493f', onyx='252725', flax='d4b994',
+        limestone='e2cfad', cove='ffdda2', saddle='b16d42', weave='738177',
+        shell='d8cdbc', ceramic='ece0cb', stone='d3c6ae', snow='ffffff',
+        ash='b3885f', oak='c69a70', walnut='825233', mesh='344843',
+        film='e2eeef', divider='73857b', alloy='82705c', aluminum='ac9982',
+        trim='413a31', graphite='424d53', slate='314453', ink='182126',
         glass='abcdd6', lamp='fff9ed', down='fff5dd', sky='e2eef6', shadow='737c7f',
         fern='23563d', leaf='437644', spring='789844', olive='637e46',
         navy='304865', turquoise='3d8f87', sienna='b66950', memo='fae695', peach='f7b9ad',
-        soil='453933', paper='fafaf6', cup='e8ecee', textile='c5cbc8', jade='36786d')
+        soil='453933', paper='fafaf6', cup='e8ecee', textile='d7bb96', jade='36786d')
     for name,h in palette.items():
         c=hex_rgb(h)
         rough=dict(alloy=.34,aluminum=.33,tile=.32,glass=.12,ceramic=.22,cup=.26,carpet=.94,mesh=.92,ceiling=.8)
-        M[name]=make_mat(name,c,rough.get(name,.56),metallic=.53 if name in ['aluminum','alloy'] else 0,
-            emission=c,emission_strength=dict(lamp=3.2,down=2.6,sky=.85).get(name,0),alpha=dict(glass=.085,film=.45).get(name,1))
+        M[name]=make_mat(name,c,rough.get(name,.56),metallic=.78 if name=='bronze' else .53 if name in ['aluminum','alloy'] else 0,
+            emission=c,emission_strength=dict(lamp=2,down=2,cove=1.3,sky=.85).get(name,0),alpha=dict(glass=.085,film=.45).get(name,1))
     M['brass']=M['alloy']
     M['chair_leather']=M['mesh']
     M['desk_frame']=M['graphite']
     parent=add_empty('Atrium')
 
     def b(m,x,z,y,w,d,h,r=0,angle=0):
-        return create_mesh_obj(m,bm_box(w,d,h,r,2 if r>.009 else 1),M[m],(x,-z,y),(0,0,angle),parent=parent,smooth=False)
+        return create_mesh_obj(m,bm_box(w,d,h,r,5 if r>.068 else 2 if r>.009 else 1),M[m],(x,-z,y),(0,0,angle),parent=parent,smooth=False)
     def cyl(m,x,z,y,r,h,top=None,n=16):
         return create_mesh_obj(m,bm_cyl(r,top if top is not None else r,h,n),M[m],(x,-z,y),parent=parent,smooth=False)
     def rod(m,start,end,r):
@@ -674,29 +676,31 @@ def build_all():
         b('ash',4*s,-4.27,.01,7.98,4.45,.022)
         b('alloy',4*s,-2.025,.018,7.95,.045,.012)
 
-    # Structural glazing. Openings flank the lobby brand wall.
+    # Recessed bronze sliding doors. No inward door swing in the walking lane.
+    for side in [-1,1]:
+        b('bronze',side*1.036,2.68,.005,.018,7.78,.005)
     for s in [-1,1]:
         for i in range(5):
-            x=s*(3.03+i*1.235)
-            b('trim',x,-2,1.43,.035,.079,2.86)
-            b('aluminum',x,-1.959,1.43,.02,.005,2.86)
-        b('glass',s*5.49,-2,1.41,4.924,.012,2.8)
-        for y,h in [(1.125,.13),(1.219,.016),(1.256,.008)]:
-            b('film',s*5.49,-1.99,y,4.913,.004,h)
+            x=s*(3.32+i*1.155)
+            b('trim',x,-2,1.43,.037,.08,2.86)
+            b('bronze',x,-1.956,1.43,.022,.009,2.86)
+        b('glass',s*5.65,-2,1.42,4.62,.02,2.84)
+        for y,h in [(1.14,.057),(1.204,.007)]:
+            b('film',s*5.65,-1.986,y,4.62,.004,h)
         for y in [.06,2.794]:
-            b('trim',s*5.49,-2,y,4.97,.087,.068)
-        b('plaster',4*s,-2,2.954,8,.188,.277)
-        b('glass',s*2.28,-2,2.6,1.47,.015,.4)
-        b('trim',s*2.28,-2,2.39,1.54,.072,.047)
-        b('trim',s*1.56,-2,1.41,.047,.076,2.82)
-        # Door leaf parked parallel to its return. Brushed handles and hinges.
-        b('glass',s*1.58,-2.638,1.2,.016,1.258,2.35)
-        for y in [.06,2.337]:
-            b('alloy',s*1.58,-2.64,y,.042,1.256,.067)
-        for k in [-1,1]:
-            cyl('alloy',s*1.58+k*.053,-3.135,1.17,.014,.6,n=10)
-        for y in [.934,1.404]:
-            b('alloy',s*1.58,-3.135,y,.129,.022,.019)
+            b('trim',s*5.65,-2,y,4.65,.087,.068)
+        b('walnut',4*s,-2,2.93,8,.188,.277)
+        b('onyx',s*2.235,-2,2.62,2.27,.195,.396)
+        for x in [1.145,3.32]:
+            b('walnut',s*x,-2,1.25,.13,.254,2.5,.009)
+            b('bronze',s*x,-1.869,1.25,.068,.011,2.5)
+            b('cove',s*(x+(.059 if x<2 else -.059)),-1.866,1.23,.012,.013,2.41)
+        b('bronze',s*2.235,-1.895,2.427,2.23,.017,.032)
+        b('glass',s*4.49,-1.928,1.21,2.15,.021,2.39)
+        b('bronze',s*3.428,-1.918,1.22,.028,.06,2.39)
+        cyl('bronze',s*3.535,-1.861,1.16,.016,.65)
+        for y in [.883,1.436]:
+            b('bronze',s*3.535,-1.895,y,.026,.086,.019)
         # Full-height glazing to the city. Operable shade rolls and base convectors.
         b('shell',4*s,-6.42,.15,8,.14,.3)
         b('shell',4*s,-6.42,2.954,8,.18,.25)
@@ -711,16 +715,43 @@ def build_all():
         plant(7.35*s,-5.73,1.02)
         plant(7.42*s,-1.3,1.08)
     b('plaster',0,-4.26,1.54,.154,4.5,3.08)
-    b('plaster',0,-1.963,1.444,3.075,.22,2.888)
-    b('stone',0,-1.843,1.64,3.026,.035,2.06)
-    for x in [-1.46,1.46]:
-        b('aluminum',x,-1.818,1.62,.01,.01,2.1)
-    b('lamp',0,-1.823,2.697,2.86,.021,.025)
-    b('alloy',0,-1.618,.089,2.921,.382,.166,.01)
-    b('ceramic',0,-1.618,.277,2.99,.455,.398,.025)
-    b('soil',0,-1.618,.477,2.892,.393,.006)
-    for j in range(11):
-        plant(-1.31+j*.262,-1.616,rand.uniform(.51,.62),.477,True)
+    # Travertine monolith with a floating bronze reveal and asymmetrical planting.
+    b('cacao',0,-1.985,1.49,2.23,.213,2.98)
+    b('limestone',0,-1.842,1.62,1.977,.091,2.48,.022)
+    for x in [-1.01,1.01]:
+        b('cove',x,-1.85,1.59,.018,.02,2.56)
+    b('bronze',0,-1.773,.173,2.01,.267,.298,.018)
+    b('moss',0,-1.747,.319,2.053,.309,.318,.021)
+    b('soil',0,-1.747,.479,1.975,.27,.005)
+    for j in range(8):
+        plant(-.859+j*.247,-1.738,rand.uniform(.35,.62),.479,True)
+
+    # Floor-to-ceiling library in the executive suite, lit individual bays.
+    b('cacao',.102,-4.237,1.52,.07,3.96,2.99)
+    for j in range(4):
+        z=-5.716+j*.98
+        b('walnut',.299,z,.35,.408,.967,.643,.014)
+        b('bronze',.523,z,.552,.033,.24,.017)
+        b('walnut',.274,z-.475,1.82,.396,.04,2.293,.006)
+        for k in range(4):
+            y=.7+k*.552
+            b('walnut',.293,z,y,.42,.947,.046,.006)
+            b('cove',.45,z,y-.028,.018,.875,.013)
+            if (k+j)%3==0:
+                plant(.317,z,.316,y+.024)
+            elif (k+j)%3==1:
+                binders(.318,z-.33,y+.024,5,2)
+                cyl('bronze',.316,z+.21,y+.132,.088,.217,.051,20)
+            else:
+                cyl('stone',.301,z,y+.062,.133,.076)
+                create_mesh_obj('orbit',bm_torus(.147,.019,28,8,rot=(0,math.pi/2,0)),M['bronze'],(.306,-z,y+.259),parent=parent)
+    b('walnut',.274,-2.287,1.82,.396,.04,2.293,.006)
+    b('walnut',.29,-4.22,2.94,.417,3.981,.151,.01)
+    # Panelled returns make the conference room legible from the entrance.
+    for j in range(28):
+        b('walnut',-.116,-2.21-j*.151,1.54,.094,.132,3.06,.007)
+    b('bronze',-.185,-4.25,1.61,.065,2.718,1.405,.011)
+    b('ceramic',-.223,-4.25,1.61,.02,2.65,1.338)
 
     # Lift the ceiling and perimeter as a unit in the dollhouse view.
     atrium=parent
@@ -756,97 +787,125 @@ def build_all():
             b('shell',x,8.45,1.25,.584,.51,2.48,.008)
             b('alloy',x-.184*s,8.175,1.152,.016,.043,.197)
             b('ash',x,8.177,2.505,.587,.052,.046)
-    # T-grid, opal white troffers, downlights, air-conditioning diffusers
-    for j in range(27):
-        b('aluminum',-7.8+.6*j,1.1,3.063,.011,15.36,.009)
-    for j in range(26):
-        b('aluminum',0,-6.3+.6*j,3.063,16.02,.012,.009)
-    for x in [-6,-3,0,3,6]:
-        for z in [-4.8,-2.4,0,2.4,4.8,7.2]:
-            if abs(x)<.5 and z<-.01: continue
-            b('trim',x,z,3.057,.588,1.18,.016)
-            b('shell',x,z,3.046,.575,1.17,.016)
-            b('lamp',x,z,3.036,.505,1.101,.012)
-            for side in [-1,1]:
-                b('down',x+side*.257,z,3.036,.007,1.098,.008)
-    for x in [-4.8,4.8]:
-        for z in [-3.6,1.2,6]:
-            b('shell',x,z,3.034,.593,.59,.053)
-            for k in range(4):
-                w=.522-k*.093
-                b('shadow',x,z,3.004-k*.013,w,w,.008)
-                b('ceiling',x,z,2.997-k*.013,w-.033,w-.033,.012)
-            cyl('shell',x-.92,z,3.031,.068,.056)
-            cyl('trim',x-.92,z,2.998,.051,.013)
-    for x in [-1.19,0,1.19]:
-        cyl('alloy',x,-1.39,3.042,.101,.033)
-        cyl('lamp',x,-1.39,3.024,.076,.01)
+    # Continuous acoustic rafts, light slots, darkened reveals and suspended luminaires.
+    b('cacao',0,3.385,3.028,2.38,10.56,.079)
+    for j in range(19):
+        b('walnut',(j-9)*.124,3.385,2.965,.088,10.55,.106,.006)
+    for s in [-1,1]:
+        b('cove',s*1.178,3.385,2.947,.035,10.54,.036)
+        for x in [1.45,3.52,6.54]:
+            b('onyx',x*s,3.38,3.035,.101,10.349,.057)
+            for j in range(3):
+                b('lamp',x*s,.05+j*3.35,3.001,.044,2.729,.013)
+        for x in [2.42,5.01]:
+            for z in [.72,4.05]:
+                for dz in [-.035,.035]:
+                    for dx in [-.7,.7]:
+                        cyl('trim',s*x+dx,z+dz,2.829,.005,.444,n=6)
+                b('trim',s*x,z,2.611,1.802,.127,.063,.014)
+                b('down',s*x,z,2.573,1.763,.096,.016,.006)
+        for z in [-2.41,-5.98]:
+            b('walnut',s*4,z,2.97,7.96,.268,.161)
+            b('cove',s*4,z,2.888,7.95,.023,.017)
+        for z in [-4.82, -3.5, 1.55, 5.84]:
+            for x in ([1.41,6.85] if z<0 else [7.28]):
+                cyl('trim',x*s,z,3.02,.098,.08)
+                cyl('down',x*s,z,2.974,.072,.015)
+    for z in [-.64,2.59,5.9]:
+        for x in [-.492,.492]:
+            cyl('bronze',x,z,2.881,.061,.107)
+            cyl('down',x,z,2.82,.043,.015)
+
     parent=atrium
     # Boardroom
-    b('carpet',-4.12,-4.27,.034,5.79,3.71,.02)
-    b('ash',-4,-4.15,.763,4.35,1.3,.115,.055)
-    b('ceramic',-4,-4.15,.826,4.32,1.27,.021,.01)
-    b('alloy',-4,-4.15,.841,2.72,.115,.013,.005)
-    for x in [-5.45,-2.55]:
-        b('shell',x,-4.15,.4,.24,.94,.72)
-        b('aluminum',x,-4.15,.068,.41,1,.056,.012)
+    b('weave',-4.777,-4.171,.034,4.699,3.537,.02)
+    b('walnut',-4.777,-4.17,.76,3.43,1.242,.084,.037)
+    b('bronze',-4.777,-4.17,.705,3.33,1.164,.029,.011)
+    b('moss',-4.777,-4.17,.806,2.93,.372,.009,.003)
+    b('bronze',-4.777,-4.17,.812,1.81,.089,.01,.005)
+    for x in [-5.795,-3.76]:
+        cyl('cacao',x,-4.17,.386,.322,.671,.203,28)
+        cyl('bronze',x,-4.17,.081,.336,.062,n=32)
     for s in [-1,1]:
-        for x in [-5.5,-4.5,-3.5,-2.5]:
-            c=add_empty('Board',(x,4.15-s*1.03,.05),(0,0,math.pi if s==1 else 0),parent)
+        for x in [-5.85,-4.79,-3.73]:
+            c=add_empty('Board',(x,4.17-s*1.013,.05),(0,0,math.pi if s==1 else 0),parent)
             build_chair('board',M,c)
-            book(x,-4.15+s*.373,.84,'graphite')
-            cyl('film',x+.257,-4.15+s*.297,.896,.032,.112,.039)
-    plant(-4,-4.15,.272,.852)
+            book(x,-4.17+s*.386,.804,'sienna' if s<0 else 'navy')
+            cyl('film',x+.257,-4.17+s*.347,.861,.032,.112,.039)
+    plant(-4.777,-4.17,.246,.823)
     b('shell',-7.312,-4.19,1.27,.113,2.607,2.43,.011)
     b('graphite',-7.22,-4.19,1.519,.102,2.311,1.343,.015)
     b('slate',-7.154,-4.19,1.519,.048,2.275,1.296)
     b('ink',-7.139,-4.19,.773,.056,1.425,.082,.021)
-    for x in [-5.9,-2.1]:
-        for z in [-4.22,-4.07]:
-            cyl('trim',x,z,2.87,.006,.393,n=6)
-    b('aluminum',-4,-4.15,2.678,4.026,.251,.073,.019)
-    b('lamp',-4,-4.15,2.632,3.96,.216,.021)
-    # Executive suite
-    b('shell',3.6,-6.284,1.55,5.264,.16,3.1)
-    for i in range(59):
-        b('ash',1.03+i*.0887,-6.166,1.548,.066,.095,3.07)
-    b('lamp',3.6,-6.094,3.004,5.08,.03,.033)
-    b('carpet',3.58,-3.65,.04,4.23,2.84,.032)
-    b('oak',3.58,-3.45,.8,3.25,1.1,.127,.04)
-    b('stone',3.58,-3.45,.867,3.239,1.093,.023,.011)
-    b('graphite',3.58,-3.45,.719,3.19,1.053,.043)
-    b('oak',3.58,-3.03,.526,2.301,.065,.374)
-    for x in [2.35,4.81]:
-        b('shell',x,-3.45,.386,.66,.942,.653,.032)
-        b('alloy',x,-3.45,.119,.604,.88,.111)
-        for y in [.237,.445,.645]:
-            b('aluminum',x,-3.925,y,.621,.023,.163,.007)
-            b('shell',x,-3.94,y,.613,.015,.154,.006)
-            b('graphite',x,-3.964,y+.027,.21,.018,.014)
-    b('mesh',3.58,-3.51,.886,1.48,.67,.013,.005)
-    # Closed laptop, fountain pen, notebook and desk lamp.
-    b('aluminum',3.58,-3.51,.911,.412,.272,.036,.014)
-    b('ceramic',3.58,-3.51,.929,.064,.061,.003)
-    book(4.11,-3.57,.894,'walnut',-.08)
-    b('graphite',4.272,-3.57,.906,.018,.166,.014,.005,-.14)
-    cup(2.922,-3.6,.893)
-    cyl('alloy',4.72,-3.33,.898,.116,.036,n=24)
-    rod('graphite',(4.72,-3.33,.903),(4.81,-3.39,1.34),.012)
-    rod('graphite',(4.81,-3.39,1.34),(4.51,-3.61,1.512),.011)
-    cyl('alloy',4.51,-3.61,1.476,.119,.12,.07,24)
-    cyl('down',4.51,-3.61,1.412,.108,.013)
-    chief=add_empty('CEO',(3.58,4.36,.066),parent=parent)
-    build_chair('chief',M,chief)
-    chief.scale=(1.18,1.06,1.09)
-    plant(2.32,-3.45,.373,.878)
+    def halo(x,z,y,r):
+        for j in range(3):
+            a=j*math.tau/3
+            cyl('trim',x+math.cos(a)*r,z+math.sin(a)*r,(3.06+y)/2,.005,3.06-y,n=6)
+        for m,d,t in [('bronze',0,.032),('cove',-.028,.018)]:
+            create_mesh_obj('pendant',bm_torus(r,t,56,8),M[m],(x,-z,y+d),parent=parent)
+    halo(-5.32,-4.17,2.41,.721)
+    halo(-4.171,-4.17,2.573,.553)
+
+    # Executive suite. Keep both the threshold and the side passage unobstructed.
+    b('onyx',3.6,-6.284,1.55,5.34,.16,3.1)
+    for i in range(57):
+        b('walnut',1.03+i*.0918,-6.166,1.548,.066,.095,3.07)
+    b('moss',3.6,-6.115,1.719,5.006,.066,2.641,.028)
+    for x in [1.076,6.124]:
+        b('cove',x,-6.082,1.62,.018,.026,2.88)
+    b('walnut',3.6,-6.015,.215,5.139,.337,.418,.015)
+    b('bronze',3.6,-5.84,.394,5.041,.016,.017)
+    b('weave',4.155,-4.208,.035,3.572,3.117,.026,.012)
+    for k in [-1,1]:
+        for offset in [0,.024]:
+            b('flax',4.155+k*(1.674-offset),-4.208,.05,.011,2.892-offset*2,.003)
+            b('flax',4.155,-4.208+k*(1.446-offset),.05,3.348-offset*2,.011,.003)
+    b('walnut',4.152,-4.032,.788,2.626,.962,.118,.046)
+    b('bronze',4.152,-4.032,.713,2.573,.897,.039,.013)
+    b('moss',4.152,-3.714,.478,1.752,.074,.397,.014)
+    for x in [3.246,5.058]:
+        b('cacao',x,-4.032,.382,.583,.823,.639,.039)
+        b('bronze',x,-4.032,.111,.551,.801,.094,.017)
+        for j in range(3):
+            y=.247+j*.184
+            b('walnut',x,-4.449,y,.519,.026,.171,.006)
+            b('bronze',x,-4.467,y+.028,.18,.021,.013)
+        for j in range(10):
+            b('walnut',x-.241+j*.0535,-3.607,.427,.039,.039,.529,.008)
+    b('mesh',4.152,-4.08,.855,1.383,.702,.014,.006)
+    b('bronze',4.152,-3.831,.881,.376,.195,.033,.015)
+    b('trim',4.152,-3.798,1.018,.075,.058,.25,.012)
+    parent=add_empty('Console')
+    b('onyx',4.152,-3.826,1.209,.906,.047,.529,.019)
+    b('cacao',4.152,-3.798,1.209,.849,.019,.48,.008)
+    parent=atrium
+    b('aluminum',4.152,-4.221,.881,.44,.146,.029,.013)
+    for row in range(4):
+        for col in range(13):
+            b('graphite',3.96+col*.032,-4.269+row*.031,.898,.028,.026,.008)
+    book(4.64,-4.12,.866,'sienna',-.08)
+    b('graphite',4.808,-4.11,.881,.018,.166,.014,.005,-.14)
+    cup(3.646,-4.16,.866)
+    cyl('bronze',5.128,-4.012,.871,.116,.036,n=24)
+    rod('bronze',(5.128,-4.012,.873),(5.128,-4.012,1.254),.012)
+    cyl('moss',5.128,-4.012,1.278,.158,.148,.073,30)
+    cyl('down',5.128,-4.012,1.202,.136,.013)
+    chief=add_empty('CEO',(4.15,4.988,.066),parent=parent)
+    build_chair('chief',{**M,'chair_leather':M['saddle']},chief)
+    chief.scale=(1.18,1.06,1.19)
+    plant(3.161,-3.941,.315,.847)
+    halo(4.08,-3.802,2.739,.693)
     b('alloy',7.22,-4,.143,.85,2.926,.201,.071)
-    b('textile',7.22,-4,.297,1,3.052,.305,.084)
+    b('textile',7.22,-4,.297,1,3.052,.305,.112)
+    b('saddle',7.22,-4,.212,.977,3.004,.102,.048)
     for j in range(3):
-        b('textile',7.1,-5+j,.484,.84,.982,.214,.088)
-        b('textile',7.54,-5+j,.728,.243,.982,.777,.091)
+        b('textile',7.127,-4.92+j*.918,.484,.82,.914,.221,.093)
+        b('textile',7.529,-4.92+j*.918,.764,.257,.914,.702,.116).rotation_euler.y=.114
     for z in [-5.46,-2.54]:
         b('textile',7.22,z,.573,.979,.175,.517,.073)
-        b('jade',7.19,z+(.267 if z<-4 else -.267),.758,.245,.409,.395,.091).rotation_euler.y=.21
+        cushion=b('moss',7.193,z+(.338 if z<-4 else -.338),.768,.246,.497,.433,.12)
+        cushion.rotation_euler.y=.29
+        cushion.rotation_euler.x=.131 if z<-4 else -.131
     cyl('alloy',6.15,-4,.265,.213,.4,.18)
     cyl('ceramic',6.15,-4,.481,.467,.065,n=40)
     plant(6.25,-4.093,.267,.514)
@@ -891,19 +950,19 @@ def build_all():
     specs=dict([('muse',muse_spec)]+specialists)
     for i,emp in enumerate(['muse','codex','antigravity','trae','gemini','workbuddy','google_media']):
         spec=specs[emp]
-        parent=add_empty('Station_'+emp, ([-5.1,-1.95,1.95,5.1][i%4],-.35-3.48*(i//4),0))
+        parent=add_empty('Station_'+emp, ([-5.1,-1.95,1.95,5.1][i%4],-.8-3.36*(i//4),0))
         spec['char_offset']=(0,0,0)
         seat=add_empty('Worker_'+emp,(0,-.51,.016),(0,0,math.pi),parent)
         build_chair(emp,M,seat)
         build_employee_avatar(emp,spec,M,seat)
         # Matte white height-adjustable desk, shadow gap, steel feet, cable tray
-        b('shell',0,-.13,.74,2.17,.939,.048,.015)
+        b('oak',0,-.13,.74,2.17,.939,.048,.015)
         b('aluminum',0,-.13,.706,2.131,.916,.019,.007)
         b('divider',0,-.45,.628,1.594,.224,.108,.01)
         b('alloy',0,-.45,.677,1.623,.247,.025,.007)
         b('divider',0,-.607,.864,2.127,.049,.529,.024)
         for x in [-.946,.946]:
-            b('shell',x,-.13,.327,.081,.113,.535,.01)
+            b('trim',x,-.13,.327,.081,.113,.535,.01)
             b('aluminum',x,-.13,.603,.073,.098,.134,.006)
             b('shell',x,-.13,.681,.103,.67,.041,.008)
             b('shell',x,-.13,.069,.108,.807,.057,.018)

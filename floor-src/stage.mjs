@@ -1,3 +1,4 @@
+import { blocked, roomAt, viewpoints } from "./plan.mjs";
 import {furnish} from "./interior.mjs";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -144,7 +145,7 @@ function mount(container, options = {}) {
   scene.fog = new THREE.Fog(0xe8f3fb, 12, 76);
   const envTex = createStudioEnv(renderer);
   scene.environment = envTex;
-  scene.environmentIntensity = 0.86;
+  scene.environmentIntensity = 0.64;
 
   const camera = new THREE.PerspectiveCamera(40, 1, 0.035, 100);
   camera.position.set(0, 1.65, 8.08);
@@ -161,17 +162,20 @@ function mount(container, options = {}) {
   controls.autoRotateSpeed = 0.65;
 
   // Warm ceiling bounce and cool daylight from the curtain wall
-  const hemi = new THREE.HemisphereLight(0xfff8f1, 0xf2ede5, 1.14);
+  const hemi = new THREE.HemisphereLight(0xfff5e8, 0xe5ccb4, .89);
   scene.add(hemi);
-  const daylight = new THREE.DirectionalLight(0xe1eeff, .53);
+  const daylight = new THREE.DirectionalLight(0xe1eeff, .49);
   daylight.position.set(5,3,-3);
   scene.add(daylight);
-  const wash = new THREE.PointLight(0xfff3db,2.2,4,1.8);
+  const wash = new THREE.PointLight(0xffe6b6,1.42,4,1.8);
   wash.position.set(0,2.68,-.93);
   scene.add(wash);
+  const libraryLight = new THREE.PointLight(0xffd9a0, 2.6, 5, 1.8);
+  libraryLight.position.set(2.68,2.52,-3.76);
+  scene.add(libraryLight);
 
-  const keyLight = new THREE.DirectionalLight(0xfff9ed, 1.22);
-  keyLight.position.set(-4, 12, 2.5);
+  const keyLight = new THREE.DirectionalLight(0xffedcf, 1.61);
+  keyLight.position.set(-10, 9, 4.5);
   keyLight.castShadow = true;
   const shadowSize=container.clientWidth<820?1024:2048;
   keyLight.shadow.mapSize.set(shadowSize, shadowSize);
@@ -212,6 +216,7 @@ function mount(container, options = {}) {
   const eye = new V(0, 1.65, 8.08);
   const ray = new THREE.Raycaster();
   const ui = document.createElement("div");
+  ui.className = "hq-scene-actions";
   ui.style.cssText =
     "position:absolute;bottom:max(12%,82px);left:50%;transform:translateX(-50%);display:flex;gap:8px;white-space:nowrap;z-index:4";
   container.append(ui);
@@ -225,6 +230,27 @@ function mount(container, options = {}) {
     host.append(el);
     return el;
   }
+  let room = "office";
+  function updateRoom(force = false) {
+    const next = roomAt(eye.x,eye.z);
+    if (!force && room === next) return;
+    room = next;
+    options.onRoomChange?.(room);
+    tools();
+  }
+  function goToRoom(id) {
+    if (!Object.hasOwn(viewpoints, id)) return;
+    const [x,z,angle,tilt] = viewpoints[id];
+    eye.set(x,1.65,z);
+    yaw = angle;
+    pitch = tilt;
+    mode = "patrol";
+    focus = "";
+    // A direct room jump must not interpolate through a wall or desk.
+    move(true);
+    onModeChange(mode);
+    updateRoom(true);
+  }
   function tools() {
     ui.replaceChildren();
     if (focus || mode === "wall") {
@@ -232,6 +258,9 @@ function mount(container, options = {}) {
       if (focus && options.onDetails)
         button("员工详情", () => options.onDetails(focus));
       if (focus) button("监控墙", () => setMode("wall"));
+    } else if (mode === "patrol" && room === "ceo") {
+      button("办公桌视角", () => goToRoom("desk"));
+
     } else if (!options.onDetails)
       button("总裁室 · 监控墙", () => setMode("wall"));
   }
@@ -344,12 +373,42 @@ function mount(container, options = {}) {
     r.tex.dispose();
     r.plate.dispose();
   }
+  // A shared read-only summary for the boardroom and the president's desk.
+  const summary = surface(1280,720);
+  function updateSummary() {
+    const g=summary.image.getContext("2d");
+    const count=list.filter(e=>["working","orchestrating"].includes(e.status)).length;
+    const reported=list.some(e=>["idle","reporting","paused","working","orchestrating","done"].includes(e.status));
+    const label = list.some(e=>e.status==="offline") ? "同步中断" : count ? count+" 人上报工作中" : reported ? "暂无工作中上报" : "等待任务同步";
+    g.fillStyle="#102923"; g.fillRect(0,0,1280,720);
+    function text(str,x,y,size,color,maxWidth){
+      g.fillStyle=color;
+      g.font="600 "+size+"px system-ui";
+      g.fillText(str,x,y,maxWidth);
+    }
+    text("团队概览",58,97,62,"#fff3dc",540);
+    text(label,782,94,45,"#ddb97f",438);
+    g.fillStyle="#416258";g.fillRect(59,137,1162,2);
+    const rows=Math.ceil(Math.min(8,list.length)/2);
+    list.slice(0,8).forEach((e,i)=>{
+      const x=63+Math.floor(i/rows)*598, y=233+i%rows*105;
+      const meta=STATUS_META[e.status] || STATUS_META.unknown;
+      g.fillStyle=meta.color;g.beginPath();g.arc(x+11,y-16,10,0,Math.PI*2);g.fill();
+      text(e.name,x+42,y,46,"#f0f3ea",319);
+      text(meta.label,x+383,y,41,meta.color,166);
+    });
+    g.fillStyle="#1b433a";g.fillRect(0,600,1280,120);
+    text(list.length+" 个工位",62,678,42,"#e1c694",420);
+    text(options.onWatch?"点击查看工位监控":"点击查看监控墙",835,678,42,"#e1c694",385);
+    summary.needsUpdate=true;
+  }
   function rebuild() {
     if (!templates.size) return;
+    updateSummary();
     model.getObjectByName("Supply").visible = list.length<8;
     const cols = Math.max(3, Math.ceil(Math.sqrt(list.length * 1.25))),
       rows = Math.ceil(list.length / cols);
-    const width = Math.min(4.92 / cols, 4.45 / rows);
+    const width = Math.min(4.78 / cols, 3.89 / rows);
     for (const [id, r] of seats)
       if (!list.some((e) => e.id === id)) {
         freeSeat(r);
@@ -395,7 +454,7 @@ function mount(container, options = {}) {
           : [-5.1, -1.95, 1.95, 5.1];
       const row = Math.floor(i / columns.length);
       const x = columns[i % columns.length],
-        z = list.length > 8 ? .3 + 2.7 * row : .35 + 3.48 * row;
+        z = list.length > 8 ? .3 + 2.7 * row : .8 + 3.36 * row;
       r.root.scale.x = list.length > 12 ? 0.88 : 1;
       r.root.position.set(x, 0, z);
       r.wall.position.set(
@@ -404,7 +463,7 @@ function mount(container, options = {}) {
             (Math.min(cols, list.length - Math.floor(i / cols) * cols) - 1) /
               2) *
             width,
-        1.72 + ((rows - 1) / 2 - Math.floor(i / cols)) * width * 0.6,
+        1.64 + ((rows - 1) / 2 - Math.floor(i / cols)) * width * 0.6,
         -6.06,
       );
       r.wall.scale.setScalar(width * 0.96);
@@ -448,7 +507,7 @@ function mount(container, options = {}) {
       ];
     }
     if (mode === "wall")
-      return [new V(3.6, 1.62, -6.06 + 3.66), new V(3.6, 1.62, -6.06)];
+      return [new V(3.6, 1.78, -6.06 + 3.13), new V(3.6, 1.64, -6.06)];
     if (mode === "patrol")
       return [
         eye.clone(),
@@ -475,6 +534,8 @@ function mount(container, options = {}) {
       scene.fog.far=mode==="overview"?100:76
       scene.background.set(mode==="overview"?0xc6d1d9:0xebf3f9)
       model.getObjectByName("CEO").visible = mode !== "wall";
+      const consoleGroup = model.getObjectByName("Console");
+      if (consoleGroup) consoleGroup.visible = mode !== "wall";
     }
     controls.enabled = mode === "overview";
     controls.autoRotate = false;
@@ -490,7 +551,7 @@ function mount(container, options = {}) {
       end,
       target,
     };
-    if (instant) {
+    if (instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       camera.position.copy(end);
       controls.target.copy(target);
       camera.lookAt(target);
@@ -582,7 +643,13 @@ function mount(container, options = {}) {
       return object.isMesh && !object.material.transparent
     });
     let obj = hit?.object;
-    while (obj && !obj.userData.emp) obj = obj.parent;
+    while (obj && !obj.userData.emp && !obj.userData.room) obj = obj.parent;
+    if (obj?.userData.room === "watch") {
+      if (options.onWatch) options.onWatch();
+      else setMode("wall");
+      return;
+    }
+    if (obj?.userData.room) return goToRoom(obj.userData.room);
     if (obj) inspect(obj.userData.emp);
   });
   function walk(dt) {
@@ -593,32 +660,16 @@ function mount(container, options = {}) {
     const step =
       (dt * (held("ShiftLeft", "ShiftRight") ? 4.3 : 2.65)) /
       Math.max(1, Math.hypot(f, s));
-    function blocked(x, z) {
-      if (Math.abs(x) > 7.56 || z < -5.79 || z > 8.34) return true;
-      const ax=Math.abs(x);
-      if (Math.abs(z+2)<.24 && (ax<1.74 || ax>2.82))return true;
-      if (ax<1.69 && z> -2.12 && z< -1.23) return true;
-      if (z< -1.8 && ax<.31) return true;
-      if (z< -2.37 && (x>5.56 ||
-           (x>1.69 && x<5.44 && z> -4.85 && z< -2.69) ||
-           (x< -1.56 && x> -6.46 && z> -5.68 && z< -2.58)))return true;
-      if(list.length<8 && x>4.13 && x<6.64 && Math.abs(z-3.79)<.68)return true;
-      if (ax>6.8 && z> -1.9 && z<7.95) return true;
-      if (ax>3.65 && z>7.7) return true;
-      for (const { root } of seats.values()) {
-        const p = root.position;
-        if (
-          (Math.abs(p.x - x) < 1.24 && z > p.z - 0.83 && z < p.z + 0.58) ||
-          (Math.abs(p.x - x) < 0.52 && Math.abs(p.z + 0.56 - z) < 0.58)
-        )
-          return true;
-      }
-      return false;
+    if (!f && !s) {
+      camera.position.copy(eye);
+      camera.rotation.set(pitch, yaw, 0, "YXZ");
+      return;
     }
     const x = eye.x + step * (s * Math.cos(yaw) - f * Math.sin(yaw)),
       z = eye.z - step * (f * Math.cos(yaw) + s * Math.sin(yaw));
-    if (!blocked(x, eye.z)) eye.x = x;
-    if (!blocked(eye.x, z)) eye.z = z;
+    if (!blocked(x, eye.z, seats)) eye.x = x;
+    if (!blocked(eye.x, z, seats)) eye.z = z;
+    updateRoom();
     camera.position.copy(eye);
     camera.rotation.set(pitch, yaw, 0, "YXZ");
   }
@@ -637,7 +688,7 @@ function mount(container, options = {}) {
       lens.lookAt(origin.clone().add(new V(0, 1.08, 0.18)));
       seat.worker.visible = true;
     } else {
-      lens.position.set(0, 2.95, 8.15);
+      lens.position.set(0, 2.4, 8.15);
       lens.lookAt(0, 1.1, 1.7);
     }
     const w = Math.min(canvas.width, canvas.height * 16 / 9, target.width);
@@ -742,27 +793,37 @@ function mount(container, options = {}) {
       function plaque(primary, secondary, x,z,y,w,h, large=false) {
         const texture=surface(1024,384),g=texture.image.getContext("2d")
         if (!large) {
-          g.fillStyle="#fafaf9";g.fillRect(0,0,1024,384)
-          g.fillStyle="#648989";g.fillRect(0,0,18,384)
+          g.fillStyle="#252725";g.fillRect(0,0,1024,384)
+          g.fillStyle="#c49c65";g.fillRect(0,0,9,384)
         }
         g.textAlign="center"
-        g.fillStyle="#293f4d"
+        g.fillStyle=large?"#42301c":"#fff0c8"
         g.shadowColor="#2d364444"
         g.shadowOffsetY=large?9:0
         g.shadowBlur=large?9:0
         g.font=large?"600 205px Helvetica Neue,Arial":"600 149px system-ui"
         g.fillText(primary,512,216,970)
         g.shadowBlur=0;g.shadowOffsetY=0
-        g.fillStyle="#48616c"
+        g.fillStyle=large?"#614f32":"#d4b983"
         g.font=large?"600 48px Arial":"500 62px Arial"
         g.fillText(secondary,512,329,936)
         const badge=panel(w,h,x,y,z,model,texture)
         badge.material.transparent=large
         return badge
       }
-      plaque("会 议 室","01    /    BOARDROOM",-3.671,-1.966,1.67,1.062,.398)
-      plaque("总 裁 室","02    /    PRESIDENT",3.671,-1.966,1.67,1.062,.398)
-      plaque("L O U I E","A I    H E A D Q U A R T E R S",0,-1.81,1.773,2.25,.844,true)
+      plaque("会 议 室","BOARDROOM",-2.23,-1.875,2.626,1.36,.36).userData.room = "meeting";
+      plaque("总 裁 室","PRESIDENT",2.23,-1.875,2.626,1.36,.36).userData.room = "ceo";
+      model.getObjectByName("CEO").userData.room = "desk";
+      const consoleGroup = model.getObjectByName("Console");
+      if (consoleGroup) {
+        const deskPanel = panel(.872,.491,4.152,1.209,-3.853,consoleGroup,summary);
+        deskPanel.rotation.y = Math.PI;
+        deskPanel.userData.room = "watch";
+        const meetingPanel = panel(2.234,1.257,-7.123,1.519,-4.19,model,summary);
+        meetingPanel.rotation.y = Math.PI/2;
+        meetingPanel.userData.room = "watch";
+      }
+      plaque("L O U I E","A I    H E A D Q U A R T E R S",0,-1.784,1.773,1.83,.745,true)
       plaque("L O U I E","A I    H E A D Q U A R T E R S",0,8.6,1.74,2.36,.883,true).rotation.y=Math.PI
       for (const o of templates.values()) {
         o.removeFromParent();
@@ -783,6 +844,7 @@ function mount(container, options = {}) {
   return {
     resize,
     setMode,
+    goToRoom,
     getMode: () => mode,
     watch(next) {
       keys.clear();
