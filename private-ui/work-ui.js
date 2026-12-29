@@ -1,6 +1,6 @@
 /* Personal work notebook. Attachments use the existing authenticated Drive uploader. */
 (()=>{
-const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',myClientProj='all',inboxViewId='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',odmOwner='all',catData=null,catLoading=false,catError='',catCategory='all',catWifi='all',catCell='all',catPort='all',catRam='all',catFlash='all',catCert='all',catChip='all',catOnlyNoted=false,catFeats=new Set(),catSubFeats=new Set(),catCompare=[],catLimit=60,triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,watchingInquiryTrigger=false,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
+const project='work',owner=()=>window.LouieAccessRole==='edit',kinds={study:'学习笔记',meeting:'会议记录',reflection:'收获复盘'},state=()=>db.personal.workSpace||{notes:[]};let tab='overview',query='',company='all',notebook='',customerId='',myClientId='',myClientRole='all',myClientProj='all',inboxViewId='',openedReplyKey='',custCountry='all',custStage='all',custSort='first_desc',odmRegion='all',odmStatus='all',odmOwner='all',catData=null,catLoading=false,catError='',catCategory='all',catWifi='all',catCell='all',catPort='all',catRam='all',catFlash='all',catCert='all',catChip='all',catOnlyNoted=false,catFeats=new Set(),catSubFeats=new Set(),catCompare=[],catLimit=60,triggerStatusText='',triggerChecked=false,lastTriggerCompletedAt='',lastFollowupReport=null,triggerPollTimer=null,triggerPollCount=0,watchingInquiryTrigger=false,lastCommitError='',queue=Promise.resolve(),optBase=null,optPending=[],optTimer=null,optFlushing=null,optBadgeTimer=null;
 function setWorkSavePill(mode,text=''){
  if(typeof document==='undefined'||!document.body)return;
  if(optBadgeTimer){clearTimeout(optBadgeTimer);optBadgeTimer=null}
@@ -270,6 +270,7 @@ window.workRefineReply=async function(custId,mailId,formOrBtn){
   const saved=await commit(w=>{w.customers=(w.customers||[]).map(x=>x.id===custId?{...x,nextStep:d.nextStep}:x)});
   if(!saved)throw Error(saveFailMsg());
   toast(feedback?'已按你的意见优化并保存推荐回复':'已生成中英对照推荐回复');
+  openedReplyKey=`${custId}:${mailId||''}`;
   render();
  }catch(err){
   toast(err?.message||'优化回复失败，请重试');
@@ -438,12 +439,12 @@ function customerView(){
      ${entry.summary?`<div class="work-comm-lead">${linkifyMailLine(entry.summary).replace(/\n/g,'<br>')}</div>`:''}
      ${entry.attachments?.length?`<div class="work-ev-atts"><span class="work-sec-label">邮件附件 · ${entry.attachments.length} 份（点击预览）</span>${renderAttachmentChips(entry.attachments)}</div>`:''}
      ${entry.body?`<details class="work-mail-fold"><summary>查看邮件正文（双语对照）</summary>${formatRichMail(entry.body,entry.id)}</details>`:''}
-     ${hasReply?`<details class="work-mail-fold" open><summary>推荐回复（中英对照）</summary>${renderRecommendedReplyCard(replyRaw,selected.id,entry.id)}</details>`:''}
+     ${hasReply?`<details class="work-mail-fold is-reply"${openedReplyKey===`${selected.id}:${entry.id}`?' open':''}><summary>推荐回复（中英对照）</summary>${renderRecommendedReplyCard(replyRaw,selected.id,entry.id)}</details>`:''}
      <div class="actions work-comm-actions">${!hasReply&&entry.kind!=='我方回复'&&idx===latestIncomingIdx&&owner()?`<button type="button" class="work-ghost-btn" onclick="workRefineReply('${esc(selected.id)}','${esc(entry.id)}',this)">✨ 生成推荐回复</button>`:''}${externalWorkLink(entry.source,'打开原邮件 ↗')}<button class="work-ghost-btn" onclick="workContactForm('${entry.id}')">编辑 / 传附件</button></div>
     </div>
    </details>`;
    }).join('')||'<p class="muted">暂无沟通记录。</p>'}
-   ${nextParts.hasDraft&&!replyAttachedToMail?`<section class="card" style="padding:16px 18px;margin-top:12px">${renderRecommendedReplyCard(selected.nextStep,selected.id,'')}</section>`:''}
+   ${nextParts.hasDraft&&!replyAttachedToMail?`<section class="card" style="padding:14px 18px;margin-top:12px"><details class="work-mail-fold is-reply"${openedReplyKey===`${selected.id}:`?' open':''} style="border-top:0;padding-top:0"><summary>推荐回复（中英对照）</summary>${renderRecommendedReplyCard(selected.nextStep,selected.id,'')}</details></section>`:''}
   </section>`;
  }
  const pending=inquiryInboxRows().filter(m=>inquiryMatches([m.sender,m.subject,m.date,m.mail,m.translationZh]));
@@ -547,7 +548,7 @@ window.workCustomerInlineStage=function(id,td){
 };
 window.workOpenCustomer=function(id=''){
  if(!owner()||id&&!customerRows().some(row=>row.id===id))return;
- customerId=id;render();
+ openedReplyKey='';customerId=id;render();
 };
 const workOptions=(values,selected)=>values.map(value=>`<option ${value===selected?'selected':''}>${esc(value)}</option>`).join('');
 function workField(form,key){return String(form.get(key)??'').trim()}
@@ -713,7 +714,7 @@ window.workInquiryForm=function(){
 
 window.workOpenInboxMail=function(id=''){
  if(!owner()||id&&!inquiryInboxRows().some(x=>x.id===id))return;
- inboxViewId=id;customerId='';render();
+ openedReplyKey='';inboxViewId=id;customerId='';render();
 };
 function stopInquiryPoll(clearWatch=true){if(triggerPollTimer){if(typeof clearTimeout==='function')clearTimeout(triggerPollTimer);triggerPollTimer=null}triggerPollCount=0;if(clearWatch)watchingInquiryTrigger=false}
 function scheduleInquiryPoll(){
@@ -973,8 +974,8 @@ function activeWorkSections(){
 }
 const previous=trackView;trackView=function(){return personalTrackId===project?view():previous()};const nav=projectNavItems;projectNavItems=function(){return navigationProject===project?activeWorkSections().map(s=>s[0]):nav()};
 const files=()=>db.materials.filter(m=>m.trackId===project&&matchesCompany(m)),notes=()=>state().notes.filter(n=>!n.archived&&matchesCompany(n)),sorted=rows=>rows.slice().sort((a,b)=>b.date.localeCompare(a.date)||b.updatedAt.localeCompare(a.updatedAt));
-window.workOpenCompany=function(id=''){if(!owner())return;odmQuestionId='';if(!id){company='all';tab='overview';query='';notebook='';customerId='';myClientId='';inboxViewId='';render();return}if(!companyOK(id))return;company=id;tab='company';query='';notebook='';customerId='';myClientId='';inboxViewId='';render()};
-window.workTab=function(value){if(!owner()||!['overview','company','files','trash','myClients','customers','odm','catalog','knowledgeCards',...Object.keys(kinds)].includes(value))return;odmQuestionId='';if(value==='overview')company='all';tab=value;query='';notebook='';customerId='';myClientId='';inboxViewId='';if(value==='catalog')void ensureCatalogLoaded();render()};
+window.workOpenCompany=function(id=''){if(!owner())return;odmQuestionId='';openedReplyKey='';if(!id){company='all';tab='overview';query='';notebook='';customerId='';myClientId='';inboxViewId='';render();return}if(!companyOK(id))return;company=id;tab='company';query='';notebook='';customerId='';myClientId='';inboxViewId='';render()};
+window.workTab=function(value){if(!owner()||!['overview','company','files','trash','myClients','customers','odm','catalog','knowledgeCards',...Object.keys(kinds)].includes(value))return;odmQuestionId='';openedReplyKey='';if(value==='overview')company='all';tab=value;query='';notebook='';customerId='';myClientId='';inboxViewId='';if(value==='catalog')void ensureCatalogLoaded();render()};
 function workResultsHtml(){
  return tab==='files'?fileList():tab==='trash'?trashList():tab==='study'?studyView():tab==='knowledgeCards'?knowledgeView():tab==='myClients'?myClientsView():tab==='customers'?customerView():tab==='odm'?odmView():tab==='catalog'?catalogView():recordList();
 }
@@ -2323,7 +2324,7 @@ function revealWorkSearch(id,withOriginal=false){
  const record=document.getElementById(id);
  if(!record)return;
  for(let item=record;item;item=item.parentElement)if(item.tagName==='DETAILS')item.open=true;
- if(withOriginal){const original=record.querySelector('.work-mail-fold,.work-mail-detail');if(original)original.open=true}
+ if(withOriginal){const original=record.querySelector('.work-mail-fold:not(.is-reply),.work-mail-detail');if(original)original.open=true}
  record.scrollIntoView({block:'center'});
 }
 window.workOpenSearchRecord=function(kind,id,detailId='',mailId=''){
