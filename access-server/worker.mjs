@@ -9,6 +9,7 @@ import {privateFileIndexCache} from './private-file-index.mjs';
 import {passkeyRoute} from './passkeys.mjs';
 import {privatePurge} from './private-purge.mjs';
 import {snapshotCleanupRoute,scheduledSnapshotCleanup} from './snapshot-cleanup.mjs';
+import {aiHqRoute} from './ai-hq.mjs';
 import {inquiryAssistRoute,inquiryInboxRoute,inquiryTriggerRoute,inquiryApplyRoute,followupEnrichRoute,attachUploadRoute,autoPauseStaleReplied,verifySyncBearer} from './inquiry-assist.mjs';
 import {disciplineReviewRoute} from './discipline-review.mjs';
 import {staticCode} from './static-code.mjs';
@@ -163,6 +164,7 @@ async function api(request,env,identity,path){const current=await head(env);if(c
  if(path==='/api/work/inquiry-apply')return inquiryApplyRoute(request,env,identity,{json,fail,head,document,storeSnapshot,readJSON,stateCall});
  if(path==='/api/work/attach-upload')return attachUploadRoute(request,env,identity,{json,fail,driveToken,stateCall});
  if(path==='/api/work/followup-enrich')return followupEnrichRoute(request,env,identity,{json,fail,stateCall,readJSON});
+ if(path.startsWith('/api/ai-hq/'))return aiHqRoute(request,env,identity,path,{json,fail,stateCall,readJSON});
  if(path==='/api/discipline-review')return disciplineReviewRoute(request,env,identity,{json,fail,stateCall,readJSON});
  if(path.startsWith('/api/teacher')){
   if(identity.role!=='edit')return fail('仅个人模式可访问智能问答',403);
@@ -287,9 +289,9 @@ const identity=await session(tokenFrom(request),env);if(!identity)return ['/', '
  if(path==='/api/private/download-check'){if(request.method!=='POST')return fail('无效请求',405);const key=b64(await crypto.subtle.digest('SHA-256',text.encode('private-download:'+identity.nonce+':'+(request.headers.get('CF-Connecting-IP')||'unknown')))),rate=await(await stateCall(env,'/rate',{key})).json();if(!rate.allowed)return fail('尝试次数过多，请15分钟后重试',429);const body=await readJSON(request,4096);if(!env.PRIVATE_DOWNLOAD_VERIFIER)return fail('下载验证尚未配置',503);if(!await verifyPassword(body.answer,env.PRIVATE_DOWNLOAD_VERIFIER,1))return fail('答案不正确',403);return json({ok:true})}
  if(path.startsWith('/api/')||['/site-public.json','/travel-public.json'].includes(path)||path.startsWith('/travel-media/'))return await executeAPI(request,env,identity,privateAPI?path.replace('/api/private/','/api/'):path);
  if(path.startsWith('/site-files/')||path.includes('..')||path.includes('%'))return fail('不存在',404);
- if(['/bill-import.js','/bill-zip.js'].includes(path)&&identity.role!=='edit')return fail('需要个人模式',403);
- const safe=path==='/naiwa.png'||path==='/'||path==='/private'||path==='/private-recovery'||/^\/[\w-]+\.(?:html|css|js|json|txt)$/.test(path)||path.startsWith('/travel-assets/')||path.startsWith('/vendor/');if(!safe)return fail('不存在',404);
- const protectedUI=new Set(['bill-import.js','bill-zip.js','private-player-check.html','index.html','bootstrap.js','app.js','personal-ui.js','practice-ui.js','language-ui.js','studio-ui.js','profile-files-ui.js','algorithms-ui.js','travel-ui.js','travel-plan.js','access-ui.js','drive-core.js','teacher-ui.js','galaxy-ui.js','github-weekly-ui.js','exam-research-ui.js','naiwa-ui.js','naiwa.png','responsive-ui.js','discipline-ui.js','private-space-ui.js','work-ui.js','cudy-catalog.json','private-media.js','private-photo-cache.js','upload-preparation.js','private-media-sw.js','daily-checklist-ui.js','site-search-ui.js','passkey-ui.js','vault-core.js','vault-data.js','vault-ui.js']);
+ if((['/bill-import.js','/bill-zip.js','/ai-hq-3d.js'].includes(path)||path.startsWith('/ai-hq-assets/'))&&identity.role!=='edit')return fail('需要个人模式',403);
+ const safe=path==='/naiwa.png'||path==='/'||path==='/private'||path==='/private-recovery'||/^\/[\w-]+\.(?:html|css|js|json|txt)$/.test(path)||path.startsWith('/travel-assets/')||path.startsWith('/ai-hq-assets/')||path.startsWith('/vendor/');if(!safe)return fail('不存在',404);
+ const protectedUI=new Set(['bill-import.js','bill-zip.js','private-player-check.html','index.html','bootstrap.js','app.js','personal-ui.js','practice-ui.js','language-ui.js','studio-ui.js','profile-files-ui.js','algorithms-ui.js','travel-ui.js','travel-plan.js','access-ui.js','drive-core.js','teacher-ui.js','galaxy-ui.js','github-weekly-ui.js','exam-research-ui.js','naiwa-ui.js','naiwa.png','responsive-ui.js','discipline-ui.js','private-space-ui.js','work-ui.js','ai-hq-ui.js','ai-hq-3d.js','cudy-catalog.json','private-media.js','private-photo-cache.js','upload-preparation.js','private-media-sw.js','daily-checklist-ui.js','site-search-ui.js','passkey-ui.js','vault-core.js','vault-data.js','vault-ui.js']);
  const name=path==='/'||path==='/private'||path==='/private-recovery'?'index.html':path.slice(1);
  const remote=protectedUI.has(name)?'private-ui/'+name:name;
  const assetURL='https://raw.githubusercontent.com/maka-baka-dududu/louie-study/'+env.ASSET_COMMIT+'/'+remote;
@@ -303,7 +305,7 @@ const identity=await session(tokenFrom(request),env);if(!identity)return ['/', '
  headers.set('Cache-Control',immutableAsset?'private, max-age=31536000, immutable':'private, no-store');
  headers.delete('Set-Cookie');headers.delete('Content-Disposition');headers.delete('Content-Security-Policy');
  headers.set('Content-Security-Policy',"frame-ancestors 'self'; base-uri 'self'; object-src 'none'");
- headers.set('Content-Type',({'png':'image/png','js':'text/javascript; charset=utf-8','html':'text/html; charset=utf-8','css':'text/css; charset=utf-8','json':'application/json; charset=utf-8'})[name.split('.').pop()]||'text/plain; charset=utf-8');
+ headers.set('Content-Type',({'png':'image/png','glb':'model/gltf-binary','js':'text/javascript; charset=utf-8','html':'text/html; charset=utf-8','css':'text/css; charset=utf-8','json':'application/json; charset=utf-8'})[name.split('.').pop()]||'text/plain; charset=utf-8');
  headers.set('X-Content-Type-Options','nosniff');
  if(path==='/private-media-sw.js')headers.set('Service-Worker-Allowed','/');
  if(name==='index.html'&&response.ok&&request.method==='GET'){

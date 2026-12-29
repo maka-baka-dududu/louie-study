@@ -1,7 +1,7 @@
-// Cache public, commit-pinned code only. Authentication is checked by the caller first.
-const memory=new Map();let total=0;const MAX_TOTAL=4*1024*1024,MAX_ONE=1024*1024;
+// Cache public, commit-pinned code and 3D models only. Authentication is checked by the caller first.
+const memory=new Map();let total=0;const MAX_TOTAL=6*1024*1024,MAX_ONE=3*1024*1024;
 export async function staticCode(url,ctx){
- if(!/\.(js|css|html)$/.test(new URL(url).pathname))return fetch(url,{redirect:'manual'});
+ if(!/\.(js|css|html|glb)$/.test(new URL(url).pathname))return fetch(url,{redirect:'manual'});
  const hit=memory.get(url);if(hit){memory.delete(url);memory.set(url,hit);return new Response(hit.bytes,{status:200,headers:{...hit.headers,'X-Louie-Asset-Cache':'MEMORY'}})}
  const cache=globalThis.caches?.default;try{const edge=await cache?.match(url);if(edge)return edge}catch{}
  const response=await fetch(url,{redirect:'manual'});if(response.status!==200)return response;
