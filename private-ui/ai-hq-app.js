@@ -89,9 +89,8 @@
   function renderQuotaRefreshUI() {
     const busy = refreshBusy();
     const label = refreshButtonLabel();
-    for (const id of ['hqBtnRefreshQuota', 'hqRefreshState']) {
-      const btn = document.getElementById(id);
-      if (!btn) continue;
+    const btn = document.getElementById('hqRefreshState');
+    if (btn) {
       btn.disabled = busy;
       btn.textContent = label;
       btn.classList.toggle('is-busy', busy);
@@ -373,10 +372,48 @@
   window.addEventListener('keydown', e => {
     if (board.open || currentMode !== 'patrol' || e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
         e.target?.closest?.('input,textarea,[contenteditable]') || document.querySelector('#hqDrawer.is-open')) return;
-    if (e.code === 'KeyH') hideUI.click();
+    if (e.code === 'KeyH') { togglePanel(teamButton, false); togglePanel(dispatchButton, false); hideUI.click(); }
     if (e.key === 'Escape') setImmersion(false);
   });
 
+  const roomButtons = document.querySelectorAll('[data-room]');
+  let currentRoom = 'office';
+  function showRoom(room) {
+    currentRoom = room;
+    roomButtons.forEach(button => {
+      if (currentMode === 'patrol' && button.dataset.room === currentRoom) button.setAttribute('aria-current','location');
+      else button.removeAttribute('aria-current');
+    });
+  }
+  roomButtons.forEach(button => button.addEventListener('click', () => {
+    if (!stageCtrl?.goToRoom) return toast('办公室正在载入，请稍候');
+    stageCtrl.goToRoom(button.dataset.room);
+  }));
+
+  // Keep drafts intact when users switch rooms or dismiss a tool.
+  const teamButton = document.getElementById('hqTeam');
+  const dispatchButton = document.getElementById('hqDispatch');
+  function togglePanel(button, open) {
+    const panel = document.getElementById(button.getAttribute('aria-controls'));
+    panel.hidden = !open;
+    button.setAttribute('aria-expanded', String(open));
+    if (open) panel.querySelector('input,button')?.focus({preventScroll:true});
+  }
+  for (const button of [teamButton, dispatchButton]) {
+    button.onclick = () => togglePanel(button, button.getAttribute('aria-expanded') !== 'true');
+    document.addEventListener('click', e => {
+      if (!button.contains(e.target) && !document.getElementById(button.getAttribute('aria-controls')).contains(e.target)) {
+        togglePanel(button, false);
+      }
+    }, true);
+    window.addEventListener('keydown', e => {
+      if (e.key !== 'Escape' || button.getAttribute('aria-expanded') !== 'true') return;
+      e.stopImmediatePropagation();
+      togglePanel(button, false);
+      button.focus();
+    }, true);
+  }
+  document.getElementById('hqCancel').onclick = () => { togglePanel(dispatchButton, false); dispatchButton.focus(); };
   function renderTopBar() {
     hideUI.hidden = currentMode !== 'patrol';
     if (hideUI.hidden) setImmersion(false);
@@ -385,6 +422,7 @@
 
     const strip = document.getElementById('hqJumpStrip');
     if (strip) {
+      const focused = strip.contains(document.activeElement) && document.activeElement.dataset.flyEmp;
       strip.innerHTML = company.employees.map(emp => {
         const st = effectiveStatus(emp);
         const info = statusInfo(st);
@@ -393,13 +431,14 @@
         return `
           <button type="button" title="${esc(emp.name)} · ${info.label}" class="hq-jump-btn ${emp.id === selectedEmpId ? 'is-active' : ''} ${qa?.exhausted ? 'is-exhausted' : ''}" data-fly-emp="${esc(emp.id)}">
             <span class="hq-dot" style="background:${dotColor}"></span>
-            <span>${esc(emp.id === 'muse' ? 'eggy · Muse' : emp.name)}</span>
+            <span>${esc(emp.id === 'muse' ? 'eggy · Muse' : emp.name)}</span><small>${esc(info.label)}</small>
           </button>
         `;
       }).join('');
+      if (focused) Array.from(strip.children).find(b => b.dataset.flyEmp === focused)?.focus({preventScroll:true});
     }
     document.getElementById('hqBtnOverview')?.classList.toggle('is-on', currentMode === 'overview');
-    document.getElementById('hqBtnPatrol')?.classList.toggle('is-on', currentMode === 'patrol');
+    showRoom(currentRoom);
     document.getElementById('hqPatrolHint')?.classList.toggle('is-show', currentMode === 'patrol');
     document.getElementById('hqDpad')?.classList.toggle('is-show', currentMode === 'patrol');
   }
@@ -452,7 +491,6 @@
           <p>${esc(emp.role)} · ${esc(emp.platform || '')}</p>
           ${emp.specialty ? `<p>${esc(emp.specialty)}</p>` : ''}
         </div>
-        <button type="button" class="hq-close" id="hqCardClose" aria-label="关闭状态卡">×</button>
       </div>
 
       <div class="hq-section">
@@ -827,7 +865,12 @@
   // Global event delegation
   document.addEventListener('click', e => {
     const fly = e.target.closest('[data-fly-emp]');
-    if (fly) { flyToEmployee(fly.dataset.flyEmp); return; }
+    if (fly) {
+      togglePanel(teamButton, false);
+      flyToEmployee(fly.dataset.flyEmp);
+      teamButton.focus({preventScroll:true});
+      return;
+    }
 
     const dfly = e.target.closest('[data-drawer-fly]');
     if (dfly) {
@@ -859,17 +902,19 @@
       return;
     }
 
-    if (e.target.id === 'hqBtnDrawer') {
+    if (e.target.closest('#hqBtnDrawer')) {
       renderDrawer();
       document.getElementById('hqDrawer')?.classList.add('is-open');
+      document.getElementById('hqDrawerClose')?.focus();
       return;
     }
     if (e.target.id === 'hqDrawerClose' || e.target.id === 'hqDrawer') {
+      document.getElementById('hqBtnDrawer')?.focus();
       document.getElementById('hqDrawer')?.classList.remove('is-open');
       return;
     }
 
-    if (e.target.id === 'hqRefreshState' || e.target.id === 'hqBtnRefreshQuota') {
+    if (e.target.id === 'hqRefreshState') {
       void triggerQuotaRefresh();
       return;
     }
@@ -879,7 +924,7 @@
       return;
     }
 
-    if (e.target.id === 'hqBtnInstall') {
+    if (e.target.closest('#hqBtnInstall')) {
       if (deferredInstall) {
         deferredInstall.prompt();
         deferredInstall.userChoice.finally(() => {
@@ -943,6 +988,22 @@
       }
     }
   });
+
+  // The modal above the floor owns the keyboard until dismissed.
+  window.addEventListener('keydown', e => {
+    const drawer = document.querySelector('#hqDrawer.is-open');
+    if (!drawer) return;
+    e.stopImmediatePropagation();
+    if (e.key === 'Escape') document.getElementById('hqDrawerClose').click();
+    if (e.key === 'Tab') {
+      const controls = drawer.querySelectorAll('a[href],button:not(:disabled)');
+      const start = controls[0], end = controls[controls.length - 1];
+      if (document.activeElement === (e.shiftKey ? start : end)) {
+        e.preventDefault();
+        (e.shiftKey ? end : start).focus();
+      }
+    }
+  }, true);
 
   // Mobile touch D-pad bindings (dispatches synthetic key events to 3D engine)
   document.querySelectorAll('#hqDpad button[data-key]').forEach(btn => {
@@ -1009,6 +1070,8 @@
       modelUrl: assetUrl('/ai-hq-assets/hq-office.glb'),
       employees: build3DPayload(),
       initialMode: 'patrol',
+      onRoomChange: showRoom,
+      onWatch: () => document.getElementById('hqWatch').click(),
       onSelect: empId => {
         selectedEmpId = empId;
         cardPinned = false;
