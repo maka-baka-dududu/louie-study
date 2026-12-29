@@ -33,6 +33,9 @@ function createStudioEnv(renderer) {
 }
 
 const STATUS_META = {
+  stale: { label: "上报过期", color: "#efc584" },
+  done: { label: "已完成", color: "#94d4ef" },
+  offline: { label: "同步中断", color: "#efc584" },
   assigned: { label: "已派单", color: "#f5c869" },
   orchestrating: {
     label: "统筹中",
@@ -54,7 +57,7 @@ const STATUS_META = {
   },
   idle: { label: "待命", color: "#9aa3b2", ringMult: 0.9, screenMult: 1.0 },
   unknown: {
-    label: "待查",
+    label: "待同步",
     color: "#94a3b8",
     ringMult: 0.75,
     screenMult: 0.85,
@@ -280,7 +283,7 @@ function mount(container, options = {}) {
     line(name, 46, 72, 48, accent, 600);
     line("●  " + meta.label, 690, 70, 34, meta.color, 260);
     fill("#29414e", 46, 98, 862, 2);
-    line("当前任务", 46, 145, 27, "#a6bfcb");
+    line(["stale", "offline"].includes(e.status) ? "上次任务" : "当前任务", 46, 145, 27, "#a6bfcb");
     line(e.currentTask || "待同步", 46, 200, 41);
     line("任务进度", 46, 263, 27, "#a6bfcb");
     line("剩余额度", 490, 263, 27, "#a6bfcb");
@@ -533,7 +536,7 @@ function mount(container, options = {}) {
   const observer = new ResizeObserver(resize);
   observer.observe(container);
   listen(window, "keydown", (e) => {
-    if (e.target?.closest?.("input,textarea,[contenteditable]")) return;
+    if (feeds.length || e.target?.closest?.("input,textarea,[contenteditable]")) return;
     if (e.code === "Escape" && (mode === "wall" || focus)) setMode("patrol");
     if (mode === "patrol") {
       if (e.code.startsWith("Arrow")) e.preventDefault();
@@ -619,9 +622,35 @@ function mount(container, options = {}) {
     camera.position.copy(eye);
     camera.rotation.set(pitch, yaw, 0, "YXZ");
   }
+  // Reuse one WebGL context. While the opaque board is open, render one
+  // thumbnail per tick instead of rendering the hidden full-size office.
+  let feeds = [], cursor = 0;
+  const lens = new THREE.PerspectiveCamera(42, 16 / 9, 0.035, 100);
+  function drawFeed() {
+    const {id, target} = feeds[cursor++ % feeds.length];
+    const seat = seats.get(id);
+    if (id && !seat) return;
+    const origin = seat?.root.position;
+    if (seat) {
+      const side = seat.index % 2 ? -1 : 1;
+      lens.position.copy(origin).add(new V(side * 1.39, 1.88, 1.26));
+      lens.lookAt(origin.clone().add(new V(0, 1.08, 0.18)));
+      seat.worker.visible = true;
+    } else {
+      lens.position.set(0, 2.95, 8.15);
+      lens.lookAt(0, 1.1, 1.7);
+    }
+    const w = Math.min(canvas.width, canvas.height * 16 / 9, target.width);
+    const h = w * 9 / 16, ratio = renderer.getPixelRatio();
+    renderer.setViewport(0, 0, w / ratio, h / ratio);
+    renderer.render(scene, lens);
+    target.getContext("2d").drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, target.width, target.height);
+    renderer.setViewport(0, 0, canvas.width / ratio, canvas.height / ratio);
+    if (seat) seat.worker.visible = seat.e.id !== focus;
+  }
   function animate(now) {
     frame = requestAnimationFrame(animate);
-    if (document.hidden || now - previous < (camera.aspect < 1 ? 31 : 14))
+    if (document.hidden || now - previous < (feeds.length ? 65 : camera.aspect < 1 ? 31 : 14))
       return;
     const dt = Math.min(0.05, (now - previous) / 1000);
     previous = now;
@@ -677,7 +706,8 @@ function mount(container, options = {}) {
         signals.splice(i, 1);
       }
     }
-    renderer.render(scene, camera);
+    if (feeds.length) drawFeed();
+    else renderer.render(scene, camera);
   }
   function release(model) {
     model.traverse((o) => {
@@ -754,6 +784,12 @@ function mount(container, options = {}) {
     resize,
     setMode,
     getMode: () => mode,
+    watch(next) {
+      keys.clear();
+      drag = null;
+      cursor = 0;
+      feeds = next;
+    },
     focusView,
     selectEmployee(id, fly) {
       if (fly) inspect(id);

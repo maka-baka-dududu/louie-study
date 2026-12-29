@@ -171,14 +171,34 @@
     ) || null;
   }
 
-  function findDailyTask(emp) {
-    if (dailyDoc.is_sample) return null;
+  function findDailyTask(emp, doc = dailyDoc) {
+    if (doc.is_sample || !Array.isArray(doc.tasks)) return null;
     const idL = String(emp.id || '').toLowerCase();
     const nL = String(emp.name || '').toLowerCase().replace(/\s+/g, '');
-    return (dailyDoc.tasks || []).find(t =>
+    return doc.tasks.find(t =>
       String(t.employee_id || '').toLowerCase().replace(/^eggy$/, 'muse') === idL ||
       String(t.name || '').toLowerCase().replace(/\s+/g, '') === nL
     ) || null;
+  }
+
+  function recentReports(emp) {
+    if (dailyDoc.is_sample || !Array.isArray(dailyDoc.history)) return '';
+    const records = [];
+    for (const day of dailyDoc.history) {
+      if (!day) continue;
+      const task = findDailyTask(emp, day);
+      if (!task) continue;
+      const label = statusInfo(task.status).label;
+      records.push(`
+        <div class="hq-section">
+          <div class="hq-label"><span>${esc(day.date || fmtTime(task.updated_at))}</span>
+            <span>${esc(label)}${task.progress != null ? ' · ' + esc(task.progress) + '%' : ''}</span></div>
+          <p class="hq-doing">${esc(task.current_task || '暂无任务描述')}</p>
+          ${task.output ? `<p class="hq-doing">产出 · ${esc(task.output)}</p>` : ''}
+        </div>`);
+      if (records.length === 7) break;
+    }
+    return records.length ? `<details class="hq-history"><summary>往期上报（最近 ${records.length} 条）</summary>${records.join('')}</details>` : '';
   }
 
   function empDirectiveTasks(empId) {
@@ -191,11 +211,24 @@
     return list;
   }
 
+  const TASK_STALE_MS = 2 * 60 * 60 * 1000;
+  let syncFailed = false;
+  const board = document.getElementById('watchBoard');
+  const watchGrid = document.getElementById('watchGrid');
+  const isActive = status => status === 'working' || status === 'orchestrating';
+
   function effectiveStatus(emp) {
+    if (syncFailed) return 'offline';
     const qa = analyzeQuota(findQuota(emp));
-    if (qa?.exhausted) return 'exhausted';
+    if (qa?.exhausted && !qa.stale) return 'exhausted';
     const dt = findDailyTask(emp);
-    if (dt?.status) return dt.status;
+    if (dt?.status && dt.status !== 'unknown') {
+      const timestamp = Date.parse(dt.updated_at || dailyDoc.updated_at);
+      const age = Date.now() - timestamp;
+      if (!Number.isFinite(age) || age < -60000) return 'unknown';
+      if (age > TASK_STALE_MS) return 'stale';
+      if (['working','orchestrating','idle','reporting','paused','exhausted','done'].includes(dt.status)) return dt.status;
+    }
     if (empDirectiveTasks(emp.id).some(x => x.task.status !== 'done')) return 'assigned';
     return 'unknown';
   }
@@ -207,11 +240,83 @@
       assigned: { label: '已派单', color: '#f5c869' },
       reporting: { label: '待汇报', color: '#f5c869' },
       idle: { label: '待命', color: '#9aa3b2' },
-      unknown: { label: '待查', color: '#94a3b8' },
-      paused: { label: '休整中', color: '#6b7280' },
-      exhausted: { label: '额度耗尽', color: '#6b7280' }
+      unknown: { label: '待同步', color: '#b4c7cf' },
+      stale: { label: '上报过期', color: '#efc584' },
+      offline: { label: '同步中断', color: '#efc584' },
+      done: { label: '已完成', color: '#94d4ef' },
+      paused: { label: '已暂停', color: '#c5d0db' },
+      exhausted: { label: '额度耗尽', color: '#ffbba8' }
     })[st] || { label: '待命', color: '#9aa3b2' };
   }
+
+  function reportSummary() {
+    const statuses = company.employees.map(effectiveStatus);
+    if (syncFailed) return '同步中断 · 状态未知';
+    const missing = statuses.filter(st => ['unknown','stale','assigned','exhausted'].includes(st)).length;
+    if (missing === statuses.length) return statuses.every(st => st === 'unknown') ? '等待任务同步' : '暂无有效工作状态';
+    return [statuses.filter(isActive).length + ' 人上报工作中', missing ? missing + ' 人待确认' : ''].filter(Boolean).join(' · ');
+  }
+
+  function updateBoard() {
+    document.getElementById('watchSummary').textContent = reportSummary();
+    const rows = [null, ...company.employees];
+    if (watchGrid.childElementCount !== rows.length) {
+      watchGrid.innerHTML = rows.map((emp, i) => `
+        <button type="button" class="watch-tile">
+          <span class="watch-view"><canvas width="560" height="315" aria-hidden="true"></canvas><small>3D · ${i ? '工位 ' + String(i).padStart(2,'0') : '全景'}</small></span>
+          <span class="watch-data"></span>
+        </button>`).join('');
+      stageCtrl?.watch?.(rows.map((emp,i) => ({id: emp?.id, target: watchGrid.children[i].querySelector('canvas')})));
+    }
+    rows.forEach((emp, i) => {
+      const tile = watchGrid.children[i];
+      const data = tile.querySelector('.watch-data');
+      if (!emp) {
+        data.innerHTML = `<span class="watch-name"><b>开放办公区</b><em>进入监控墙</em></span>
+          <span class="watch-line">${company.employees.length} 个工位 · 查看任务屏幕</span>
+          <span class="watch-foot">任务上报 · 每 30 秒检查更新</span>`;
+        tile.onclick = () => { closeBoard(); document.getElementById('hqWall').click(); };
+        return;
+      }
+      const st = effectiveStatus(emp), info = statusInfo(st), dt = findDailyTask(emp);
+      const stamp = dt?.updated_at || (dt && dailyDoc.updated_at);
+      const pending = empDirectiveTasks(emp.id).find(x => x.task.status !== 'done');
+      const task = dt?.current_task || (pending ? '派单 · ' + pending.task.title : '暂无任务上报');
+      const history = ['offline','stale','unknown'].includes(st) && dt?.current_task;
+      data.innerHTML = `<span class="watch-name"><b>${esc(emp.name)}</b><em style="color:${info.color}">● ${info.label}${dt?.progress != null && isActive(st) ? ' · ' + esc(dt.progress) + '%' : ''}</em></span>
+        <span class="watch-line">${history ? '上次 · ' : ''}${esc(task)}</span>
+        <span class="watch-foot"><span>${esc(emp.shortRole || emp.role)}</span><time>${stamp ? esc(fmtTime(stamp)) : '未上报时间'}</time></span>`;
+      tile.onclick = () => {
+        closeBoard();
+        flyToEmployee(emp.id);
+        cardPinned = true;
+        renderEmpCard();
+        document.getElementById('hqCardClose')?.focus();
+      };
+    });
+  }
+
+  function closeBoard() {
+    stageCtrl?.watch?.([]);
+    watchGrid.replaceChildren();
+    board.close();
+  }
+  board.addEventListener('cancel', e => { e.preventDefault(); closeBoard(); });
+  document.getElementById('watchClose').onclick = closeBoard;
+  document.getElementById('hqWatch').onclick = () => {
+    board.showModal();
+    board.scrollTop = 0;
+    updateBoard();
+    void refreshState();
+  };
+  document.getElementById('watchRefresh').onclick = async e => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    btn.textContent = '刷新中…';
+    await refreshState();
+    btn.textContent = '刷新状态';
+    btn.disabled = false;
+  };
 
   function build3DPayload() {
     return company.employees.map(emp => {
@@ -266,7 +371,7 @@
   }
   hideUI.addEventListener('click', () => setImmersion(hideUI.getAttribute('aria-pressed') !== 'true'));
   window.addEventListener('keydown', e => {
-    if (currentMode !== 'patrol' || e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
+    if (board.open || currentMode !== 'patrol' || e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
         e.target?.closest?.('input,textarea,[contenteditable]') || document.querySelector('#hqDrawer.is-open')) return;
     if (e.code === 'KeyH') hideUI.click();
     if (e.key === 'Escape') setImmersion(false);
@@ -275,14 +380,8 @@
   function renderTopBar() {
     hideUI.hidden = currentMode !== 'patrol';
     if (hideUI.hidden) setImmersion(false);
-    const workingCount = company.employees.filter(e => {
-      const st = effectiveStatus(e);
-      return st === 'working' || st === 'orchestrating';
-    }).length;
-    const latest = [!dailyDoc.is_sample && dailyDoc.updated_at, !quotasDoc.is_sample && quotasDoc.updated_at].filter(Boolean).sort((a,b) => Date.parse(b)-Date.parse(a))[0];
-    const upd = latest ? fmtTime(latest) : '待同步';
-    const statsEl = document.getElementById('hqStats');
-    if (statsEl) statsEl.textContent = !latest ? `${company.employees.length} 个工位 · 待同步` : `${company.employees.length} 员工 · ${workingCount} 干活中 · 更新 ${upd}`;
+    if (board.open) updateBoard();
+    document.getElementById('hqStats').textContent = reportSummary();
 
     const strip = document.getElementById('hqJumpStrip');
     if (strip) {
@@ -292,7 +391,7 @@
         const qa = analyzeQuota(findQuota(emp));
         const dotColor = qa?.low ? '#ef4444' : info.color;
         return `
-          <button type="button" class="hq-jump-btn ${emp.id === selectedEmpId ? 'is-active' : ''} ${qa?.exhausted ? 'is-exhausted' : ''}" data-fly-emp="${esc(emp.id)}">
+          <button type="button" title="${esc(emp.name)} · ${info.label}" class="hq-jump-btn ${emp.id === selectedEmpId ? 'is-active' : ''} ${qa?.exhausted ? 'is-exhausted' : ''}" data-fly-emp="${esc(emp.id)}">
             <span class="hq-dot" style="background:${dotColor}"></span>
             <span>${esc(emp.id === 'muse' ? 'eggy · Muse' : emp.name)}</span>
           </button>
@@ -336,6 +435,9 @@
       }
     }
 
+    const keepHistory = body.dataset.employee === emp.id && body.querySelector('.hq-history[open]');
+    if (body.dataset.employee !== emp.id) body.scrollTop = 0;
+    body.dataset.employee = emp.id;
     body.innerHTML = `
       <div class="hq-card-head">
         <div class="hq-avatar" style="border-color:${esc(qa?.exhausted ? '#6b7280' : (emp.accent || '#f0c46c'))};color:${esc(qa?.exhausted ? '#9ca3af' : (emp.accent || '#f0c46c'))}">
@@ -348,16 +450,19 @@
             ${qa ? `<span class="hq-badge ${qa.paid ? 'is-paid' : 'is-free'}">${qa.paid ? '付费/积分' : '免费优先'}</span>` : ''}
           </h2>
           <p>${esc(emp.role)} · ${esc(emp.platform || '')}</p>
+          ${emp.specialty ? `<p>${esc(emp.specialty)}</p>` : ''}
         </div>
         <button type="button" class="hq-close" id="hqCardClose" aria-label="关闭状态卡">×</button>
       </div>
 
       <div class="hq-section">
         <div class="hq-label">
-          <span>在干什么 / 进度</span>
-          <span>${totalTasks ? `${doneTasks.length}/${totalTasks} (${progPct}%)` : stInfo.label}</span>
+          <span>任务记录${dt ? ' · ' + esc(fmtTime(dt.updated_at || dailyDoc.updated_at)) : ''}</span>
+          <span>${totalTasks ? `派单已完成 ${doneTasks.length}/${totalTasks} (${progPct}%)` : ''}</span>
         </div>
         <p class="hq-doing">${esc(doingText)}</p>
+        ${st === 'stale' ? '<p>超过 2 小时未上报，当前状态未知。</p>' : ''}
+        ${st === 'assigned' ? '<p>已派单，尚未收到执行确认。</p>' : ''}
         ${dt?.progress != null ? '<p>任务进度 ' + esc(dt.progress) + '%</p>' : ''}
         ${dt?.output ? '<p class="hq-doing">最近产出 · ' + esc(dt.output) + '</p>' : ''}
         ${totalTasks ? `<div class="hq-bar-track"><span class="hq-bar-fill is-gold" style="width:${progPct}%"></span></div>` : ''}
@@ -375,10 +480,12 @@
         `).join('')}
       </div>
 
+      ${recentReports(emp)}
+
       <div class="hq-section ${qa ? 'is-' + qa.state : ''} ${qa?.stale ? 'is-stale' : ''}">
         <div class="hq-label">
-          <span>剩余额度 · ${esc(q?.plan || '待查')} (${esc(QUOTA_TYPE_LABELS[q?.quota_type] || q?.quota_type || '待查')})</span>
-          <span>${qa ? esc(qa.stateLabel) : '待查'}</span>
+          <span>剩余额度${q?.plan ? ' · ' + esc(q.plan) : ''}${q?.quota_type ? ' (' + esc(QUOTA_TYPE_LABELS[q.quota_type] || q.quota_type) + ')' : ''}</span>
+          <span>${qa ? esc(qa.stateLabel) : ''}</span>
         </div>
         ${qa ? `
           <div class="hq-qnum">
@@ -399,11 +506,6 @@
 
       <div class="hq-actions-row">
         ${links.map(l => `<a class="hq-link" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>`).join('')}
-        ${!qa?.exhausted ? `
-          <button type="button" class="hq-mini-btn" data-toggle-status="${esc(emp.id)}">
-            切为 ${st === 'working' || st === 'orchestrating' ? '待命' : '干活中'}
-          </button>
-        ` : ''}
       </div>
 
       <details class="hq-chat-fold">
@@ -419,6 +521,7 @@
         </div>
       </details>
     `;
+    if (keepHistory) body.querySelector('.hq-history')?.setAttribute('open', '');
     card.classList.add('is-open');
   }
 
@@ -464,6 +567,7 @@
         }).join('')}
       </div>
 
+      ${dailyDoc.is_sample ? '<div class="hq-section">每日战报待同步</div>' : `
       <div class="hq-section">
         <div class="hq-label"><span>Muse (eggy) 每日战报 · ${esc(dailyDoc.date || '')}</span><span>${esc(dailyDoc.run_time || '10:36')}</span></div>
         ${dailyDoc.summary ? `<p class="hq-doing" style="font-size:12px">${esc(dailyDoc.summary)}</p>` : ''}
@@ -485,7 +589,7 @@
             ${safeHref(f.url) ? `<a class="hq-link" href="${esc(safeHref(f.url))}" target="_blank" rel="noopener noreferrer">↗</a>` : ''}
           </div>
         `).join('')}
-      </div>
+      </div>`}
 
       <button type="button" class="hq-mini-btn" id="hqLogoutBtn" style="align-self:flex-start">退出登录</button>
     `;
@@ -525,11 +629,21 @@
   }
 
   function applyState(data) {
+    syncFailed = !Array.isArray(data?.daily?.tasks);
     if (data?.quotas && Array.isArray(data.quotas.quotas)) quotasDoc = data.quotas;
-    if (data?.daily && typeof data.daily === 'object') dailyDoc = data.daily;
+    if (!syncFailed) dailyDoc = data.daily;
     stageCtrl?.setEmployees(build3DPayload());
     renderTopBar();
-    if (selectedEmpId && !document.querySelector('.hq-chat-fold[open]')) renderEmpCard();
+    if (selectedEmpId) {
+      const chat = document.querySelector('.hq-chat-fold[open]');
+      if (chat) {
+        const active = document.activeElement;
+        chat.remove();
+        renderEmpCard();
+        document.querySelector('.hq-chat-fold')?.replaceWith(chat);
+        if (chat.contains(active)) active.focus({preventScroll: true});
+      } else renderEmpCard();
+    }
     if (document.querySelector('#hqDrawer.is-open')) renderDrawer();
     renderQuotaRefreshUI();
   }
@@ -538,10 +652,9 @@
     try {
       const r = await fetch('/api/ai-hq/state', { cache: 'no-store', signal: AbortSignal.timeout(15000) });
       if (r.status === 401) { location.reload(); return; }
-      if (!r.ok) return;
-      const data = await r.json();
-      applyState(data);
-    } catch {}
+      if (!r.ok) throw new Error('state');
+      applyState(await r.json());
+    } catch { applyState(null); }
   }
 
   async function triggerQuotaRefresh() {
@@ -801,17 +914,6 @@
       return;
     }
 
-    const ts = e.target.closest('[data-toggle-status]');
-    if (ts) {
-      const emp = company.employees.find(x => x.id === ts.dataset.toggleStatus);
-      if (emp) {
-        const cur = effectiveStatus(emp);
-        emp.status = (cur === 'working' || cur === 'orchestrating') ? 'idle' : (emp.isCoordinator ? 'orchestrating' : 'working');
-        stageCtrl?.setEmployees(build3DPayload());
-        renderTopBar(); renderEmpCard();
-        void saveCompanyState();
-      }
-    }
   });
 
   document.addEventListener('submit', e => {
@@ -832,7 +934,7 @@
   });
 
   window.addEventListener('keydown', e => {
-    if (e.key === 'Escape') {
+    if (!board.open && e.key === 'Escape') {
       document.getElementById('hqDrawer')?.classList.remove('is-open');
       if (selectedEmpId) {
         selectedEmpId = ''; cardPinned = false;
@@ -866,7 +968,7 @@
     if (b) b.hidden = true;
     toast('已安装「AI 总部」桌面/主屏应用！');
   });
-  if ('serviceWorker' in navigator) {
+  if ('serviceWorker' in navigator && location.host !== '127.0.0.1:41738') {
     navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
   }
 
@@ -892,7 +994,8 @@
         }
       }
       if (stateRes?.quotas) quotasDoc = stateRes.quotas;
-      if (stateRes?.daily) dailyDoc = stateRes.daily;
+      syncFailed = !Array.isArray(stateRes?.daily?.tasks);
+      if (!syncFailed) dailyDoc = stateRes.daily;
     } catch {}
 
     renderTopBar();
@@ -928,6 +1031,10 @@
       }
     });
 
+    if (board.open) {
+      watchGrid.replaceChildren();
+      updateBoard();
+    }
     // Periodic silent refresh every 30s so eggy's 10:36 push reflects automatically
     setInterval(() => { if (!document.hidden) void refreshState(); }, 30000);
     document.addEventListener('visibilitychange', () => { if (!document.hidden) void refreshState(); });
