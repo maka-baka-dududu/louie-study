@@ -2,6 +2,314 @@ import {completeTeacher,getAIKey} from './teacher.mjs';
 
 const cleanText=(v,max=4000)=>typeof v==='string'?v.trim().slice(0,max):'';
 const safeId=v=>typeof v==='string'&&/^[\w-]{1,64}$/.test(v);
+const LOW_RATIO=0.2;
+const EXPIRING_MS=7*86400*1000;
+
+export const DEFAULT_ROUTING_POLICY={
+ summary:'简单任务优先免费额度，复杂任务才用付费/积分；耗尽自动避让，7天内临期积分优先提醒消纳。',
+ simple_task_tier:'free',
+ complex_task_tier:'paid',
+ low_threshold_ratio:LOW_RATIO,
+ expiring_window_days:7
+};
+
+export const SAMPLE_QUOTAS_SEED={
+ version:1,
+ maintained_by:'Muse (eggy)',
+ is_sample:true,
+ routing_policy:DEFAULT_ROUTING_POLICY,
+ updated_at:'2026-12-29T13:30:00+08:00',
+ quotas:[
+  {employee_id:'muse',name:'Muse',plan:'Free / Coordinator',quota_type:'daily_orchestrations',remaining:82,total:100,reset_at:'2026-12-30T00:00:00+08:00',expires_at:null,status:'active',updated_at:'2026-12-29T13:30:00+08:00'},
+  {employee_id:'codex',name:'Codex',plan:'Plus (Paid)',quota_type:'weekly_tasks',remaining:14,total:100,reset_at:'2027-01-04T00:00:00+08:00',expires_at:null,status:'low',updated_at:'2026-12-29T13:30:00+08:00'},
+  {employee_id:'antigravity',name:'Antigravity',plan:'Pro (Paid)',quota_type:'pro_credits',remaining:640,total:1000,reset_at:'2027-01-01T00:00:00+08:00',expires_at:null,status:'active',updated_at:'2026-12-29T13:30:00+08:00'},
+  {employee_id:'trae',name:'Trae',plan:'Free',quota_type:'fast_requests',remaining:118,total:200,reset_at:'2027-01-01T00:00:00+08:00',expires_at:null,status:'active',updated_at:'2026-12-29T13:30:00+08:00'},
+  {employee_id:'gemini',name:'Gemini 网页版',plan:'Free',quota_type:'daily_requests',remaining:42,total:50,reset_at:'2026-12-30T00:00:00+08:00',expires_at:null,status:'active',updated_at:'2026-12-29T13:30:00+08:00'},
+  {employee_id:'workbuddy',name:'WorkBuddy',plan:'Free Points',quota_type:'points',remaining:0,total:50,reset_at:'2026-12-30T00:00:00+08:00',expires_at:null,status:'exhausted',updated_at:'2026-12-29T13:30:00+08:00'},
+  {employee_id:'google_media',name:'Google 影像官',plan:'AI Credits (Paid)',quota_type:'video_credits',remaining:320,total:1000,reset_at:null,expires_at:'2027-01-02T23:59:59+08:00',status:'expiring',updated_at:'2026-12-29T13:30:00+08:00'}
+ ]
+};
+
+export const SAMPLE_DAILY_SEED={
+ version:1,
+ maintained_by:'Muse (eggy)',
+ is_sample:true,
+ date:'2026-12-29',
+ run_time:'10:36',
+ updated_at:'2026-12-29T10:38:00+08:00',
+ summary:'示例占位：已完成 Trae / WorkBuddy 每日积分巡检与可信免费额度检索，发现 Google 影像官付费积分 4 天后到期，建议复杂视觉任务优先消纳。',
+ boundaries:['不花钱','不绑卡','不改账号安全设置','不删除已有数据'],
+ checkins:[
+  {platform:'Trae',action:'每日登录与免费快速请求巡检',reward:'+20 fast_requests（示例）',status:'done',time:'2026-12-29T10:36:12+08:00',note:'免费额度充足，适合承接简单前端改动'},
+  {platform:'WorkBuddy',action:'每日积分签到',reward:'待重新领取（当前余量 0，示例）',status:'pending',time:'2026-12-29T10:36:35+08:00',note:'今日额度已耗尽，待次日重置后恢复'}
+ ],
+ freebies:[
+  {platform:'Google AI Studio / Gemini',title:'Gemini 网页版每日免费额度（示例占位）',benefit:'每日免费高频问答与长文档总结，无需绑卡',url:'https://gemini.google.com/',claimed:true,expires_at:null,note:'简单调研、翻译、初稿优先走此免费通道'}
+ ],
+ expiring_alerts:[
+  {employee_id:'google_media',name:'Google 影像官',plan:'AI Credits (Paid)',remaining:320,total:1000,expires_at:'2027-01-02T23:59:59+08:00',note:'距离过期不足 7 天，有复杂视频/商业出图需求优先消纳'}
+ ],
+ tasks:[
+  {employee_id:'muse',name:'Muse',status:'orchestrating',current_task:'10:36 每日巡检与全员额度台账维护',cost_tier:'free',updated_at:'2026-12-29T10:38:00+08:00'},
+  {employee_id:'gemini',name:'Gemini 网页版',status:'idle',current_task:'待命 · 优先承接简单调研与文档整理（免费）',cost_tier:'free',updated_at:'2026-12-29T10:38:00+08:00'},
+  {employee_id:'trae',name:'Trae',status:'idle',current_task:'待命 · 优先承接轻量页面调整（免费）',cost_tier:'free',updated_at:'2026-12-29T10:38:00+08:00'},
+  {employee_id:'antigravity',name:'Antigravity',status:'working',current_task:'个人网站 3D AI 总部与额度模块迭代',cost_tier:'paid',updated_at:'2026-12-29T10:38:00+08:00'},
+  {employee_id:'codex',name:'Codex',status:'idle',current_task:'低余量保护中 · 仅复杂架构任务启用',cost_tier:'paid',updated_at:'2026-12-29T10:38:00+08:00'},
+  {employee_id:'workbuddy',name:'WorkBuddy',status:'exhausted',current_task:'今日积分已耗尽 · 暂停派单',cost_tier:'free',updated_at:'2026-12-29T10:38:00+08:00'},
+  {employee_id:'google_media',name:'Google 影像官',status:'idle',current_task:'积分 4 天后过期 · 待命承接复杂视频/视觉任务',cost_tier:'paid',updated_at:'2026-12-29T10:38:00+08:00'}
+ ],
+ history:[]
+};
+
+const NAME_TO_ID={
+ muse:'muse','muse(eggy)':'muse',eggy:'muse',
+ codex:'codex',antigravity:'antigravity',trae:'trae',
+ gemini:'gemini','gemini网页版':'gemini','gemini 网页版':'gemini',
+ workbuddy:'workbuddy',
+ google_media:'google_media','google影像官':'google_media','google 影像官':'google_media',
+ flow:'google_media',veo:'google_media',whisk:'google_media',imagen:'google_media'
+};
+
+function cleanIso(v){
+ if(v===null||v===undefined||v==='')return null;
+ if(typeof v!=='string')return null;
+ const s=v.trim().slice(0,64);
+ const t=Date.parse(s);
+ return Number.isFinite(t)?s:null;
+}
+
+function cleanNullableNumber(v){
+ if(v===null||v===undefined||v==='')return null;
+ const n=Number(v);
+ if(!Number.isFinite(n)||n<0)return null;
+ return Math.min(1e12,Math.round(n*100)/100);
+}
+
+function cleanHttpUrl(v){
+ if(!v||typeof v!=='string')return null;
+ try{
+  const u=new URL(v.trim());
+  return (u.protocol==='https:'||u.protocol==='http:')?u.href:null;
+ }catch{return null}
+}
+
+function mapEmployeeId(rawId,name){
+ const idClean=cleanText(rawId,64);
+ if(safeId(idClean))return idClean;
+ const low=cleanText(name,80).toLowerCase();
+ const compact=low.replace(/\s+/g,'');
+ if(NAME_TO_ID[low])return NAME_TO_ID[low];
+ if(NAME_TO_ID[compact])return NAME_TO_ID[compact];
+ return low.replace(/[^a-z0-9_-]+/g,'_').replace(/^_+|_+$/g,'').slice(0,48)||'';
+}
+
+function deriveQuotaStatus(entry,nowMs=Date.now()){
+ const explicit=cleanText(entry.status,24).toLowerCase();
+ if(explicit==='unlimited')return 'unlimited';
+ if(explicit==='exhausted')return 'exhausted';
+ const rem=entry.remaining,tot=entry.total;
+ // Respect null / unknown values honestly ("查不到的如实标 null/待查，不编数字")
+ if(rem===null||rem===undefined){
+  if(entry.expires_at){
+   const exp=Date.parse(entry.expires_at);
+   if(Number.isFinite(exp)){
+    if(exp<=nowMs)return 'exhausted';
+    if(exp-nowMs<=EXPIRING_MS)return 'expiring';
+   }
+  }
+  return ['unknown','pending','待查'].includes(explicit)?'unknown':'unknown';
+ }
+ if(typeof rem==='number'&&rem<=0)return 'exhausted';
+ if(entry.expires_at){
+  const exp=Date.parse(entry.expires_at);
+  if(Number.isFinite(exp)){
+   if(exp<=nowMs)return 'exhausted';
+   if(exp-nowMs<=EXPIRING_MS)return typeof tot==='number'&&tot>0&&rem/tot<=LOW_RATIO?'low':'expiring';
+  }
+ }
+ if(typeof tot==='number'&&tot>0&&rem/tot<=LOW_RATIO)return 'low';
+ if(['active','low','expiring','exhausted','paused','unknown'].includes(explicit))return explicit;
+ return 'active';
+}
+
+export function isPaidQuota(q){
+ const txt=((q?.plan||'')+' '+(q?.quota_type||'')).toLowerCase();
+ if(/free|免费|trial/.test(txt)&&!/paid|付费|pro|plus|ultra|max|credit/.test(txt))return false;
+ return /paid|付费|pro|plus|ultra|max|credit|积分|vip|team|enterprise/.test(txt);
+}
+
+export function normalizeQuotaEntry(raw,nowIsoStr=new Date().toISOString()){
+ if(!raw||typeof raw!=='object')return null;
+ const name=cleanText(raw.name,80);
+ const employee_id=mapEmployeeId(raw.employee_id||raw.employeeId||raw.id,name);
+ if(!name&&!employee_id)return null;
+ const total=cleanNullableNumber(raw.total);
+ const remaining=cleanNullableNumber(raw.remaining);
+ const reset_at=cleanIso(raw.reset_at);
+ const expires_at=cleanIso(raw.expires_at);
+ const updated_at=cleanIso(raw.updated_at)||nowIsoStr;
+ const rawStatus=cleanText(raw.status,24).toLowerCase();
+ const entry={
+  employee_id:employee_id||cleanText(name,48),
+  name:name||employee_id,
+  plan:cleanText(raw.plan,60)||'待查',
+  quota_type:cleanText(raw.quota_type,60)||'requests',
+  remaining,
+  total,
+  reset_at,
+  expires_at,
+  status:rawStatus==='待查'?'unknown':(rawStatus||(remaining===null?'unknown':'active')),
+  updated_at
+ };
+ entry.status=deriveQuotaStatus(entry);
+ return entry;
+}
+
+export function normalizeQuotasPayload(raw,existing=null){
+ const nowIsoStr=new Date().toISOString();
+ const list=Array.isArray(raw?.quotas)?raw.quotas:(Array.isArray(raw)?raw:null);
+ if(!list||list.length>40)return null;
+ const seen=new Set(),quotas=[];
+ for(const item of list){
+  const norm=normalizeQuotaEntry(item,nowIsoStr);
+  if(!norm)continue;
+  const key=(norm.employee_id||norm.name).toLowerCase();
+  if(seen.has(key))continue;
+  seen.add(key);
+  quotas.push(norm);
+ }
+ if(!quotas.length)return null;
+ const updated_at=cleanIso(raw?.updated_at)||quotas.reduce((latest,q)=>q.updated_at>latest?q.updated_at:latest,nowIsoStr);
+ const policy=raw?.routing_policy&&typeof raw.routing_policy==='object'
+  ?{...DEFAULT_ROUTING_POLICY,summary:cleanText(raw.routing_policy.summary,240)||DEFAULT_ROUTING_POLICY.summary}
+  :(existing?.routing_policy||DEFAULT_ROUTING_POLICY);
+ return {
+  version:1,
+  maintained_by:cleanText(raw?.maintained_by,60)||'Muse (eggy)',
+  is_sample:raw?.is_sample===true,
+  routing_policy:policy,
+  updated_at,
+  quotas
+ };
+}
+
+export function normalizeDailyPayload(raw,existing=null){
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))return null;
+ const nowIsoStr=new Date().toISOString();
+ const shanghaiDate=new Date(Date.now()+8*3600000).toISOString().slice(0,10);
+ const dateStr=/^\d{4}-\d{2}-\d{2}$/.test(String(raw.date||''))?String(raw.date):shanghaiDate;
+ const run_time=cleanText(raw.run_time,16)||'10:36';
+ const updated_at=cleanIso(raw.updated_at)||nowIsoStr;
+ const summary=cleanText(raw.summary,1600);
+ const boundaries=Array.isArray(raw.boundaries)
+  ?raw.boundaries.map(x=>cleanText(x,60)).filter(Boolean).slice(0,8)
+  :(existing?.boundaries||SAMPLE_DAILY_SEED.boundaries);
+
+ const checkins=Array.isArray(raw.checkins)?raw.checkins.slice(0,30).map(c=>({
+  platform:cleanText(c?.platform,60)||'未知平台',
+  action:cleanText(c?.action,140),
+  reward:cleanText(c?.reward,140),
+  status:['done','pending','failed','skipped'].includes(cleanText(c?.status,20).toLowerCase())?cleanText(c.status,20).toLowerCase():'done',
+  time:cleanIso(c?.time)||updated_at,
+  note:cleanText(c?.note,240)
+ })):[];
+
+ const freebies=Array.isArray(raw.freebies)?raw.freebies.slice(0,30).map(f=>({
+  platform:cleanText(f?.platform,60)||'AI 平台',
+  title:cleanText(f?.title,140),
+  benefit:cleanText(f?.benefit,240),
+  url:cleanHttpUrl(f?.url),
+  claimed:Boolean(f?.claimed),
+  expires_at:cleanIso(f?.expires_at),
+  note:cleanText(f?.note,240)
+ })).filter(f=>f.title||f.benefit):[];
+
+ const expiring_alerts=Array.isArray(raw.expiring_alerts)?raw.expiring_alerts.slice(0,30).map(a=>({
+  employee_id:mapEmployeeId(a?.employee_id||a?.employeeId,a?.name),
+  name:cleanText(a?.name,80)||cleanText(a?.employee_id,64),
+  plan:cleanText(a?.plan,60),
+  remaining:cleanNullableNumber(a?.remaining),
+  total:cleanNullableNumber(a?.total),
+  expires_at:cleanIso(a?.expires_at),
+  note:cleanText(a?.note,240)
+ })).filter(a=>a.name):[];
+
+ const validTaskStatus=new Set(['idle','working','orchestrating','reporting','paused','exhausted']);
+ const tasks=Array.isArray(raw.tasks)?raw.tasks.slice(0,24).map(t=>{
+  const name=cleanText(t?.name,80);
+  const eid=mapEmployeeId(t?.employee_id||t?.employeeId||t?.id,name);
+  const st=cleanText(t?.status,24).toLowerCase();
+  return {
+   employee_id:eid||name,
+   name:name||eid,
+   status:validTaskStatus.has(st)?st:'idle',
+   current_task:cleanText(t?.current_task||t?.task,200),
+   cost_tier:['free','paid'].includes(cleanText(t?.cost_tier,16).toLowerCase())?cleanText(t.cost_tier,16).toLowerCase():'free',
+   updated_at:cleanIso(t?.updated_at)||updated_at
+  };
+ }).filter(t=>t.employee_id):[];
+
+ // Preserve up to 30 days of recent daily history snapshots
+ const prevHistory=Array.isArray(existing?.history)?existing.history:[];
+ const history=[];
+ if(existing&&!existing.is_sample&&existing.date&&existing.date!==dateStr){
+  history.push({
+   date:existing.date,
+   run_time:existing.run_time||'10:36',
+   updated_at:existing.updated_at,
+   summary:existing.summary||'',
+   checkins:existing.checkins||[],
+   freebies:existing.freebies||[],
+   expiring_alerts:existing.expiring_alerts||[],
+   tasks:existing.tasks||[]
+  });
+ }
+ for(const h of prevHistory){
+  if(h?.date&&h.date!==dateStr&&!history.some(x=>x.date===h.date))history.push(h);
+ }
+ history.sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+
+ return {
+  version:1,
+  maintained_by:cleanText(raw.maintained_by,60)||'Muse (eggy)',
+  is_sample:raw.is_sample===true,
+  date:dateStr,
+  run_time,
+  updated_at,
+  summary,
+  boundaries,
+  checkins,
+  freebies,
+  expiring_alerts,
+  tasks,
+  history:history.slice(0,29)
+ };
+}
+
+async function readQuotasDoc(env,H){
+ try{
+  const stored=await(await H.stateCall(env,'/ai-hq-quotas-get')).json();
+  if(stored&&Array.isArray(stored.quotas)&&stored.quotas.length){
+   return {
+    ...stored,
+    routing_policy:stored.routing_policy||DEFAULT_ROUTING_POLICY,
+    quotas:stored.quotas.map(q=>({...q,status:deriveQuotaStatus(q)}))
+   };
+  }
+ }catch{}
+ return {
+  ...structuredClone(SAMPLE_QUOTAS_SEED),
+  quotas:SAMPLE_QUOTAS_SEED.quotas.map(q=>({...q,status:deriveQuotaStatus(q)}))
+ };
+}
+
+async function readDailyDoc(env,H){
+ try{
+  const stored=await(await H.stateCall(env,'/ai-hq-daily-get')).json();
+  if(stored&&typeof stored==='object'&&stored.date)return stored;
+ }catch{}
+ return structuredClone(SAMPLE_DAILY_SEED);
+}
 
 function validCustomProvider(cfg){
  if(!cfg||typeof cfg!=='object')return null;
@@ -73,6 +381,109 @@ function sanitizeRoster(raw){
 
 export async function aiHqRoute(request,env,identity,path,H){
  if(identity.role!=='edit')return H.fail('仅个人模式可操控 AI 总部',403);
+
+ // ---- Combined State Read (1 request for UI bootstrap) ----
+ if(path==='/api/ai-hq/state'){
+  if(request.method!=='GET')return H.fail('请使用 GET',405);
+  const [quotas,daily]=await Promise.all([readQuotasDoc(env,H),readDailyDoc(env,H)]);
+  return H.json({quotas,daily});
+ }
+
+ // ---- Combined Muse (eggy) Daily Sync Push (1 atomic call for quotas + daily + tasks) ----
+ if(path==='/api/ai-hq/sync'){
+  if(!['PUT','POST','PATCH'].includes(request.method))return H.fail('仅支持 PUT / POST / PATCH',405);
+  try{
+   const body=await H.readJSON(request,240000);
+   const result={ok:true,updated:[]};
+   if(body?.quotas){
+    const existingQ=await readQuotasDoc(env,H);
+    const qPayload=Array.isArray(body.quotas)?{quotas:body.quotas,maintained_by:body.maintained_by,updated_at:body.updated_at,routing_policy:body.routing_policy,is_sample:body.is_sample===true}:body.quotas;
+    const nextQ=normalizeQuotasPayload(qPayload,existingQ);
+    if(!nextQ)return H.fail('quotas 格式无效',400);
+    await H.stateCall(env,'/ai-hq-quotas-put',{value:nextQ});
+    result.quotas=nextQ;
+    result.updated.push('quotas');
+   }
+   if(body?.daily||body?.tasks){
+    const existingD=await readDailyDoc(env,H);
+    const dPayload=body.daily&&typeof body.daily==='object'
+     ?{...body.daily,...(Array.isArray(body.tasks)&&!Array.isArray(body.daily.tasks)?{tasks:body.tasks}:{}),maintained_by:body.daily.maintained_by||body.maintained_by,updated_at:body.daily.updated_at||body.updated_at,is_sample:body.daily.is_sample===true||body.is_sample===true}
+     :{...existingD,tasks:body.tasks,updated_at:body.updated_at||new Date().toISOString(),is_sample:false};
+    const nextD=normalizeDailyPayload(dPayload,existingD);
+    if(!nextD)return H.fail('daily 格式无效',400);
+    await H.stateCall(env,'/ai-hq-daily-put',{value:nextD});
+    result.daily=nextD;
+    result.updated.push('daily');
+   }
+   if(!result.updated.length)return H.fail('请至少传入 quotas 或 daily/tasks 字段',400);
+   return H.json(result);
+  }catch(e){return H.fail(e.message||'同步写入失败',400)}
+ }
+
+ // ---- Quotas API (Muse maintains real quota snapshots here) ----
+ if(path==='/api/ai-hq/quotas'){
+  if(request.method==='GET')return H.json(await readQuotasDoc(env,H));
+  if(request.method==='PUT'){
+   try{
+    const body=await H.readJSON(request,120000);
+    const existing=await readQuotasDoc(env,H);
+    const next=normalizeQuotasPayload(body,existing);
+    if(!next)return H.fail('quotas 数据格式无效，请传入非空的 quotas 数组',400);
+    await H.stateCall(env,'/ai-hq-quotas-put',{value:next});
+    return H.json(next);
+   }catch(e){return H.fail(e.message||'保存额度数据失败',400)}
+  }
+  if(request.method==='PATCH'||request.method==='POST'){
+   try{
+    const body=await H.readJSON(request,120000);
+    const existing=await readQuotasDoc(env,H);
+    const nowIsoStr=new Date().toISOString();
+    const updates=Array.isArray(body?.quotas)?body.quotas:[body];
+    const byKey=new Map(existing.quotas.map(q=>[(q.employee_id||q.name).toLowerCase(),q]));
+    let changed=0;
+    for(const item of updates.slice(0,40)){
+     const norm=normalizeQuotaEntry(item,nowIsoStr);
+     if(!norm)continue;
+     byKey.set((norm.employee_id||norm.name).toLowerCase(),norm);
+     changed++;
+    }
+    if(!changed)return H.fail('缺少有效的额度条目（需包含 name 等字段）',400);
+    const next={
+     version:1,
+     maintained_by:cleanText(body?.maintained_by,60)||existing.maintained_by||'Muse (eggy)',
+     is_sample:body?.is_sample===true?true:false,
+     routing_policy:body?.routing_policy&&typeof body.routing_policy==='object'
+      ?{...DEFAULT_ROUTING_POLICY,summary:cleanText(body.routing_policy.summary,240)||DEFAULT_ROUTING_POLICY.summary}
+      :(existing.routing_policy||DEFAULT_ROUTING_POLICY),
+     updated_at:cleanIso(body?.updated_at)||nowIsoStr,
+     quotas:[...byKey.values()].slice(0,40)
+    };
+    await H.stateCall(env,'/ai-hq-quotas-put',{value:next});
+    return H.json(next);
+   }catch(e){return H.fail(e.message||'更新额度数据失败',400)}
+  }
+  return H.fail('仅支持 GET / PUT / PATCH / POST',405);
+ }
+
+ // ---- Daily Report & Agent Tasks API (Muse 10:36 daily automation) ----
+ if(path==='/api/ai-hq/daily'){
+  if(request.method==='GET')return H.json(await readDailyDoc(env,H));
+  if(['PUT','POST','PATCH'].includes(request.method)){
+   try{
+    const body=await H.readJSON(request,160000);
+    const existing=await readDailyDoc(env,H);
+    const merged=request.method==='PATCH'
+     ?{...existing,...body,is_sample:body?.is_sample===true?true:false}
+     :body;
+    const next=normalizeDailyPayload(merged,existing);
+    if(!next)return H.fail('daily 战报数据格式无效',400);
+    await H.stateCall(env,'/ai-hq-daily-put',{value:next});
+    return H.json(next);
+   }catch(e){return H.fail(e.message||'保存每日任务战报失败',400)}
+  }
+  return H.fail('仅支持 GET / PUT / PATCH / POST',405);
+ }
+
  if(request.method!=='POST')return H.fail('请使用 POST',405);
 
  if(path==='/api/ai-hq/orchestrate'){
@@ -85,6 +496,27 @@ export async function aiHqRoute(request,env,identity,path,H){
    if(!roster.length)return H.fail('公司花名册为空，无法派单',400);
    const rosterIds=new Set(roster.map(e=>e.id));
    const specialists=roster.filter(e=>!e.isCoordinator);
+   const quotasDoc=await readQuotasDoc(env,H);
+   const quotaById=new Map(quotasDoc.quotas.map(q=>[(q.employee_id||'').toLowerCase(),q]));
+   const quotaByName=new Map(quotasDoc.quotas.map(q=>[(q.name||'').toLowerCase(),q]));
+   const findQuota=e=>quotaById.get(e.id.toLowerCase())||quotaByName.get(e.name.toLowerCase())||null;
+   const rosterWithQuotas=roster.map(e=>{
+    const q=findQuota(e);
+    return {
+     ...e,
+     quota:q?{
+      plan:q.plan,
+      tier:isPaidQuota(q)?'paid':'free',
+      quota_type:q.quota_type,
+      remaining:q.remaining,
+      total:q.total,
+      reset_at:q.reset_at,
+      expires_at:q.expires_at,
+      status:q.status,
+      updated_at:q.updated_at
+     }:null
+    };
+   });
 
    if(mode==='summarize'){
     const tasks=Array.isArray(body?.tasks)?body.tasks.slice(0,24).map(t=>({
@@ -98,8 +530,8 @@ export async function aiHqRoute(request,env,identity,path,H){
     const {object,answer,provider}=await runJSONCompletion({
      env,H,customProvider:body?.customProvider,
      messages:[
-      {role:'system',content:'你是「Muse」，Louie 个人 AI 公司的首席统筹官（COO）。现在由你汇总各位 AI 员工的阶段性产出，向总裁 Louie 做清晰、精炼、可决策的中文总汇报。仅输出 JSON 对象，包含：answer（完整汇报正文，分「总体结论」「各员工成果」「待拍板/下一步」三段，不超过 1800 字）、nextActions（字符串数组，最多 5 条具体下一步）、completionScore（0-100 整数）。不要输出代码块围栏。'},
-      {role:'user',content:JSON.stringify({directive,employees:roster,tasks})}
+      {role:'system',content:'你是「Muse」，Louie 个人 AI 公司的首席统筹官（COO）。现在由你汇总各位 AI 员工的阶段性产出，向总裁 Louie 做清晰、精炼、可决策的中文总汇报。仅输出 JSON 对象，包含：answer（完整汇报正文，分「总体结论」「各员工成果」「额度与成本提醒」「待拍板/下一步」四段，不超过 1800 字）、nextActions（字符串数组，最多 5 条具体下一步）、completionScore（0-100 整数）。不要输出代码块围栏。'},
+      {role:'user',content:JSON.stringify({directive,employees:rosterWithQuotas,tasks})}
      ]
     });
     const nextActions=Array.isArray(object.nextActions)?object.nextActions.map(x=>cleanText(x,240)).filter(Boolean).slice(0,6):[];
@@ -108,27 +540,31 @@ export async function aiHqRoute(request,env,identity,path,H){
    }
 
    const systemPrompt=[
-    '你是「Muse」，Louie 个人 AI 公司的首席统筹官（COO），坐镇公司中央全息指挥台统筹全局。',
-    '老板 Louie 下达了总裁指令。你要根据公司花名册中各位 AI 员工的真实特长，决定调用哪几位员工（一般 2–5 位，精准不凑数；如果任务只需要 1 位也可以），拆解出清晰的子任务，并为每一位被点名的员工写出「可直接复制到该 AI 工具里执行的高质量 readyPrompt」。',
-    '注意各平台特性：',
-    '- Codex：擅长代码架构、脚本与复杂工程实现；readyPrompt 写清目标文件/输入输出/边界条件。',
-    '- Antigravity：擅长本地电脑自动化、文件整理、全栈 Agent 多步执行与部署；readyPrompt 写清本地环境与验收标准。',
-    '- Trae：擅长前端界面快速迭代、IDE 内重构与交互打磨；readyPrompt 写清页面结构与交互细节。',
-    '- Gemini 网页版：擅长深度资料调研、长文档分析、竞品对比与大纲构思；readyPrompt 写清调研维度与输出表格/结构。',
-    '- WorkBuddy：擅长商务办公协同、邮件/周报/排期、流程模板与日常行政；readyPrompt 写清受众语气与交付格式。',
-    '- Google 影像官（Flow / Veo / Imagen / Whisk）：擅长视频分镜、视觉创意、图片/视频生成提示词；readyPrompt 写清画面构图、镜头运动、光影风格（中英双语更佳）。',
+    '你是「Muse」，Louie 个人 AI 公司的首席统筹官（COO），坐镇公司中央全息指挥台统筹全局，并负责全员 AI 额度成本精算。',
+    '老板 Louie 下达了总裁指令。你要根据公司花名册中各位 AI 员工的真实特长以及实时剩余额度（quota），精准拆解子任务并派单（一般 2–5 位；如果任务简单只需 1 位也可以），并为每位被点名的员工写出可直接复制到该工具的高质量 readyPrompt。',
+    '【必须严格遵守的额度调度规则】：',
+    '1. 简单任务优先免费额度（tier=free，如 Gemini 网页版 Free、Trae Free 等）：信息查询、文案初稿、简单翻译/总结、轻量前端调整、常规表格整理，一律优先派给免费额度充足的员工，禁止杀鸡用牛刀消耗付费/积分额度！',
+    '2. 复杂/高价值任务才动用付费/积分额度（tier=paid，如 Codex Plus、Antigravity Pro、Google 影像官 AI Credits）：核心代码架构、复杂排错、全栈自动化部署、商业级视频/图像生成，才分配给付费/积分员工。',
+    '3. 严禁派单给额度已耗尽（status=exhausted 或 remaining===0）的员工！若原本最对口的员工已耗尽，自动改派给其他可用员工，并在 answer 和 quotaNote 中明确提醒老板。',
+    '4. 若某付费员工低余量（status=low，<=20%），尽量减少非必要调用并提醒；若某积分 7 天内即将过期（status=expiring），遇到合适复杂任务可优先消纳以免过期浪费；若 remaining 为 null（待查），不得编造数字。',
     '仅输出严格 JSON 对象（不要代码块围栏），字段必须包含：',
     '1. directiveTitle: 18字以内的任务代号/标题',
-    '2. answer: 你（Muse）向老板 Louie 汇报的全局统筹思路（中文，120–380 字，直接说重点、节奏与风险把控）',
+    '2. answer: 你（Muse）向老板汇报的全局统筹与额度策略说明（中文，120–380 字，必须明确交代哪些简单任务走了免费额度、哪些复杂任务动用了付费/积分，以及是否避开了已耗尽/低余量员工）',
     '3. workflow: 协同顺序数组，每项 { "step": 1, "fromId": "muse", "toId": "<员工id>", "note": "一句话交接说明" }',
-    '4. assignments: 派单数组（1–6 项），每项必须包含：{ "employeeId": "<必须是花名册中的真实id>", "title": "子任务标题", "reason": "为何派给TA", "brief": "具体执行要求（2–4句）", "readyPrompt": "可直接发给该 AI 工具的完整高精度指令", "expectedOutput": "预期交付物", "priority": "P0|P1|P2" }'
+    '4. assignments: 派单数组（1–6 项），每项必须包含：{ "employeeId": "<花名册中的真实id>", "title": "子任务标题", "reason": "为何派给TA", "brief": "具体执行要求（2–4句）", "readyPrompt": "可直接发给该 AI 工具的完整高精度指令", "expectedOutput": "预期交付物", "priority": "P0|P1|P2", "complexity": "simple|complex", "costTier": "free_first|paid_complex", "quotaNote": "一句话额度考量（如：简单任务优先走 Free 免费额度 / 复杂视觉任务动用 4 天后过期积分）" }'
    ].join('\n');
 
    const {object,answer,provider}=await runJSONCompletion({
     env,H,customProvider:body?.customProvider,
     messages:[
      {role:'system',content:systemPrompt},
-     {role:'user',content:JSON.stringify({directive,companyNote:cleanText(body?.companyNote,800),employees:roster,availableSpecialists:specialists.map(e=>e.id)})}
+     {role:'user',content:JSON.stringify({
+      directive,
+      companyNote:cleanText(body?.companyNote,800),
+      routingPolicy:quotasDoc.routing_policy||DEFAULT_ROUTING_POLICY,
+      employees:rosterWithQuotas,
+      availableSpecialists:specialists.filter(e=>findQuota(e)?.status!=='exhausted').map(e=>e.id)
+     })}
     ]
    });
 
@@ -138,9 +574,15 @@ export async function aiHqRoute(request,env,identity,path,H){
    for(const item of rawAssign.slice(0,6)){
     const eid=cleanText(item?.employeeId,64);
     if(!rosterIds.has(eid)||usedIds.has(eid))continue;
+    const empObj=roster.find(e=>e.id===eid);
+    const empQ=empObj?findQuota(empObj):null;
+    if(empQ&&empQ.status==='exhausted')continue;
     usedIds.add(eid);
     const title=cleanText(item?.title,120);
     if(!title)continue;
+    const paid=empQ?isPaidQuota(empQ):false;
+    const complexity=['simple','complex'].includes(item?.complexity)?item.complexity:(paid?'complex':'simple');
+    const costTier=['free_first','paid_complex'].includes(item?.costTier)?item.costTier:(paid?'paid_complex':'free_first');
     assignments.push({
      employeeId:eid,
      title,
@@ -148,18 +590,29 @@ export async function aiHqRoute(request,env,identity,path,H){
      brief:cleanText(item?.brief,1200),
      readyPrompt:cleanText(item?.readyPrompt,3000),
      expectedOutput:cleanText(item?.expectedOutput,300),
-     priority:['P0','P1','P2'].includes(item?.priority)?item.priority:'P1'
+     priority:['P0','P1','P2'].includes(item?.priority)?item.priority:'P1',
+     complexity,
+     costTier,
+     quotaNote:cleanText(item?.quotaNote,180)||(paid?'复杂任务调用付费/积分额度':'简单任务优先使用免费额度')
     });
    }
    if(!assignments.length&&specialists.length){
+    const fallback=specialists.find(e=>{const q=findQuota(e);return q&&q.status!=='exhausted'&&!isPaidQuota(q)})
+     ||specialists.find(e=>findQuota(e)?.status!=='exhausted')
+     ||specialists[0];
+    const fq=findQuota(fallback);
+    const paid=fq?isPaidQuota(fq):false;
     assignments.push({
-     employeeId:specialists[0].id,
+     employeeId:fallback.id,
      title:cleanText(directive,60),
-     reason:'Muse 默认分派主责执行',
+     reason:'Muse 按额度策略默认分派可用员工',
      brief:directive,
      readyPrompt:directive,
      expectedOutput:'阶段性成果汇报',
-     priority:'P1'
+     priority:'P1',
+     complexity:paid?'complex':'simple',
+     costTier:paid?'paid_complex':'free_first',
+     quotaNote:paid?'可用付费/积分员工兜底执行':'优先分派给免费额度充足员工'
     });
    }
    const workflow=Array.isArray(object.workflow)?object.workflow.slice(0,10).map((w,i)=>({
@@ -174,7 +627,8 @@ export async function aiHqRoute(request,env,identity,path,H){
     answer,
     workflow,
     assignments,
-    provider
+    provider,
+    quotasUpdatedAt:quotasDoc.updated_at
    });
   }catch(e){
    return H.fail(e.teacherStatus?e.message:'Muse 统筹调度失败，请稍后重试',e.teacherStatus||400);
@@ -196,15 +650,18 @@ export async function aiHqRoute(request,env,identity,path,H){
     status:cleanText(t?.status,24),
     brief:cleanText(t?.brief,400)
    })):[];
+   const quotasDoc=await readQuotasDoc(env,H);
+   const empQuota=quotasDoc.quotas.find(q=>(q.employee_id||'').toLowerCase()===emp.id.toLowerCase()||(q.name||'').toLowerCase()===cleanText(emp.name,60).toLowerCase())||null;
 
    const sys=[
     `你是「${cleanText(emp.name,60)}」，Louie 个人 AI 公司的员工，担任「${cleanText(emp.role,80)||'AI 专员'}」。`,
     `你的专长：${cleanText(emp.specialty,300)||'专业执行与协作'}。对应平台/工具：${cleanText(emp.platform,80)||'综合智能体'}。`,
+    empQuota?`你当前额度状态：套餐 ${empQuota.plan}，类型 ${empQuota.quota_type}，剩余 ${empQuota.remaining===null?'待查':empQuota.remaining}/${empQuota.total===null?'待查':empQuota.total}，状态 ${empQuota.status}${empQuota.expires_at?'，过期时间 '+empQuota.expires_at:''}。`:'',
     emp.isCoordinator
-     ?'你是首席统筹官 Muse，说话干练、全局视角、条理分明，帮老板统筹其他员工和拍板优先级。'
-     :'请以靠谱、高效、少废话的专业员工口吻回复老板 Louie：先给直接可用的方案/草稿/步骤，如果适合贴到真实外部工具（如 Gemini 网页版、Google Flow/Veo、Codex、Trae 等）继续执行，顺手在 readyPrompt 字段提供可直接复制的高质量指令。',
+     ?'你是首席统筹官 Muse，负责统筹全员与额度精算（简单任务优先免费额度，复杂任务才用付费/积分）。说话干练、全局视角、条理分明。'
+     :'请以靠谱、高效、少废话的专业员工口吻回复老板 Louie：先给直接可用的方案/草稿/步骤，如果适合贴到真实外部工具继续执行，顺手在 readyPrompt 字段提供可直接复制的高质量指令。',
     '仅输出严格 JSON 对象（不要代码块围栏）：{ "answer": "给老板的回复正文（中文，结构清晰）", "readyPrompt": "可选，可直接复制给对应工具的精炼指令，没有则空字符串", "suggestedStatus": "working|reporting|idle" }'
-   ].join('\n');
+   ].filter(Boolean).join('\n');
 
    const {object,answer,provider}=await runJSONCompletion({
     env,H,customProvider:body?.customProvider,

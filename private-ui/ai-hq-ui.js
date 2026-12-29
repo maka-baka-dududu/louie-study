@@ -1,13 +1,22 @@
-/* Visual 3D AI Company Control Console (AI 总部 · Muse 统筹中心). Owner-only. */
+/* Visual 3D AI Company Control Console (AI 总部 · Muse 统筹中心 + 实时额度监控). Owner-only. */
 (() => {
   const owner = () => window.LouieAccessRole === 'edit' && !window.LouiePrivatePage;
   const uid = prefix => prefix + '-' + Math.random().toString(36).slice(2, 9);
   const nowIso = () => new Date().toISOString();
   const fmtTime = iso => {
-    if (!iso) return '';
+    if (!iso) return '未记录';
     try {
       return new Intl.DateTimeFormat('zh-CN', {
         timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric',
+        hour: '2-digit', minute: '2-digit', hour12: false
+      }).format(new Date(iso));
+    } catch { return String(iso).slice(0, 16); }
+  };
+  const fmtDate = iso => {
+    if (!iso) return '';
+    try {
+      return new Intl.DateTimeFormat('zh-CN', {
+        timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
         hour: '2-digit', minute: '2-digit', hour12: false
       }).format(new Date(iso));
     } catch { return String(iso).slice(0, 16); }
@@ -25,7 +34,7 @@
       status: 'orchestrating',
       isCoordinator: true,
       builtin: true,
-      specialty: '统筹全局、拆解总裁目标、精准派单给各 AI 员工、跟进协同节奏与汇总决策报告'
+      specialty: '统筹全局、维护全员剩余额度、按成本规则拆解派单（简单走免费、复杂才动用付费/积分）并汇总决策报告'
     },
     {
       id: 'codex',
@@ -124,18 +133,202 @@
     { id: 'reporting', label: '汇报就绪', color: '#f5c869' },
     { id: 'idle', label: '待命值守', color: '#9aa3b2' }
   ];
+  const QUOTA_TYPE_LABELS = {
+    daily_orchestrations: '每日统筹次数',
+    daily_requests: '每日请求',
+    weekly_tasks: '每周任务额度',
+    fast_requests: '快速请求',
+    pro_credits: 'Pro 积分',
+    video_credits: '视频/生图积分',
+    monthly_credits: '月度积分',
+    points: '点数',
+    tokens: 'Tokens',
+    requests: '请求数'
+  };
 
   const LOCAL_PROVIDER_KEY = 'louie-aihq-custom-provider-v1';
   let stageCtrl = null;
   let threeLoadPromise = null;
   let selectedEmpId = 'muse';
-  let activeTab = 'employee'; // 'employee' | 'muse' | 'roster'
+  let activeTab = 'employee'; // 'employee' | 'muse' | 'quotas' | 'roster'
   let activeDirectiveId = '';
   let cameraMode = 'overview';
   let isOrchestrating = false;
   let isSummarizing = false;
   let chattingEmpId = '';
   let isFullscreen = false;
+
+  // Live quotas & Muse (eggy) daily report loaded dynamically from /api/ai-hq/state
+  let quotasState = {
+    loading: false,
+    loaded: false,
+    error: '',
+    is_sample: true,
+    maintained_by: 'Muse (eggy)',
+    updated_at: '',
+    routing_policy: {
+      summary: '简单任务优先免费额度，复杂任务才用付费/积分；耗尽自动避让，7天内临期积分优先提醒消纳。'
+    },
+    quotas: []
+  };
+  let dailyState = {
+    loaded: false,
+    is_sample: true,
+    maintained_by: 'Muse (eggy)',
+    date: '',
+    run_time: '10:36',
+    updated_at: '',
+    summary: '',
+    boundaries: ['不花钱', '不绑卡', '不改账号安全设置', '不删除已有数据'],
+    checkins: [],
+    freebies: [],
+    expiring_alerts: [],
+    tasks: [],
+    history: []
+  };
+  let selectedDailyDate = '';
+
+  function isPaidPlan(q) {
+    const txt = ((q?.plan || '') + ' ' + (q?.quota_type || '')).toLowerCase();
+    if (/free|免费|trial/.test(txt) && !/paid|付费|pro|plus|ultra|max|credit/.test(txt)) return false;
+    return /paid|付费|pro|plus|ultra|max|credit|积分|vip|team|enterprise/.test(txt);
+  }
+
+  function analyzeQuota(q) {
+    if (!q || typeof q !== 'object') return null;
+    const hasRem = q.remaining !== null && q.remaining !== undefined && Number.isFinite(Number(q.remaining));
+    const hasTot = q.total !== null && q.total !== undefined && Number.isFinite(Number(q.total));
+    const total = hasTot ? Number(q.total) : null;
+    const remaining = hasRem ? Number(q.remaining) : null;
+    const now = Date.now();
+    const expMs = q.expires_at ? Date.parse(q.expires_at) : NaN;
+    const msLeft = Number.isFinite(expMs) ? expMs - now : Infinity;
+    const expired = Number.isFinite(expMs) && msLeft <= 0;
+    const exhausted = q.status === 'exhausted' || expired || (hasRem && remaining <= 0);
+    const unknown = !exhausted && (!hasRem || !hasTot || q.status === 'unknown');
+    const pct = exhausted ? 0 : (unknown ? null : (total > 0 ? Math.max(0, Math.min(100, Math.round((remaining / total) * 100))) : 100));
+    const low = !exhausted && !unknown && (q.status === 'low' || (total > 0 && remaining / total <= 0.2));
+    const expiringSoon = !exhausted && Number.isFinite(msLeft) && msLeft > 0 && msLeft <= 7 * 86400 * 1000;
+    const paid = isPaidPlan(q);
+    let countdown = '';
+    if (expiringSoon) {
+      const days = Math.floor(msLeft / 86400000);
+      const hrs = Math.max(1, Math.floor((msLeft % 86400000) / 3600000));
+      countdown = days > 0 ? `剩 ${days} 天 ${hrs} 小时过期` : `仅剩 ${hrs} 小时过期`;
+    } else if (expired) {
+      countdown = '已过期';
+    }
+    const state = exhausted ? 'exhausted' : (low ? 'low' : (expiringSoon ? 'expiring' : (unknown ? 'unknown' : 'ok')));
+    const stateLabel = exhausted ? '已耗尽' : (low ? '低余量预警' : (expiringSoon ? '7天内过期' : (unknown ? '待查（不编数字）' : '额度健康')));
+    return { total, remaining, pct, exhausted, unknown, low, expiringSoon, expired, paid, countdown, state, stateLabel };
+  }
+
+  function findDailyTask(emp) {
+    if (!emp || !Array.isArray(dailyState.tasks)) return null;
+    const idLow = String(emp.id || '').toLowerCase();
+    const nameLow = String(emp.name || '').toLowerCase().replace(/\s+/g, '');
+    return dailyState.tasks.find(t => {
+      const tid = String(t.employee_id || '').toLowerCase();
+      const tn = String(t.name || '').toLowerCase().replace(/\s+/g, '');
+      return (tid && tid === idLow) || (tn && tn === nameLow);
+    }) || null;
+  }
+
+  function findEmployeeQuota(emp) {
+    if (!emp || !Array.isArray(quotasState.quotas)) return null;
+    const idLow = String(emp.id || '').toLowerCase();
+    const nameLow = String(emp.name || '').toLowerCase().replace(/\s+/g, '');
+    return quotasState.quotas.find(q => {
+      const qid = String(q.employee_id || '').toLowerCase();
+      const qn = String(q.name || '').toLowerCase().replace(/\s+/g, '');
+      return (qid && qid === idLow) || (qn && qn === nameLow);
+    }) || null;
+  }
+
+  async function fetchQuotas(silent = false) {
+    if (quotasState.loading) return;
+    quotasState.loading = true;
+    quotasState.error = '';
+    if (!silent) renderInspector();
+    try {
+      let stateRes = await fetch('/api/ai-hq/state', { cache: 'no-store', signal: AbortSignal.timeout(15000) }).catch(() => null);
+      let qData = null, dData = null;
+      if (stateRes && stateRes.ok) {
+        const combo = await stateRes.json();
+        qData = combo.quotas;
+        dData = combo.daily;
+      } else {
+        const [qRes, dRes] = await Promise.all([
+          fetch('/api/ai-hq/quotas', { cache: 'no-store', signal: AbortSignal.timeout(12000) })
+            .then(r => r.ok ? r : fetch(assetUrl('/ai-hq-assets/quotas.json'), { cache: 'no-store' }))
+            .then(r => r.ok ? r.json() : null).catch(() => null),
+          fetch('/api/ai-hq/daily', { cache: 'no-store', signal: AbortSignal.timeout(12000) })
+            .then(r => r.ok ? r : fetch(assetUrl('/ai-hq-assets/daily.json'), { cache: 'no-store' }))
+            .then(r => r.ok ? r.json() : null).catch(() => null)
+        ]);
+        qData = qRes;
+        dData = dRes;
+      }
+      if (!qData || !Array.isArray(qData.quotas)) throw Error('额度数据暂未就绪');
+      quotasState = {
+        loading: false,
+        loaded: true,
+        error: '',
+        is_sample: qData.is_sample === true,
+        maintained_by: qData.maintained_by || 'Muse (eggy)',
+        updated_at: qData.updated_at || '',
+        routing_policy: qData.routing_policy || quotasState.routing_policy,
+        quotas: qData.quotas
+      };
+      if (dData && typeof dData === 'object') {
+        dailyState = {
+          loaded: true,
+          is_sample: dData.is_sample === true,
+          maintained_by: dData.maintained_by || 'Muse (eggy)',
+          date: dData.date || '',
+          run_time: dData.run_time || '10:36',
+          updated_at: dData.updated_at || '',
+          summary: dData.summary || '',
+          boundaries: Array.isArray(dData.boundaries) ? dData.boundaries : dailyState.boundaries,
+          checkins: Array.isArray(dData.checkins) ? dData.checkins : [],
+          freebies: Array.isArray(dData.freebies) ? dData.freebies : [],
+          expiring_alerts: Array.isArray(dData.expiring_alerts) ? dData.expiring_alerts : [],
+          tasks: Array.isArray(dData.tasks) ? dData.tasks : [],
+          history: Array.isArray(dData.history) ? dData.history : []
+        };
+        if (!selectedDailyDate) selectedDailyDate = dailyState.date;
+      }
+    } catch (err) {
+      quotasState.loading = false;
+      quotasState.error = err.message || '额度与日报读取失败';
+    }
+    sync3D();
+    renderInspector();
+  }
+
+  async function saveQuotasToServer(payload, method = 'PATCH') {
+    const res = await fetch('/api/ai-hq/quotas', {
+      method,
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(15000),
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) throw Error(data.error || '额度更新失败');
+    quotasState = {
+      loading: false,
+      loaded: true,
+      error: '',
+      is_sample: data.is_sample === true,
+      maintained_by: data.maintained_by || 'Muse',
+      updated_at: data.updated_at || nowIso(),
+      routing_policy: data.routing_policy || quotasState.routing_policy,
+      quotas: data.quotas || []
+    };
+    sync3D();
+    renderInspector();
+    return data;
+  }
 
   function loadCustomProvider() {
     try {
@@ -220,12 +413,19 @@
   }
 
   function build3DEmployeePayload(co) {
-    return co.employees.map(e => ({
-      ...e,
-      currentTask: e.id === 'muse'
+    return co.employees.map(e => {
+      const dt = findDailyTask(e);
+      const activeDirectiveTask = e.id === 'muse'
         ? (isOrchestrating ? '正在拆解总裁指令…' : (co.directives.find(d => d.status !== 'done')?.title || ''))
-        : getEmployeeActiveTask(co, e.id)
-    }));
+        : getEmployeeActiveTask(co, e.id);
+      const effectiveStatus = (!activeDirectiveTask && dt?.status && e.status === 'idle') ? dt.status : e.status;
+      return {
+        ...e,
+        status: effectiveStatus,
+        quota: findEmployeeQuota(e),
+        currentTask: activeDirectiveTask || dt?.current_task || ''
+      };
+    });
   }
 
   function sync3D() {
@@ -271,11 +471,16 @@
   }
 
   function statusLabel(emp) {
+    const q = findEmployeeQuota(emp);
+    if (analyzeQuota(q)?.exhausted) return '额度耗尽';
     const list = emp.isCoordinator ? MUSE_STATUS_OPTIONS : STATUS_OPTIONS;
     return (list.find(x => x.id === emp.status) || list[0]).label;
   }
 
   function statusColor(emp) {
+    const qa = analyzeQuota(findEmployeeQuota(emp));
+    if (qa?.exhausted) return '#6b7280';
+    if (qa?.low) return '#ef4444';
     const list = emp.isCoordinator ? MUSE_STATUS_OPTIONS : STATUS_OPTIONS;
     return (list.find(x => x.id === emp.status) || list[0]).color;
   }
@@ -290,14 +495,85 @@
     return list;
   }
 
+  function renderRoutingPolicyBanner(compact = false) {
+    const summary = quotasState.routing_policy?.summary || '简单任务优先免费额度，复杂任务才用付费/积分；耗尽自动避让。';
+    const updatedLabel = quotasState.updated_at ? fmtTime(quotasState.updated_at) : '待同步';
+    return `
+      <div class="aihq-policy-bar ${compact ? 'is-compact' : ''}">
+        <div class="aihq-policy-top">
+          <span class="aihq-policy-tag">⚖ 调度规则</span>
+          <span class="aihq-tier-pill is-free">简单 → 免费额度优先</span>
+          <span class="aihq-tier-pill is-paid">复杂 → 付费/积分</span>
+          ${quotasState.is_sample ? '<span class="aihq-sample-pill" title="当前为示例占位数据，可由 Muse 随时推送真实额度覆盖">示例占位</span>' : '<span class="aihq-live-pill">Muse 实测</span>'}
+        </div>
+        ${compact ? '' : `<p class="aihq-policy-desc">${esc(summary)}</p>`}
+        <div class="aihq-policy-foot">
+          <span>维护方：${esc(quotasState.maintained_by || 'Muse')} · 更新于 ${esc(updatedLabel)}</span>
+          <span class="aihq-policy-btns">
+            <button type="button" class="aihq-mini-btn" data-refresh-quotas ${quotasState.loading ? 'disabled' : ''}>${quotasState.loading ? '刷新中…' : '刷新'}</button>
+            <button type="button" class="aihq-mini-btn" data-open-quotas-sync>Muse 写入</button>
+          </span>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderQuotaCard(emp, q, showEditBtn = true) {
+    const qa = analyzeQuota(q);
+    if (!qa) {
+      return `
+        <div class="aihq-qcard is-missing">
+          <div class="aihq-qcard-head">
+            <span>剩余额度</span>
+            <span class="aihq-muted">暂未由 Muse 录入</span>
+            ${showEditBtn ? `<button type="button" class="aihq-mini-btn" data-edit-quota="${esc(emp.id)}">录入额度</button>` : ''}
+          </div>
+        </div>
+      `;
+    }
+    const typeLabel = QUOTA_TYPE_LABELS[q.quota_type] || q.quota_type || '额度';
+    return `
+      <div class="aihq-qcard is-${qa.state}">
+        <div class="aihq-qcard-head">
+          <div class="aihq-qcard-badges">
+            <span class="aihq-tier-pill ${qa.paid ? 'is-paid' : 'is-free'}">${qa.paid ? '付费/积分' : '免费优先'}</span>
+            <span class="aihq-qplan">${esc(q.plan)} · ${esc(typeLabel)}</span>
+          </div>
+          ${showEditBtn ? `<button type="button" class="aihq-mini-btn" data-edit-quota="${esc(emp.id)}">校准</button>` : ''}
+        </div>
+        <div class="aihq-qnum-row">
+          <strong class="aihq-qnum is-${qa.state}">${qa.remaining === null ? '待查' : esc(String(qa.remaining))} <small>/ ${qa.total === null ? '待查' : esc(String(qa.total))}</small></strong>
+          <span class="aihq-qpct is-${qa.state}">${qa.pct === null ? '待查' : qa.pct + '%'} · ${esc(qa.stateLabel)}</span>
+        </div>
+        <div class="aihq-qbar-track" role="progressbar" aria-valuenow="${qa.pct ?? 0}" aria-valuemin="0" aria-valuemax="100">
+          <span class="aihq-qbar-fill is-${qa.state}" style="width:${qa.pct === null ? 100 : qa.pct}%"></span>
+        </div>
+        <div class="aihq-qalerts">
+          ${qa.exhausted ? '<span class="aihq-qbadge is-exhausted">⛔ 额度已耗尽 · 自动置灰并暂停派单</span>' : ''}
+          ${qa.low ? '<span class="aihq-qbadge is-low">⚠ 余量不足 20% · 建议节省或改派免费员工</span>' : ''}
+          ${qa.expiringSoon ? `<span class="aihq-qbadge is-expiring">⏳ ${esc(qa.countdown)}（${esc(fmtDate(q.expires_at))}）</span>` : ''}
+          ${qa.unknown ? '<span class="aihq-qbadge is-unknown">？ 查无实时余量，如实标待查（不编数字）</span>' : ''}
+        </div>
+        <div class="aihq-qmeta">
+          ${q.reset_at ? `<span>重置：${esc(fmtTime(q.reset_at))}</span>` : ''}
+          ${q.expires_at && !qa.expiringSoon ? `<span>到期：${esc(fmtTime(q.expires_at))}</span>` : ''}
+          <span>更新：${esc(fmtTime(q.updated_at))}</span>
+        </div>
+      </div>
+    `;
+  }
+
   function renderInspector() {
     const panel = document.getElementById('aihqInspectorBody');
     const hud = document.getElementById('aihqHudStats');
     const co = ensureCompanyData();
     if (hud) {
-      const workingCount = co.employees.filter(e => e.status === 'working' || e.status === 'orchestrating').length;
-      const openTasks = co.directives.reduce((n, d) => n + (d.tasks || []).filter(t => t.status !== 'done').length, 0);
-      hud.textContent = `${co.employees.length} 位 AI 员工 · ${workingCount} 位在岗执行 · ${openTasks} 项待完成派单`;
+      const workingCount = co.employees.filter(e => !analyzeQuota(findEmployeeQuota(e))?.exhausted && (e.status === 'working' || e.status === 'orchestrating')).length;
+      const alertCount = co.employees.filter(e => {
+        const qa = analyzeQuota(findEmployeeQuota(e));
+        return qa && (qa.low || qa.exhausted || qa.expiringSoon);
+      }).length;
+      hud.textContent = `${co.employees.length} 位员工 · ${workingCount} 位执行中${alertCount ? ` · ${alertCount} 项额度提醒` : ''}`;
     }
     document.querySelectorAll('.aihq-tabs button[data-aihq-tab]').forEach(btn => {
       btn.classList.toggle('is-active', btn.dataset.aihqTab === activeTab);
@@ -306,11 +582,14 @@
 
     if (activeTab === 'employee') panel.innerHTML = renderEmployeeTab(co);
     else if (activeTab === 'muse') panel.innerHTML = renderMuseTab(co);
+    else if (activeTab === 'quotas') panel.innerHTML = renderQuotasTab(co);
     else panel.innerHTML = renderRosterTab(co);
   }
 
   function renderEmployeeTab(co) {
     const emp = co.employees.find(e => e.id === selectedEmpId) || co.employees[0];
+    const q = findEmployeeQuota(emp);
+    const qa = analyzeQuota(q);
     const stOpts = emp.isCoordinator ? MUSE_STATUS_OPTIONS : STATUS_OPTIONS;
     const assigned = empTasks(co, emp.id);
     const openAssigned = assigned.filter(x => x.task.status !== 'done');
@@ -327,17 +606,21 @@
 
     return `
       <div class="aihq-emp-strip" role="tablist" aria-label="切换 AI 员工">
-        ${co.employees.map(e => `
-          <button type="button" class="aihq-chip ${e.id === emp.id ? 'is-selected' : ''}" data-select-emp="${esc(e.id)}">
-            <span class="aihq-dot" style="background:${esc(statusColor(e))}"></span>
-            <span>${esc(e.name)}</span>
-          </button>
-        `).join('')}
+        ${co.employees.map(e => {
+          const eqa = analyzeQuota(findEmployeeQuota(e));
+          return `
+            <button type="button" class="aihq-chip ${e.id === emp.id ? 'is-selected' : ''} ${eqa?.exhausted ? 'is-exhausted' : ''} ${eqa?.low ? 'is-low' : ''}" data-select-emp="${esc(e.id)}">
+              <span class="aihq-dot" style="background:${esc(statusColor(e))}"></span>
+              <span>${esc(e.name)}</span>
+              ${eqa ? `<small class="aihq-chip-pct is-${eqa.state}">${eqa.pct === null ? '待查' : eqa.pct + '%'}</small>` : ''}
+            </button>
+          `;
+        }).join('')}
       </div>
 
-      <div class="aihq-hero" style="--emp-accent:${esc(emp.accent || '#f0c46c')}">
+      <div class="aihq-hero ${qa?.exhausted ? 'is-exhausted' : ''}" style="--emp-accent:${esc(emp.accent || '#f0c46c')}">
         <div class="aihq-hero-top">
-          <div class="aihq-avatar-badge" style="border-color:${esc(emp.accent || '#f0c46c')};color:${esc(emp.accent || '#f0c46c')}">
+          <div class="aihq-avatar-badge" style="border-color:${esc(qa?.exhausted ? '#6b7280' : (emp.accent || '#f0c46c'))};color:${esc(qa?.exhausted ? '#9ca3af' : (emp.accent || '#f0c46c'))}">
             ${esc(emp.name.slice(0, 2).toUpperCase())}
           </div>
           <div class="aihq-hero-meta">
@@ -348,6 +631,12 @@
           <button type="button" class="aihq-ghost-btn" data-edit-emp="${esc(emp.id)}" title="编辑员工档案">编辑</button>
         </div>
         <p class="aihq-spec">${esc(emp.specialty || '暂未填写专长描述。')}</p>
+
+        ${renderQuotaCard(emp, q, true)}
+        ${(() => {
+          const dt = findDailyTask(emp);
+          return dt?.current_task ? `<div class="aihq-daily-note"><span>eggy 今日记录：</span><strong>${esc(dt.current_task)}</strong></div>` : '';
+        })()}
 
         <div class="aihq-status-row" aria-label="工位状态">
           ${stOpts.map(opt => `
@@ -399,7 +688,7 @@
                 </div>
               ` : ''}
             </div>
-          `).join('') : `<p class="aihq-empty">直接向 ${esc(emp.name)} 提问、细化方案或让 TA 帮你打磨要发给 ${esc(emp.platform || '对应工具')} 的精准提示词。</p>`}
+          `).join('') : `<p class="aihq-empty">直接向 ${esc(emp.name)} 提问、细化方案或打磨精准提示词。</p>`}
         </div>
         <form class="aihq-chat-form" data-emp-chat-form="${esc(emp.id)}">
           <input name="message" type="text" placeholder="给 ${esc(emp.name)} 发消息…" maxlength="2000" autocomplete="off" ${chattingEmpId === emp.id ? 'disabled' : ''}>
@@ -409,10 +698,196 @@
     `;
   }
 
+  function renderQuotasTab(co) {
+    const rows = co.employees.map(emp => ({ emp, q: findEmployeeQuota(emp) }));
+    const matchedKeys = new Set(rows.filter(r => r.q).map(r => (r.q.employee_id || r.q.name).toLowerCase()));
+    const extras = (quotasState.quotas || []).filter(q => !matchedKeys.has((q.employee_id || q.name).toLowerCase()));
+
+    const freeAvail = rows.filter(r => { const a = analyzeQuota(r.q); return a && !a.paid && !a.exhausted; }).length;
+    const paidAvail = rows.filter(r => { const a = analyzeQuota(r.q); return a && a.paid && !a.exhausted; }).length;
+    const lowOrExp = rows.filter(r => { const a = analyzeQuota(r.q); return a && (a.low || a.expiringSoon); }).length;
+    const exhaustedCount = rows.filter(r => analyzeQuota(r.q)?.exhausted).length;
+
+    const allDays = [
+      ...(dailyState.date ? [{ ...dailyState }] : []),
+      ...(dailyState.history || [])
+    ];
+    const activeDay = allDays.find(x => x.date === selectedDailyDate) || allDays[0] || dailyState;
+    const checkins = activeDay.checkins || [];
+    const freebies = activeDay.freebies || [];
+    const expAlerts = activeDay.expiring_alerts || [];
+    const agentTasks = activeDay.tasks || [];
+
+    return `
+      ${renderRoutingPolicyBanner(false)}
+      ${quotasState.error ? `<p class="aihq-qbadge is-low">读取异常：${esc(quotasState.error)}</p>` : ''}
+
+      <div class="aihq-qstats-grid">
+        <div class="aihq-qstat"><span>免费可用</span><strong class="is-ok">${freeAvail}</strong></div>
+        <div class="aihq-qstat"><span>付费可用</span><strong class="is-gold">${paidAvail}</strong></div>
+        <div class="aihq-qstat"><span>低余量/临期</span><strong class="${lowOrExp ? 'is-low' : ''}">${lowOrExp}</strong></div>
+        <div class="aihq-qstat"><span>已耗尽</span><strong class="is-exhausted">${exhaustedCount}</strong></div>
+      </div>
+
+      <section class="aihq-block">
+        <div class="aihq-block-head">
+          <h4>全体 AI 员工剩余额度 (${rows.length})</h4>
+          <button type="button" class="aihq-mini-btn" data-open-quotas-sync>同步 JSON</button>
+        </div>
+        <div class="aihq-qlist">
+          ${rows.map(({ emp, q }) => {
+            const qa = analyzeQuota(q);
+            return `
+              <div class="aihq-qrow ${qa?.exhausted ? 'is-exhausted' : ''} ${qa?.low ? 'is-low' : ''} ${qa?.expiringSoon ? 'is-expiring' : ''}">
+                <div class="aihq-qrow-top">
+                  <button type="button" class="aihq-emp-jump" data-select-emp="${esc(emp.id)}">
+                    <i style="background:${esc(qa?.exhausted ? '#6b7280' : (emp.accent || '#f0c46c'))}"></i>
+                    <strong>${esc(emp.name)}</strong>
+                    <span>${esc(q?.plan || '未录入')}</span>
+                  </button>
+                  <div class="aihq-qrow-right">
+                    ${qa ? `<span class="aihq-tier-pill ${qa.paid ? 'is-paid' : 'is-free'}">${qa.paid ? '付费' : '免费'}</span>` : ''}
+                    <button type="button" class="aihq-mini-btn" data-edit-quota="${esc(emp.id)}">校准</button>
+                  </div>
+                </div>
+                ${qa ? `
+                  <div class="aihq-qnum-row">
+                    <strong class="aihq-qnum is-${qa.state}">${qa.remaining === null ? '待查' : esc(String(qa.remaining))} <small>/ ${qa.total === null ? '待查' : esc(String(qa.total))} ${esc(QUOTA_TYPE_LABELS[q.quota_type] || q.quota_type)}</small></strong>
+                    <span class="aihq-qpct is-${qa.state}">${qa.pct === null ? '待查' : qa.pct + '%'}</span>
+                  </div>
+                  <div class="aihq-qbar-track"><span class="aihq-qbar-fill is-${qa.state}" style="width:${qa.pct === null ? 100 : qa.pct}%"></span></div>
+                  <div class="aihq-qmeta">
+                    ${qa.exhausted ? '<span class="aihq-qinline is-exhausted">⛔ 已耗尽置灰</span>' : ''}
+                    ${qa.low ? '<span class="aihq-qinline is-low">⚠ 低余量变红</span>' : ''}
+                    ${qa.expiringSoon ? `<span class="aihq-qinline is-expiring">⏳ ${esc(qa.countdown)}</span>` : ''}
+                    ${qa.unknown ? '<span class="aihq-qinline is-unknown">？ 待查</span>' : ''}
+                    ${q.reset_at ? `<span>重置 ${esc(fmtTime(q.reset_at))}</span>` : ''}
+                    <span>更新 ${esc(fmtTime(q.updated_at))}</span>
+                  </div>
+                ` : '<p class="aihq-muted">等待 Muse (eggy) 写入该员工额度。</p>'}
+              </div>
+            `;
+          }).join('')}
+          ${extras.map(q => {
+            const qa = analyzeQuota(q);
+            return `
+              <div class="aihq-qrow ${qa?.exhausted ? 'is-exhausted' : ''}">
+                <div class="aihq-qrow-top">
+                  <strong>${esc(q.name)}</strong>
+                  <span class="aihq-tier-pill ${qa?.paid ? 'is-paid' : 'is-free'}">${esc(q.plan)}</span>
+                </div>
+                <div class="aihq-qnum-row">
+                  <strong class="aihq-qnum is-${qa.state}">${qa.remaining === null ? '待查' : qa.remaining} <small>/ ${qa.total === null ? '待查' : qa.total}</small></strong>
+                  <span class="aihq-qpct is-${qa.state}">${qa.pct === null ? '待查' : qa.pct + '%'}</span>
+                </div>
+                <div class="aihq-qbar-track"><span class="aihq-qbar-fill is-${qa.state}" style="width:${qa.pct === null ? 100 : qa.pct}%"></span></div>
+                <div class="aihq-qmeta"><span>更新 ${esc(fmtTime(q.updated_at))}</span></div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </section>
+
+      <section class="aihq-block aihq-daily-card">
+        <div class="aihq-block-head">
+          <h4>Muse (eggy) 每日巡检战报 · ${esc(activeDay.run_time || '10:36')}</h4>
+          ${allDays.length > 1 ? `
+            <select id="aihqDailyDateSelect" class="aihq-mini-select" aria-label="切换日报日期">
+              ${allDays.map(d => `<option value="${esc(d.date)}" ${d.date === activeDay.date ? 'selected' : ''}>${esc(d.date)}</option>`).join('')}
+            </select>
+          ` : `<span class="aihq-muted">${esc(activeDay.date || '')}</span>`}
+        </div>
+        ${activeDay.summary ? `<p class="aihq-daily-summary">${esc(activeDay.summary)}</p>` : ''}
+        <div class="aihq-boundary-row">
+          ${(dailyState.boundaries || []).map(b => `<span class="aihq-boundary-pill">🛡 ${esc(b)}</span>`).join('')}
+        </div>
+
+        <div class="aihq-daily-sub">
+          <h5>今日签到 / 积分领取 (${checkins.length})</h5>
+          ${checkins.length ? checkins.map(c => `
+            <div class="aihq-daily-item">
+              <div class="aihq-daily-item-top">
+                <strong>${esc(c.platform)}</strong>
+                <span class="aihq-chk-st is-${esc(c.status || 'done')}">${c.status === 'done' ? '已领' : (c.status === 'pending' ? '待领' : (c.status === 'failed' ? '失败' : '跳过'))}</span>
+              </div>
+              <p>${esc(c.action)}${c.reward ? ' · <b>' + esc(c.reward) + '</b>' : ''}</p>
+              <small>${esc(fmtTime(c.time))}${c.note ? ' · ' + esc(c.note) : ''}</small>
+            </div>
+          `).join('') : '<p class="aihq-muted">今日暂无签到记录。</p>'}
+        </div>
+
+        <div class="aihq-daily-sub">
+          <h5>今日新羊毛 / 可信免费额度 (${freebies.length})</h5>
+          ${freebies.length ? freebies.map(f => `
+            <div class="aihq-daily-item">
+              <div class="aihq-daily-item-top">
+                <strong>${esc(f.platform)} · ${esc(f.title)}</strong>
+                <span class="aihq-chk-st ${f.claimed ? 'is-done' : 'is-pending'}">${f.claimed ? '已领取' : '待领取'}</span>
+              </div>
+              ${f.benefit ? `<p>${esc(f.benefit)}</p>` : ''}
+              <small>${f.note ? esc(f.note) : ''}${safeHref(f.url) ? ` <a class="aihq-mini-link" href="${esc(safeHref(f.url))}" target="_blank" rel="noopener noreferrer">直达 ↗</a>` : ''}</small>
+            </div>
+          `).join('') : '<p class="aihq-muted">今日未发现新增羊毛。</p>'}
+        </div>
+
+        ${expAlerts.length ? `
+          <div class="aihq-daily-sub">
+            <h5>7 天内临期提醒 (${expAlerts.length})</h5>
+            ${expAlerts.map(a => {
+              const qa = analyzeQuota({ remaining: a.remaining, total: a.total, expires_at: a.expires_at, status: 'expiring' });
+              return `
+                <div class="aihq-daily-item is-expiring">
+                  <div class="aihq-daily-item-top">
+                    <strong>${esc(a.name)}</strong>
+                    <span class="aihq-qinline is-expiring">⏳ ${esc(qa?.countdown || fmtDate(a.expires_at))}</span>
+                  </div>
+                  <p>${esc(a.plan || '')} · 余 ${a.remaining === null ? '待查' : esc(String(a.remaining))}/${a.total === null ? '待查' : esc(String(a.total))}</p>
+                  ${a.note ? `<small>${esc(a.note)}</small>` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+
+        ${agentTasks.length ? `
+          <div class="aihq-daily-sub">
+            <h5>各 Agent 今日状态快照 (${agentTasks.length})</h5>
+            <div class="aihq-agent-snap-list">
+              ${agentTasks.map(t => `
+                <div class="aihq-agent-snap ${t.status === 'exhausted' ? 'is-exhausted' : ''}">
+                  <button type="button" class="aihq-emp-jump" data-select-emp="${esc(t.employee_id)}">
+                    <strong>${esc(t.name)}</strong>
+                  </button>
+                  <span class="aihq-tier-pill ${t.cost_tier === 'paid' ? 'is-paid' : 'is-free'}">${t.cost_tier === 'paid' ? '付费' : '免费'}</span>
+                  <span class="aihq-snap-task">${esc(t.current_task || t.status)}</span>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
+        <div class="aihq-qmeta"><span>日报更新：${esc(fmtTime(activeDay.updated_at))}</span></div>
+      </section>
+
+      <section class="aihq-block">
+        <h4>Muse (eggy) 自动同步接口</h4>
+        <p class="aihq-muted">10:36 任务跑完直接调用接口即时生效，无需重部署：</p>
+        <div class="aihq-api-doc">
+          <div><code>PUT /api/ai-hq/sync</code> — 一次提交 <code>quotas + daily + tasks</code></div>
+          <div><code>GET/PUT/PATCH /api/ai-hq/quotas</code> — 额度台账接口</div>
+          <div><code>GET/PUT/PATCH /api/ai-hq/daily</code> — 每日战报接口</div>
+          <div><code>ai-hq-assets/quotas.json</code> &amp; <code>daily.json</code> — 占位模板</div>
+        </div>
+      </section>
+    `;
+  }
+
   function renderTaskCard(directive, task, emp) {
     const done = task.status === 'done';
     const nextStatus = task.status === 'todo' ? 'working' : (task.status === 'working' ? 'done' : 'todo');
     const stText = task.status === 'done' ? '已完成' : (task.status === 'working' ? '执行中' : '待开始');
+    const tierBadge = task.costTier === 'paid_complex'
+      ? '<span class="aihq-tier-pill is-paid">复杂 · 付费/积分</span>'
+      : (task.costTier === 'free_first' ? '<span class="aihq-tier-pill is-free">简单 · 免费优先</span>' : '');
     return `
       <article class="aihq-task-card ${done ? 'is-done' : ''}">
         <div class="aihq-task-top">
@@ -420,6 +895,7 @@
           <strong class="aihq-task-title">${esc(task.title)}</strong>
           <button type="button" class="aihq-task-st is-${esc(task.status)}" data-cycle-task="${esc(directive.id)}:${esc(task.id)}:${nextStatus}">${stText}</button>
         </div>
+        ${tierBadge || task.quotaNote ? `<div class="aihq-task-quota">${tierBadge}<span>${esc(task.quotaNote || '')}</span></div>` : ''}
         ${task.reason ? `<p class="aihq-task-reason">Muse 派单理由：${esc(task.reason)}</p>` : ''}
         ${task.brief ? `<p class="aihq-task-brief">${esc(task.brief)}</p>` : ''}
         ${task.expectedOutput ? `<p class="aihq-task-exp">预期产出：${esc(task.expectedOutput)}</p>` : ''}
@@ -443,14 +919,16 @@
   function renderMuseTab(co) {
     const d = co.directives.find(x => x.id === activeDirectiveId) || co.directives[0];
     const empById = new Map(co.employees.map(e => [e.id, e]));
+    const policyHtml = renderRoutingPolicyBanner(true);
     if (!d) {
       return `
+        ${policyHtml}
         <div class="aihq-muse-empty">
           <h3>Muse 全局指挥台就绪</h3>
-          <p>在左侧 3D 办公室底部的<strong>「总裁指令台」</strong>输入一个目标，Muse 会自动评估 Codex、Gemini 网页版、Antigravity、Trae、WorkBuddy、Google 影像官等员工的特长，完成拆解派单并点亮 3D 办公室中的流光连线。</p>
+          <p>在左侧 3D 办公室底部的<strong>「总裁指令台」</strong>输入目标，Muse 会结合<strong>实时剩余额度</strong>按规则拆解派单（简单任务优先免费额度，复杂任务才动用付费/积分，自动避开已耗尽员工）。</p>
           <div class="aihq-sample-pills">
             <button type="button" data-fill-directive="帮我策划一个 Cudy 新款 5G 路由器的海外宣传短视频，同时做一版产品介绍落地页并整理客户邮件话术">示例：新品短视频 + 落地页 + 邮件</button>
-            <button type="button" data-fill-directive="帮我把个人网站再升级一轮：调研优秀个人数字花园设计，输出前端重构方案和视觉素材提示词">示例：个人网站升级全流程</button>
+            <button type="button" data-fill-directive="先做一版轻量竞品关键词整理（简单任务），再重构核心高并发架构并生成一条 15 秒宣传片（复杂任务）">示例：测试简单免费 vs 复杂付费调度</button>
           </div>
         </div>
       `;
@@ -460,6 +938,7 @@
     const pct = tasks.length ? Math.round((doneCount / tasks.length) * 100) : 0;
 
     return `
+      ${policyHtml}
       <div class="aihq-dir-bar">
         <select class="aihq-dir-select" id="aihqDirectiveSelect" aria-label="选择历史总裁指令">
           ${co.directives.map(item => `<option value="${esc(item.id)}" ${item.id === d.id ? 'selected' : ''}>${esc(item.title)} (${esc(fmtTime(item.createdAt))})</option>`).join('')}
@@ -563,26 +1042,30 @@
           <button type="button" class="aihq-gold-btn" data-open-hire>＋ 招募新员工</button>
         </div>
         <div class="aihq-roster-list">
-          ${co.employees.map(e => `
-            <div class="aihq-roster-item">
-              <button type="button" class="aihq-roster-main" data-select-emp="${esc(e.id)}">
-                <span class="aihq-dot" style="background:${esc(e.accent || '#f0c46c')}"></span>
-                <div>
-                  <strong>${esc(e.name)}</strong>
-                  <small>${esc(e.role)} · ${esc(statusLabel(e))}</small>
-                </div>
-              </button>
-              <button type="button" class="aihq-mini-btn" data-edit-emp="${esc(e.id)}">编辑</button>
-              ${e.isCoordinator ? '' : `<button type="button" class="aihq-mini-btn is-danger" data-fire-emp="${esc(e.id)}">解雇</button>`}
-            </div>
-          `).join('')}
+          ${co.employees.map(e => {
+            const qa = analyzeQuota(findEmployeeQuota(e));
+            return `
+              <div class="aihq-roster-item ${qa?.exhausted ? 'is-exhausted' : ''}">
+                <button type="button" class="aihq-roster-main" data-select-emp="${esc(e.id)}">
+                  <span class="aihq-dot" style="background:${esc(statusColor(e))}"></span>
+                  <div>
+                    <strong>${esc(e.name)}</strong>
+                    <small>${esc(e.role)} · ${esc(statusLabel(e))}${qa ? ` · 余 ${qa.pct}%` : ''}</small>
+                  </div>
+                </button>
+                <button type="button" class="aihq-mini-btn" data-edit-quota="${esc(e.id)}">额度</button>
+                <button type="button" class="aihq-mini-btn" data-edit-emp="${esc(e.id)}">编辑</button>
+                ${e.isCoordinator ? '' : `<button type="button" class="aihq-mini-btn is-danger" data-fire-emp="${esc(e.id)}">解雇</button>`}
+              </div>
+            `;
+          }).join('')}
         </div>
       </section>
 
       <section class="aihq-block">
         <details class="aihq-engine-fold" ${customCfg.enabled ? 'open' : ''}>
           <summary>Muse 统筹引擎设置（默认：本站云端 DeepSeek）</summary>
-          <p class="aihq-muted">默认直接复用个人站「智能问答」里已加密保存的 DeepSeek 密钥，开箱即用。若想改用 OpenAI / Gemini / OpenRouter 等 OpenAI 兼容接口，可在此填写（仅存本机浏览器，不上传云端）。</p>
+          <p class="aihq-muted">默认复用个人站「智能问答」加密保存的 DeepSeek 密钥，开箱即用。若需切换 OpenAI / Gemini / OpenRouter 兼容接口可在此设置（仅存本机浏览器）。</p>
           <label class="aihq-check">
             <input type="checkbox" id="aihqCustomEnable" ${customCfg.enabled ? 'checked' : ''}>
             <span>启用自定义 OpenAI 兼容接口</span>
@@ -603,6 +1086,131 @@
         </details>
       </section>
     `;
+  }
+
+  function openQuotaEditModal(empId) {
+    const co = ensureCompanyData();
+    const emp = co.employees.find(e => e.id === empId);
+    if (!emp) return;
+    const q = findEmployeeQuota(emp) || {
+      employee_id: emp.id, name: emp.name, plan: 'Free', quota_type: 'daily_requests',
+      remaining: 50, total: 50, reset_at: '', expires_at: '', status: 'active', updated_at: nowIso()
+    };
+    show(`
+      <h2>校准 ${esc(emp.name)} 剩余额度</h2>
+      <p class="muted" style="margin-top:-6px">保存后会写入云端 <code>/api/ai-hq/quotas</code>，3D 工位与 Muse 调度规则立即生效。</p>
+      <form id="aihqQuotaEditForm" class="aihq-modal-form">
+        <label>套餐 / 档位（plan，含 Free 为免费优先，含 Paid/Pro/Plus/Credits 为付费）
+          <input name="plan" required maxlength="60" value="${esc(q.plan || 'Free')}">
+        </label>
+        <label>额度类型（quota_type）
+          <input name="quota_type" required maxlength="60" value="${esc(q.quota_type || 'requests')}">
+        </label>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+          <label>剩余额度（remaining，查不到留空=null）<input name="remaining" type="number" step="any" min="0" placeholder="留空表示待查" value="${q.remaining === null || q.remaining === undefined ? '' : esc(String(q.remaining))}"></label>
+          <label>总额度（total，查不到留空=null）<input name="total" type="number" step="any" min="0" placeholder="留空表示待查" value="${q.total === null || q.total === undefined ? '' : esc(String(q.total))}"></label>
+        </div>
+        <label>重置时间 ISO（reset_at，选填，如 2026-12-30T00:00:00+08:00）
+          <input name="reset_at" maxlength="64" placeholder="留空表示无定期重置" value="${esc(q.reset_at || '')}">
+        </label>
+        <label>到期时间 ISO（expires_at，选填，7天内自动倒计时高亮）
+          <input name="expires_at" maxlength="64" placeholder="如 2027-01-03T23:59:59+08:00" value="${esc(q.expires_at || '')}">
+        </label>
+        <label>状态（status，留 active 时按余量/到期自动判定）
+          <select name="status">
+            ${['active', 'low', 'expiring', 'exhausted', 'unknown', 'unlimited'].map(s => `<option value="${s}" ${(q.status || 'active') === s ? 'selected' : ''}>${s}</option>`).join('')}
+          </select>
+        </label>
+        <div class="actions" style="margin-top:14px">
+          <button type="submit" class="primary">保存到 /api/ai-hq/quotas</button>
+        </div>
+      </form>
+    `);
+    document.getElementById('aihqQuotaEditForm').onsubmit = async e => {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const btn = e.target.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        const remRaw = String(fd.get('remaining') ?? '').trim();
+        const totRaw = String(fd.get('total') ?? '').trim();
+        await saveQuotasToServer({
+          employee_id: emp.id,
+          name: emp.name,
+          plan: String(fd.get('plan') || 'Free').trim(),
+          quota_type: String(fd.get('quota_type') || 'requests').trim(),
+          remaining: remRaw === '' ? null : Number(remRaw),
+          total: totRaw === '' ? null : Number(totRaw),
+          reset_at: String(fd.get('reset_at') || '').trim() || null,
+          expires_at: String(fd.get('expires_at') || '').trim() || null,
+          status: String(fd.get('status') || 'active'),
+          updated_at: nowIso()
+        }, 'PATCH');
+        document.querySelector('#modal')?.close?.();
+        window.toast?.(`${emp.name} 额度已更新`);
+      } catch (err) {
+        window.toast?.(err.message || '保存失败');
+        btn.disabled = false;
+      }
+    };
+  }
+
+  function openQuotasSyncModal() {
+    const pretty = JSON.stringify({
+      maintained_by: quotasState.maintained_by || 'Muse (eggy)',
+      is_sample: false,
+      updated_at: nowIso(),
+      quotas: quotasState.quotas || [],
+      daily: {
+        date: dailyState.date || new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10),
+        run_time: dailyState.run_time || '10:36',
+        summary: dailyState.summary || '',
+        checkins: dailyState.checkins || [],
+        freebies: dailyState.freebies || [],
+        expiring_alerts: dailyState.expiring_alerts || [],
+        tasks: dailyState.tasks || []
+      }
+    }, null, 2);
+    show(`
+      <h2>Muse (eggy) 额度与日报同步（JSON）</h2>
+      <p class="muted" style="margin-top:-6px">eggy 每日 10:36 可直接调用 <code>PUT /api/ai-hq/sync</code>（Bearer Token 鉴权，即时上线免重部署），也可在此粘贴整份 JSON 写入。</p>
+      <form id="aihqQuotasJsonForm" class="aihq-modal-form">
+        <label>支持提交 <code>{ quotas, daily }</code> 或单独提交 <code>{ quotas: [...] }</code>
+          <textarea name="raw" rows="14" style="font:12px/1.45 ui-monospace,Menlo,monospace">${esc(pretty)}</textarea>
+        </label>
+        <div class="actions" style="margin-top:12px">
+          <button type="submit" class="primary">写入 /api/ai-hq/sync</button>
+          <button type="button" id="aihqCopyJsonBtn">复制 JSON 模板</button>
+        </div>
+      </form>
+    `);
+    document.getElementById('aihqCopyJsonBtn').onclick = () => copyText(document.querySelector('#aihqQuotasJsonForm textarea')?.value || '', '同步 JSON 已复制');
+    document.getElementById('aihqQuotasJsonForm').onsubmit = async e => {
+      e.preventDefault();
+      const btn = e.target.querySelector('button[type="submit"]');
+      btn.disabled = true;
+      try {
+        const parsed = JSON.parse(String(new FormData(e.target).get('raw') || ''));
+        if (parsed?.daily || parsed?.tasks) {
+          const res = await fetch('/api/ai-hq/sync', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            signal: AbortSignal.timeout(15000),
+            body: JSON.stringify(parsed)
+          });
+          const data = await res.json();
+          if (!res.ok) throw Error(data.error || '同步写入失败');
+          await fetchQuotas(true);
+        } else {
+          await saveQuotasToServer(parsed, 'PUT');
+        }
+        document.querySelector('#modal')?.close?.();
+        window.toast?.('全员额度与日报已同步更新！');
+      } catch (err) {
+        window.toast?.('JSON 格式或保存失败：' + (err.message || '请检查'));
+        btn.disabled = false;
+      }
+    };
   }
 
   function openEmployeeModal(empId = '') {
@@ -673,8 +1281,10 @@
     const co = ensureCompanyData();
     const emp = co.employees.find(e => e.id === empId);
     if (!emp) return;
+    const qa = analyzeQuota(findEmployeeQuota(emp));
     show(`
       <h2>直接给 ${esc(emp.name)} 派单</h2>
+      ${qa?.exhausted ? '<p style="color:#f87171;font-size:13px">⚠ 注意：该员工当前剩余额度已耗尽，建议优先改派其他免费额度员工。</p>' : ''}
       <form id="aihqQuickTaskForm" class="aihq-modal-form">
         <label>任务标题<input name="title" required maxlength="100" placeholder="例如：生成新品 15 秒宣传片分镜"></label>
         <label>执行说明<textarea name="brief" rows="3" maxlength="1000" placeholder="写清楚背景与要求…"></textarea></label>
@@ -715,6 +1325,8 @@
         readyPrompt: String(fd.get('readyPrompt') || '').trim(),
         expectedOutput: '',
         priority: String(fd.get('priority') || 'P1'),
+        costTier: qa?.paid ? 'paid_complex' : 'free_first',
+        quotaNote: qa?.paid ? '直接指派付费/积分员工' : '直接指派免费额度员工',
         status: 'working',
         output: '',
         updatedAt: nowIso()
@@ -768,6 +1380,9 @@
           readyPrompt: a.readyPrompt || '',
           expectedOutput: a.expectedOutput || '',
           priority: a.priority || 'P1',
+          complexity: a.complexity || 'simple',
+          costTier: a.costTier || 'free_first',
+          quotaNote: a.quotaNote || '',
           status: 'working',
           output: '',
           updatedAt: nowIso()
@@ -797,7 +1412,7 @@
       renderInspector();
       stageCtrl?.focusView('overview');
       setTimeout(() => stageCtrl?.fireDispatchBeams(assignedIds), 240);
-      window.toast?.(`Muse 已拆解并派单给 ${assignedIds.length} 位 AI 员工！`);
+      window.toast?.(`Muse 已按额度规则派单给 ${assignedIds.length} 位 AI 员工！`);
     } catch (err) {
       window.toast?.(err.message || 'Muse 暂时无法调度，请稍后重试');
     } finally {
@@ -940,6 +1555,10 @@
         return;
       }
 
+      if (btn.dataset.refreshQuotas !== undefined) { fetchQuotas(false); return; }
+      if (btn.dataset.openQuotasSync !== undefined) { openQuotasSyncModal(); return; }
+      if (btn.dataset.editQuota) { openQuotaEditModal(btn.dataset.editQuota); return; }
+
       if (btn.dataset.selectEmp) {
         selectedEmpId = btn.dataset.selectEmp;
         activeTab = 'employee';
@@ -1076,6 +1695,11 @@
 
     shell.addEventListener('change', event => {
       const target = event.target;
+      if (target.id === 'aihqDailyDateSelect') {
+        selectedDailyDate = target.value;
+        renderInspector();
+        return;
+      }
       if (target.id === 'aihqDirectiveSelect') {
         activeDirectiveId = target.value;
         renderInspector();
@@ -1143,7 +1767,7 @@
           <form class="aihq-directive-bar" id="aihqDirectiveForm">
             <span class="aihq-dir-badge">Muse 统筹</span>
             <input id="aihqDirectiveInput" type="text" maxlength="1200" autocomplete="off"
-              placeholder="下达总裁指令给 Muse，由 TA 自动拆解并派单给 Codex / Gemini / Antigravity / Trae / WorkBuddy / Google 影像官…">
+              placeholder="下达总裁指令给 Muse（简单任务自动优先免费额度，复杂任务再动用付费/积分）…">
             <button type="submit" id="aihqDispatchBtn" class="aihq-gold-btn">✦ Muse 统筹派单</button>
           </form>
         </div>
@@ -1151,6 +1775,7 @@
         <div class="aihq-inspector" role="complementary" aria-label="AI 总部控制台面板">
           <div class="aihq-tabs" role="tablist">
             <button type="button" data-aihq-tab="employee" class="${activeTab === 'employee' ? 'is-active' : ''}">员工工位</button>
+            <button type="button" data-aihq-tab="quotas" class="${activeTab === 'quotas' ? 'is-active' : ''}">额度/日报</button>
             <button type="button" data-aihq-tab="muse" class="${activeTab === 'muse' ? 'is-active' : ''}">Muse 统筹</button>
             <button type="button" data-aihq-tab="roster" class="${activeTab === 'roster' ? 'is-active' : ''}">公司人事</button>
           </div>
@@ -1162,6 +1787,7 @@
     const shell = document.getElementById('aihqShell');
     bindShellEvents(shell);
     renderInspector();
+    void fetchQuotas(true);
 
     const mountEl = document.getElementById('aihqStageMount');
     loadThreeEngine().then(engine => {
@@ -1185,7 +1811,6 @@
     });
   }
 
-  // Register navigation, homepage entry & clean lifecycle hooks
   labels.aiHq = 'AI 总部';
   navGlyph.aiHq = '⌘';
 
@@ -1205,7 +1830,7 @@
   window.aiHqHomeEntry = () => owner() ? `
     <button class="home-gateway aihq-home-gateway" type="button" data-page="aiHq">
       <span class="home-gateway-icon" aria-hidden="true">⌘</span>
-      <span class="home-gateway-copy"><strong>AI 总部 · Muse 控制台</strong><span>3D 可视化 AI 公司，Muse 统筹派单给全体 AI 员工。</span></span>
+      <span class="home-gateway-copy"><strong>AI 总部 · Muse 控制台</strong><span>3D 可视化 AI 公司，实时额度监控与 Muse 统筹派单。</span></span>
       <span class="home-gateway-arrow" aria-hidden="true">↗</span>
     </button>
   ` : '';
@@ -1218,7 +1843,6 @@
     const pos = html.indexOf(marker);
     if (pos < 0) return html;
     const card = window.aiHqHomeEntry();
-    // Insert cleanly right after the opening home-gateways tag or before closing </div></div>
     const closeIdx = html.lastIndexOf('</div></div>');
     if (closeIdx > pos) {
       return html.slice(0, closeIdx) + card + html.slice(closeIdx);
@@ -1270,14 +1894,13 @@
     renderAiHqPage();
   };
 
-  // Dedicated Obsidian & Champagne-Gold Executive Console Styling
   const style = document.createElement('style');
   style.id = 'louie-aihq-style';
   style.textContent = `
     body.aihq-page main{padding:12px 16px 16px;display:flex;flex-direction:column;height:var(--app-height,100dvh);min-height:0;overflow:hidden}
     body.aihq-page main>header{margin-bottom:8px;flex:none}
     body.aihq-page #view{flex:1;min-height:0;display:flex;flex-direction:column}
-    .aihq-shell{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.65fr) minmax(350px,420px);gap:14px;background:#0e0f13;color:#ece7dc;border:1px solid #d6b26a30;border-radius:18px;padding:12px;box-shadow:0 18px 48px #00000038;overflow:hidden;box-sizing:border-box}
+    .aihq-shell{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.62fr) minmax(360px,436px);gap:14px;background:#0e0f13;color:#ece7dc;border:1px solid #d6b26a30;border-radius:18px;padding:12px;box-shadow:0 18px 48px #00000038;overflow:hidden;box-sizing:border-box}
     .aihq-shell *,.aihq-shell *::before,.aihq-shell *::after{box-sizing:border-box}
     .aihq-shell button{margin:0;width:auto;box-shadow:none}
     .aihq-shell input[type=text],.aihq-shell input[type=url],.aihq-shell input[type=password],.aihq-shell select,.aihq-shell textarea{margin:0;background:#0d0e12 !important;color:#f5efe2 !important;border:1px solid #ffffff22 !important;box-shadow:none !important}
@@ -1299,41 +1922,152 @@
     .aihq-cam-bar button:hover{color:#fff;background:#ffffff10}
     .aihq-cam-bar button.is-active{background:#f0c46c24;border-color:#f0c46c55;color:#f5d58c;font-weight:600}
 
-    .aihq-tag{position:absolute;top:0;left:0;display:flex;align-items:center;gap:6px;padding:4px 9px;border-radius:999px;background:#13151cd9;backdrop-filter:blur(8px);border:1px solid #ffffff22;color:#f2ede2;font-size:11.5px;line-height:1.2;white-space:nowrap;cursor:pointer;box-shadow:0 6px 18px #00000055;transition:border-color .18s,background .18s,box-shadow .18s}
-    .aihq-tag:hover{border-color:#f0c46c99;background:#1c1d24f0}
-    .aihq-tag.is-muse{border-color:#f0c46c88;background:#221c12e6}
+    /* 3D Floating Nameplate with Mini Quota Bar */
+    .aihq-tag{position:absolute;top:0;left:0;display:flex;flex-direction:column;align-items:stretch;gap:4px;padding:5px 9px 5px;border-radius:11px;background:#13151ce0;backdrop-filter:blur(8px);border:1px solid #ffffff24;color:#f2ede2;font-size:11.5px;line-height:1.2;white-space:nowrap;cursor:pointer;box-shadow:0 6px 18px #00000055;transition:border-color .18s,background .18s,box-shadow .18s,opacity .18s}
+    .aihq-tag-top{display:flex;align-items:center;gap:5px}
+    .aihq-tag:hover{border-color:#f0c46c99;background:#1c1d24f2}
+    .aihq-tag.is-muse{border-color:#f0c46c88;background:#221c12e8}
     .aihq-tag.is-selected{border-color:#f5cf7a;box-shadow:0 0 0 2px #f5cf7a44,0 8px 22px #00000077;background:#241e15f5}
+    .aihq-tag.is-low-quota{border-color:#ef4444aa;box-shadow:0 0 12px #ef444438}
+    .aihq-tag.is-expiring-quota{border-color:#f59e0baa;box-shadow:0 0 12px #f59e0b38}
+    .aihq-tag.is-exhausted{opacity:.58;filter:grayscale(.88);border-color:#6b728066;background:#17181de0}
     .aihq-tag-dot{width:7px;height:7px;border-radius:50%;flex:none}
     .aihq-tag.is-active .aihq-tag-dot{box-shadow:0 0 8px currentColor}
     .aihq-tag-role{color:#a8a296;font-size:10.5px}
-    .aihq-tag-task{max-width:128px;overflow:hidden;text-overflow:ellipsis;padding:1px 6px;border-radius:6px;background:#f0c46c1c;color:#f4d38a;font-size:10px}
+    .aihq-tag-exp{padding:1px 5px;border-radius:5px;background:#f59e0b2e;border:1px solid #f59e0b88;color:#fcd34d;font-size:10px;font-weight:700}
+    .aihq-tag-task{max-width:110px;overflow:hidden;text-overflow:ellipsis;padding:1px 5px;border-radius:5px;background:#f0c46c1c;color:#f4d38a;font-size:10px}
+    .aihq-tag-qbar{display:block;height:3.5px;border-radius:999px;background:#ffffff1c;overflow:hidden;min-width:86px}
+    .aihq-tag-qbar i{display:block;height:100%;border-radius:999px;transition:width .3s}
+    .aihq-tag-qbar i.is-ok{background:linear-gradient(90deg,#32d48f,#5ef2ba)}
+    .aihq-tag-qbar i.is-low{background:linear-gradient(90deg,#dc2626,#f87171)}
+    .aihq-tag-qbar i.is-expiring{background:linear-gradient(90deg,#d97706,#fbbf24)}
+    .aihq-tag-qbar i.is-unknown{background:repeating-linear-gradient(90deg,#64748b 0 6px,#334155 6px 12px)}
+    .aihq-tag-qbar i.is-exhausted{background:#6b7280}
 
     .aihq-directive-bar{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#15161c;border-top:1px solid #d6b26a26}
     .aihq-dir-badge{flex:none;font-size:11px;font-weight:650;padding:5px 9px;border-radius:8px;background:#f0c46c20;color:#f3cf80;border:1px solid #f0c46c44}
-    .aihq-directive-bar input{flex:1;min-width:0;height:38px;padding:0 12px;border-radius:10px;border:1px solid #ffffff1c;background:#0d0e12;color:#f5efe2;font-size:13px}
-    .aihq-directive-bar input:focus{outline:none;border-color:#f0c46c88}
+    .aihq-directive-bar input{flex:1;min-width:0;height:38px;padding:0 12px;border-radius:10px;font-size:13px}
+    .aihq-directive-bar input:focus{outline:none;border-color:#f0c46c88 !important}
 
     .aihq-gold-btn{flex:none;min-height:36px;padding:0 14px;border-radius:10px;border:1px solid #d9b264;background:linear-gradient(135deg,#e2be72,#bd9242);color:#17130d;font-size:13px;font-weight:650;cursor:pointer;white-space:nowrap}
     .aihq-gold-btn:hover:not(:disabled){filter:brightness(1.07)}
     .aihq-gold-btn:disabled{opacity:.55;cursor:wait}
     .aihq-ghost-btn{min-height:32px;padding:4px 11px;border-radius:9px;border:1px solid #ffffff20;background:#ffffff08;color:#e4dfd2;font-size:12px;cursor:pointer}
     .aihq-ghost-btn:hover{border-color:#f0c46c66;color:#f5d58c}
-    .aihq-mini-btn{min-height:26px;padding:2px 9px;border-radius:7px;border:1px solid #ffffff1c;background:#ffffff08;color:#d6d0c4;font-size:11.5px;cursor:pointer}
-    .aihq-mini-btn:hover{border-color:#f0c46c66;color:#f5d58c}
+    .aihq-mini-btn{min-height:25px;padding:2px 8px;border-radius:7px;border:1px solid #ffffff1c;background:#ffffff08;color:#d6d0c4;font-size:11px;cursor:pointer;white-space:nowrap}
+    .aihq-mini-btn:hover:not(:disabled){border-color:#f0c46c66;color:#f5d58c}
     .aihq-mini-btn.is-danger:hover{border-color:#ef444488;color:#fca5a5}
 
     .aihq-inspector{position:static;width:auto;display:flex;flex-direction:column;min-width:0;min-height:0;background:#14151b;border:1px solid #d6b26a22;border-radius:14px;overflow:hidden}
-    .aihq-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:6px;background:#101116;border-bottom:1px solid #ffffff12;flex:none}
-    .aihq-tabs button{min-height:34px;border:1px solid transparent;border-radius:9px;background:transparent;color:#a9a295;font-size:12.5px;font-weight:550;cursor:pointer}
+    .aihq-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:6px;background:#101116;border-bottom:1px solid #ffffff12;flex:none}
+    .aihq-tabs button{min-height:34px;border:1px solid transparent;border-radius:9px;background:transparent;color:#a9a295;font-size:12px;font-weight:550;cursor:pointer;padding:0 4px}
     .aihq-tabs button.is-active{background:#f0c46c20;border-color:#f0c46c4a;color:#f6d68e}
-    .aihq-inspector-body{flex:1;min-height:0;overflow-y:auto;padding:12px 12px 68px;display:flex;flex-direction:column;gap:12px;scrollbar-width:thin}
+    .aihq-inspector-body{flex:1;min-height:0;overflow-y:auto;padding:12px 12px 68px;display:flex;flex-direction:column;gap:11px;scrollbar-width:thin}
 
-    .aihq-emp-strip{display:flex;gap:6px;flex-wrap:wrap}
-    .aihq-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;border:1px solid #ffffff18;background:#1a1c24;color:#cfc9bc;font-size:11.5px;cursor:pointer}
+    /* Routing Policy & Quota Bars */
+    .aihq-policy-bar{padding:10px 11px;border-radius:12px;background:linear-gradient(155deg,#1d1a14,#151720);border:1px solid #f0c46c38;display:flex;flex-direction:column;gap:6px}
+    .aihq-policy-bar.is-compact{padding:8px 10px}
+    .aihq-policy-top{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+    .aihq-policy-tag{font-size:11px;font-weight:700;color:#f5d58c}
+    .aihq-policy-desc{margin:0;font-size:11.5px;line-height:1.55;color:#d6cfc2}
+    .aihq-policy-foot{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:10.5px;color:#9b9588;flex-wrap:wrap}
+    .aihq-policy-btns{display:flex;gap:5px}
+    .aihq-tier-pill{display:inline-flex;align-items:center;padding:1.5px 6px;border-radius:6px;font-size:10.5px;font-weight:650;white-space:nowrap}
+    .aihq-tier-pill.is-free{background:#10b98124;border:1px solid #34d39955;color:#6ee7b7}
+    .aihq-tier-pill.is-paid{background:#f59e0b22;border:1px solid #f0c46c55;color:#fcd34d}
+    .aihq-sample-pill{padding:1.5px 6px;border-radius:6px;font-size:10px;background:#6366f124;border:1px solid #818cf855;color:#c7d2fe}
+    .aihq-live-pill{padding:1.5px 6px;border-radius:6px;font-size:10px;background:#10b98126;border:1px solid #34d39966;color:#6ee7b7}
+
+    .aihq-qcard{margin:8px 0 2px;padding:9px 10px;border-radius:10px;background:#101218;border:1px solid #ffffff16;display:flex;flex-direction:column;gap:6px}
+    .aihq-qcard.is-low{border-color:#ef444477;background:#1d1114}
+    .aihq-qcard.is-expiring{border-color:#f59e0b77;background:#1d1810}
+    .aihq-qcard.is-exhausted{border-color:#6b728055;background:#15161a;filter:grayscale(.85);opacity:.78}
+    .aihq-qcard-head{display:flex;align-items:center;justify-content:space-between;gap:6px}
+    .aihq-qcard-badges{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+    .aihq-qplan{font-size:11px;color:#b8b1a3}
+    .aihq-qnum-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+    .aihq-qnum{font-size:14.5px;font-variant-numeric:tabular-nums;color:#f5efe2}
+    .aihq-qnum small{font-size:11.5px;font-weight:400;color:#9b9588}
+    .aihq-qnum.is-low,.aihq-qpct.is-low{color:#f87171}
+    .aihq-qnum.is-expiring,.aihq-qpct.is-expiring{color:#fbbf24}
+    .aihq-qnum.is-exhausted,.aihq-qpct.is-exhausted{color:#9ca3af}
+    .aihq-qpct{font-size:11.5px;font-weight:650;color:#6ee7b7}
+    .aihq-qbar-track{height:7px;border-radius:999px;background:#ffffff14;overflow:hidden}
+    .aihq-qbar-fill{display:block;height:100%;border-radius:999px;transition:width .3s}
+    .aihq-qbar-fill.is-ok{background:linear-gradient(90deg,#2bb982,#5ef2ba)}
+    .aihq-qbar-fill.is-low{background:linear-gradient(90deg,#dc2626,#f87171)}
+    .aihq-qbar-fill.is-expiring{background:linear-gradient(90deg,#d97706,#fcd34d)}
+    .aihq-qbar-fill.is-unknown{background:repeating-linear-gradient(90deg,#64748b 0 8px,#334155 8px 16px)}
+    .aihq-qbar-fill.is-exhausted{background:#6b7280}
+    .aihq-qbadge.is-unknown{background:#64748b2b;border:1px solid #94a3b855;color:#cbd5e1}
+    .aihq-qinline.is-unknown{color:#94a3b8}
+    .aihq-qnum.is-unknown,.aihq-qpct.is-unknown{color:#cbd5e1}
+    .aihq-daily-note{margin-top:6px;padding:6px 8px;border-radius:8px;background:#11131a;border:1px solid #ffffff12;font-size:11.5px;color:#d6cfc2}
+    .aihq-daily-note span{color:#9b9588}
+    .aihq-daily-card{border-color:#f0c46c2e}
+    .aihq-daily-summary{margin:0;font-size:12px;line-height:1.6;color:#e6dfd1;padding:7px 9px;border-radius:8px;background:#11131a}
+    .aihq-boundary-row{display:flex;flex-wrap:wrap;gap:5px}
+    .aihq-boundary-pill{padding:2px 7px;border-radius:6px;background:#10b98118;border:1px solid #34d39940;color:#86efac;font-size:10.5px}
+    .aihq-daily-sub{display:flex;flex-direction:column;gap:6px;margin-top:4px}
+    .aihq-daily-sub h5{margin:0;font-size:12px;color:#e8c982}
+    .aihq-daily-item{padding:7px 9px;border-radius:8px;background:#111218;border:1px solid #ffffff10;display:flex;flex-direction:column;gap:3px}
+    .aihq-daily-item.is-expiring{border-color:#f59e0b66;background:#1c1710}
+    .aihq-daily-item-top{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;color:#f5efe2}
+    .aihq-daily-item p{margin:0;font-size:11.5px;color:#c9c3b6;line-height:1.5}
+    .aihq-daily-item small{font-size:10.5px;color:#938d81}
+    .aihq-chk-st{padding:1px 6px;border-radius:5px;font-size:10px;font-weight:650}
+    .aihq-chk-st.is-done{background:#10b98126;color:#6ee7b7}
+    .aihq-chk-st.is-pending{background:#f59e0b26;color:#fcd34d}
+    .aihq-chk-st.is-failed{background:#ef444426;color:#fca5a5}
+    .aihq-chk-st.is-skipped{background:#64748b26;color:#cbd5e1}
+    .aihq-mini-select{height:26px;padding:0 6px;border-radius:6px;font-size:11px}
+    .aihq-agent-snap-list{display:flex;flex-direction:column;gap:5px}
+    .aihq-agent-snap{display:flex;align-items:center;gap:6px;padding:5px 7px;border-radius:7px;background:#111218;border:1px solid #ffffff10;font-size:11.5px}
+    .aihq-agent-snap.is-exhausted{opacity:.6;filter:grayscale(.85)}
+    .aihq-snap-task{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#b8b1a3;font-size:11px}
+    .aihq-qalerts{display:flex;flex-wrap:wrap;gap:5px}
+    .aihq-qalerts:empty{display:none}
+    .aihq-qbadge{display:inline-flex;align-items:center;padding:3px 7px;border-radius:7px;font-size:11px;font-weight:600}
+    .aihq-qbadge.is-low{background:#ef444426;border:1px solid #ef444466;color:#fca5a5}
+    .aihq-qbadge.is-expiring{background:#f59e0b2b;border:1px solid #f59e0b88;color:#fde68a;box-shadow:0 0 10px #f59e0b22}
+    .aihq-qbadge.is-exhausted{background:#6b72802b;border:1px solid #6b728066;color:#d1d5db}
+    .aihq-qmeta{display:flex;flex-wrap:wrap;gap:8px;font-size:10.5px;color:#938d81}
+    .aihq-qinline.is-low{color:#f87171;font-weight:650}
+    .aihq-qinline.is-expiring{color:#fbbf24;font-weight:650}
+    .aihq-qinline.is-exhausted{color:#9ca3af;font-weight:650}
+
+    .aihq-qstats-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+    .aihq-qstat{padding:8px 6px;border-radius:10px;background:#181a21;border:1px solid #ffffff10;text-align:center}
+    .aihq-qstat span{display:block;font-size:10.5px;color:#9b9588}
+    .aihq-qstat strong{display:block;margin-top:2px;font-size:17px;color:#f5efe2}
+    .aihq-qstat strong.is-ok{color:#5ef2ba}
+    .aihq-qstat strong.is-gold{color:#f5d58c}
+    .aihq-qstat strong.is-low{color:#f87171}
+    .aihq-qstat strong.is-exhausted{color:#9ca3af}
+
+    .aihq-qlist{display:flex;flex-direction:column;gap:8px}
+    .aihq-qrow{padding:9px 10px;border-radius:10px;background:#111218;border:1px solid #ffffff12;display:flex;flex-direction:column;gap:5px}
+    .aihq-qrow.is-low{border-color:#ef444466;background:#1a1114}
+    .aihq-qrow.is-expiring{border-color:#f59e0b66;background:#1b1610}
+    .aihq-qrow.is-exhausted{opacity:.64;filter:grayscale(.9);border-color:#6b728044}
+    .aihq-qrow-top{display:flex;align-items:center;justify-content:space-between;gap:6px}
+    .aihq-qrow-right{display:flex;align-items:center;gap:5px}
+    .aihq-api-doc{display:flex;flex-direction:column;gap:4px;font-size:11.5px;color:#cfc9bc}
+    .aihq-api-doc code{padding:1px 5px;border-radius:5px;background:#0b0c10;color:#f5d58c;font-size:11px}
+
+    .aihq-emp-strip{display:flex;gap:5px;flex-wrap:wrap}
+    .aihq-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:999px;border:1px solid #ffffff18;background:#1a1c24;color:#cfc9bc;font-size:11px;cursor:pointer}
     .aihq-chip.is-selected{border-color:#f0c46c;background:#2a2318;color:#fae0a3}
+    .aihq-chip.is-low{border-color:#ef444477}
+    .aihq-chip.is-exhausted{opacity:.55;filter:grayscale(.9)}
+    .aihq-chip-pct{font-size:10px;opacity:.85}
+    .aihq-chip-pct.is-low{color:#f87171;font-weight:700}
+    .aihq-chip-pct.is-expiring{color:#fbbf24;font-weight:700}
+    .aihq-chip-pct.is-exhausted{color:#9ca3af}
     .aihq-dot{width:7px;height:7px;border-radius:50%;flex:none;display:inline-block}
 
     .aihq-hero{padding:12px;border-radius:12px;background:linear-gradient(160deg,#1c1d24,#14151b);border:1px solid color-mix(in srgb,var(--emp-accent,#f0c46c) 38%,transparent)}
+    .aihq-hero.is-exhausted{border-color:#6b728055}
     .aihq-hero-top{display:flex;align-items:flex-start;gap:10px}
     .aihq-avatar-badge{width:42px;height:42px;border-radius:12px;border:1.5px solid;display:flex;align-items:center;justify-content:center;font-weight:750;font-size:14px;background:#0e0f13;flex:none}
     .aihq-hero-meta{flex:1;min-width:0}
@@ -1341,7 +2075,7 @@
     .aihq-hero-role{margin:2px 0 0;font-size:12.5px;color:#d8d1c2}
     .aihq-hero-plat{margin:2px 0 0;font-size:11.5px;color:#999286}
     .aihq-crown{font-size:10.5px;font-weight:650;padding:2px 7px;border-radius:999px;background:#f0c46c24;color:#f5d58c;border:1px solid #f0c46c55}
-    .aihq-spec{margin:9px 0;font-size:12px;line-height:1.6;color:#beb7a9}
+    .aihq-spec{margin:8px 0 4px;font-size:12px;line-height:1.58;color:#beb7a9}
     .aihq-status-row{display:grid;grid-template-columns:repeat(4,1fr);gap:5px;margin-top:8px}
     .aihq-st-btn{display:flex;align-items:center;justify-content:center;gap:4px;min-height:29px;border-radius:8px;border:1px solid #ffffff16;background:#101116;color:#b8b2a6;font-size:11px;cursor:pointer;padding:0 4px}
     .aihq-st-btn i{width:6px;height:6px;border-radius:50%}
@@ -1358,6 +2092,7 @@
     .aihq-task-card{padding:9px 10px;border-radius:10px;background:#111218;border:1px solid #ffffff12;display:flex;flex-direction:column;gap:6px}
     .aihq-task-card.is-done{opacity:.66}
     .aihq-task-top{display:flex;align-items:center;gap:6px}
+    .aihq-task-quota{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:#c9c3b6}
     .aihq-prio{font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px;flex:none}
     .aihq-prio.is-p0{background:#ef44442b;color:#fca5a5}
     .aihq-prio.is-p1{background:#f0c46c26;color:#f5d58c}
@@ -1374,7 +2109,7 @@
     .aihq-copy-btn:hover{background:#f0c46c38}
     .aihq-prompt-box pre{margin:0;padding:8px;font:11.5px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:#dcd6c8;white-space:pre-wrap;word-break:break-word;max-height:150px;overflow-y:auto}
     .aihq-output-fold summary,.aihq-done-fold summary,.aihq-engine-fold summary{font-size:11.5px;color:#b8b1a3;cursor:pointer}
-    .aihq-output-input{width:100%;box-sizing:border-box;margin-top:6px;padding:8px;border-radius:8px;border:1px solid #ffffff1a;background:#0c0d11;color:#f2ede2;font:12px/1.5 inherit;resize:vertical}
+    .aihq-output-input{width:100%;box-sizing:border-box;margin-top:6px;padding:8px;border-radius:8px;font:12px/1.5 inherit;resize:vertical}
 
     .aihq-chat-log{max-height:240px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding-right:2px}
     .aihq-msg{padding:8px 10px;border-radius:10px;font-size:12px;line-height:1.6}
@@ -1382,7 +2117,7 @@
     .aihq-msg.is-emp{background:#11131a;border:1px solid #ffffff14;color:#e5dfd2}
     .aihq-msg-meta{font-size:10.5px;color:#9b9486;margin-bottom:4px}
     .aihq-chat-form{display:flex;gap:6px}
-    .aihq-chat-form input{flex:1;min-width:0;height:36px;padding:0 10px;border-radius:9px;border:1px solid #ffffff1c;background:#0d0e12;color:#f5efe2;font-size:12.5px}
+    .aihq-chat-form input{flex:1;min-width:0;height:36px;padding:0 10px;border-radius:9px;font-size:12.5px}
 
     .aihq-muse-empty{padding:16px 12px;border-radius:12px;background:#181a21;border:1px solid #d6b26a2c}
     .aihq-muse-empty h3{margin:0 0 8px;color:#f5d58c;font-size:16px}
@@ -1392,7 +2127,7 @@
     .aihq-sample-pills button:hover{border-color:#f0c46c}
 
     .aihq-dir-bar{display:flex;gap:6px;align-items:center}
-    .aihq-dir-select{flex:1;min-width:0;height:32px;border-radius:8px;border:1px solid #ffffff1e;background:#101116;color:#f2eadc;font-size:12px;padding:0 8px}
+    .aihq-dir-select{flex:1;min-width:0;height:32px;border-radius:8px;font-size:12px;padding:0 8px}
     .aihq-muse-card{padding:12px;border-radius:12px;background:linear-gradient(155deg,#211c14,#16171e);border:1px solid #f0c46c44;display:flex;flex-direction:column;gap:8px}
     .aihq-muse-card-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
     .aihq-muse-card h3{margin:0;font-size:15.5px;color:#faf3e3}
@@ -1416,12 +2151,13 @@
 
     .aihq-roster-list{display:flex;flex-direction:column;gap:6px}
     .aihq-roster-item{display:flex;align-items:center;gap:6px;padding:7px 8px;border-radius:10px;background:#111218;border:1px solid #ffffff10}
+    .aihq-roster-item.is-exhausted{opacity:.62;filter:grayscale(.85)}
     .aihq-roster-main{flex:1;min-width:0;display:flex;align-items:center;gap:8px;border:0;background:transparent;color:inherit;text-align:left;cursor:pointer;padding:0}
     .aihq-roster-main strong{display:block;font-size:12.5px;color:#f5efe2}
     .aihq-roster-main small{display:block;font-size:11px;color:#9c9588}
 
     .aihq-field{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#d0c9bc}
-    .aihq-field input,.aihq-field textarea{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;border:1px solid #ffffff1c;background:#0d0e12;color:#f5efe2;font:12.5px/1.5 inherit}
+    .aihq-field input,.aihq-field textarea{width:100%;box-sizing:border-box;padding:8px 10px;border-radius:8px;font:12.5px/1.5 inherit}
     .aihq-check{display:flex;align-items:center;gap:8px;font-size:12.5px;color:#eae3d5;margin:4px 0}
     .aihq-modal-form{display:flex;flex-direction:column;gap:10px}
     .aihq-modal-form label{display:flex;flex-direction:column;gap:4px;font-size:13px}
@@ -1446,6 +2182,7 @@
       .aihq-gold-btn{width:100%}
     }
   `;
+
   const prevValidData = typeof validData === 'function' ? validData : null;
   if (prevValidData) {
     validData = function (d) {
