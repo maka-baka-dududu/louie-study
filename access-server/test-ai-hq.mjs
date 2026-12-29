@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {aiHqRoute} from './ai-hq.mjs';
+import {aiHqRoute,verifyAiHqBearer} from './ai-hq.mjs';
 import {visitorDocument,lockedOwnerDocument} from './visitor-data.mjs';
 
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}});
@@ -35,11 +35,15 @@ const sampleDoc={
 assert.equal(visitorDocument(sampleDoc).data.personal.aiCompany,undefined,'visitorDocument must strip aiCompany');
 assert.equal(lockedOwnerDocument(sampleDoc).data.personal.aiCompany.companyName,'Louie AI Corp','owner mode must preserve aiCompany');
 
-// 2. Authorization check: read role rejected on all endpoints
+// 2. Authorization check: read role rejected on all endpoints + AI_HQ_SYNC_TOKEN isolation
 for(const ep of ['/api/ai-hq/orchestrate','/api/ai-hq/quotas','/api/ai-hq/daily','/api/ai-hq/sync','/api/ai-hq/state']){
  const r=await aiHqRoute(new Request('https://me.louiehub.win'+ep,{method:ep==='/api/ai-hq/state'?'GET':'POST',body:ep==='/api/ai-hq/state'?undefined:'{}'}),{},{role:'read'},ep,H);
  assert.equal(r.status,403,`${ep} must reject visitor read role`);
 }
+const syntheticToken='unit-test-aihq-token-0123456789abcdef';
+assert.equal(await verifyAiHqBearer(new Request('https://me.louiehub.win/api/ai-hq/sync',{headers:{Authorization:'Bearer '+syntheticToken}}),{AI_HQ_SYNC_TOKEN:syntheticToken}),true);
+assert.equal(await verifyAiHqBearer(new Request('https://me.louiehub.win/api/ai-hq/sync',{headers:{Authorization:'Bearer wrong-token-0123456789abcdef'}}),{AI_HQ_SYNC_TOKEN:syntheticToken}),false);
+assert.equal(await verifyAiHqBearer(new Request('https://me.louiehub.win/api/ai-hq/sync',{headers:{Authorization:'Bearer '+syntheticToken}}),{INQUIRY_SYNC_TOKEN:syntheticToken}),false,'INQUIRY_SYNC_TOKEN must not satisfy AI_HQ_SYNC_TOKEN');
 
 // 3. Quotas GET returns honest null/unknown sample placeholder initially, then PUT/PATCH updates live DO store
 const seedRes=await aiHqRoute(new Request('https://me.louiehub.win/api/ai-hq/quotas',{method:'GET'}),{},{role:'edit'},'/api/ai-hq/quotas',H);

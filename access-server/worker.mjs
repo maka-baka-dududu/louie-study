@@ -9,7 +9,7 @@ import {privateFileIndexCache} from './private-file-index.mjs';
 import {passkeyRoute} from './passkeys.mjs';
 import {privatePurge} from './private-purge.mjs';
 import {snapshotCleanupRoute,scheduledSnapshotCleanup} from './snapshot-cleanup.mjs';
-import {aiHqRoute} from './ai-hq.mjs';
+import {aiHqRoute,verifyAiHqBearer} from './ai-hq.mjs';
 import {inquiryAssistRoute,inquiryInboxRoute,inquiryTriggerRoute,inquiryApplyRoute,followupEnrichRoute,attachUploadRoute,autoPauseStaleReplied,verifySyncBearer} from './inquiry-assist.mjs';
 import {disciplineReviewRoute} from './discipline-review.mjs';
 import {staticCode} from './static-code.mjs';
@@ -275,7 +275,8 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled(
   const token=await issueSession(role,env);return json({role},200, {'Set-Cookie':'__Host-louie='+token+'; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age='+(role==='edit'?3600:43200)});
  }
  if(path==='/auth/logout'&&request.method==='POST'){const prior=await session(tokenFrom(request),env);if(prior?.role==='edit')await stateCall(env,'/private-grant-delete',{parent:prior.nonce});const r=json({ok:true},200,{'Set-Cookie':'__Host-louie=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0'});r.headers.append('Set-Cookie',privateLockCookie());return r}
- if(['/api/work/inquiry-inbox','/api/work/inquiry-trigger','/api/work/inquiry-apply','/api/work/followup-enrich','/api/work/attach-upload','/api/ai-hq/quotas','/api/ai-hq/daily','/api/ai-hq/sync','/api/ai-hq/state'].includes(path)&&request.headers.get('Authorization')?.startsWith('Bearer ')){if(!await verifySyncBearer(request,env))return fail('同步令牌无效',401);return await executeAPI(request,env,{role:'edit',nonce:'inquiry-sync',exp:Math.floor(Date.now()/1000)+60,version:env.AUTH_VERSION||'1'},path)}
+ if(['/api/work/inquiry-inbox','/api/work/inquiry-trigger','/api/work/inquiry-apply','/api/work/followup-enrich','/api/work/attach-upload'].includes(path)&&request.headers.get('Authorization')?.startsWith('Bearer ')){if(!await verifySyncBearer(request,env))return fail('同步令牌无效',401);return await executeAPI(request,env,{role:'edit',nonce:'inquiry-sync',exp:Math.floor(Date.now()/1000)+60,version:env.AUTH_VERSION||'1'},path)}
+ if(['/api/ai-hq/quotas','/api/ai-hq/daily','/api/ai-hq/sync','/api/ai-hq/state'].includes(path)&&request.headers.get('Authorization')?.startsWith('Bearer ')){if(!await verifyAiHqBearer(request,env))return fail('AI 总部同步令牌无效',401);return await executeAPI(request,env,{role:'edit',nonce:'ai-hq-sync',exp:Math.floor(Date.now()/1000)+60,version:env.AUTH_VERSION||'1'},path)}
 const identity=await session(tokenFrom(request),env);if(!identity)return ['/', '/private'].includes(path)?loginPage():fail('请先输入访客密码',401);
  const privateResult=await privateAuthRoute(request,env,identity,path,{stateCall,json,fail,readJSON});if(privateResult)return privateResult;
  if(path==='/private-recovery'&&identity.role!=='edit')return fail('请先进入个人模式',403);

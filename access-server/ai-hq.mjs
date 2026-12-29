@@ -2,8 +2,22 @@ import {completeTeacher,getAIKey} from './teacher.mjs';
 
 const cleanText=(v,max=4000)=>typeof v==='string'?v.trim().slice(0,max):'';
 const safeId=v=>typeof v==='string'&&/^[\w-]{1,64}$/.test(v);
+const tokenEncoder=new TextEncoder();
 const LOW_RATIO=0.2;
 const EXPIRING_MS=7*86400*1000;
+
+export async function verifyAiHqBearer(request,env){
+ const secret=typeof env?.AI_HQ_SYNC_TOKEN==='string'?env.AI_HQ_SYNC_TOKEN.trim():'';
+ if(secret.length<24)return false;
+ const auth=request.headers.get('Authorization')||'';
+ if(!auth.startsWith('Bearer '))return false;
+ const provided=auth.slice(7).trim();
+ if(!provided)return false;
+ const a=new Uint8Array(await crypto.subtle.digest('SHA-256',tokenEncoder.encode(provided)));
+ const b=new Uint8Array(await crypto.subtle.digest('SHA-256',tokenEncoder.encode(secret)));
+ let diff=0;for(let i=0;i<a.length;i++)diff|=a[i]^b[i];
+ return diff===0;
+}
 
 export const DEFAULT_ROUTING_POLICY={
  summary:'简单任务优先免费额度，复杂任务才用付费/积分；耗尽自动避让，7天内临期积分优先提醒消纳。',
