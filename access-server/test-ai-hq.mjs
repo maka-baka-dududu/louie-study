@@ -41,19 +41,24 @@ for(const ep of ['/api/ai-hq/orchestrate','/api/ai-hq/quotas','/api/ai-hq/daily'
  assert.equal(r.status,403,`${ep} must reject visitor read role`);
 }
 
-// 3. Quotas GET returns sample placeholder initially, then PUT/PATCH updates live DO store
+// 3. Quotas GET returns honest null/unknown sample placeholder initially, then PUT/PATCH updates live DO store
 const seedRes=await aiHqRoute(new Request('https://me.louiehub.win/api/ai-hq/quotas',{method:'GET'}),{},{role:'edit'},'/api/ai-hq/quotas',H);
 assert.equal(seedRes.status,200);
 const seedQ=await seedRes.json();
 assert.equal(seedQ.is_sample,true);
-assert.ok(seedQ.quotas.some(q=>q.employee_id==='codex'&&q.status==='low'));
-assert.ok(seedQ.quotas.some(q=>q.employee_id==='workbuddy'&&q.status==='exhausted'));
+assert.ok(seedQ.quotas.every(q=>q.remaining===null&&q.status==='unknown'),'seed must not fabricate unverified quota numbers');
+assert.ok(seedQ.quotas.find(q=>q.employee_id==='gemini').plan.includes('Pro'),'Gemini must be Google AI Pro');
 
-// Null / unknown values MUST remain null and status='unknown' (never fabricated as 0 / exhausted!)
+// Test all confirmed enums from Muse (eggy):
+// quotas.status = unknown/low/exhausted/idle; tasks.status = working/idle/unknown;
+// cost_tier = free/paid; quota_type = points/weekly/5h_window/daily_requests/generation_credits; checkins.time = null
 const patchRes=await aiHqRoute(
  new Request('https://me.louiehub.win/api/ai-hq/quotas',{
   method:'PATCH',
-  body:JSON.stringify({name:'Trae',plan:'Free',quota_type:'fast_requests',remaining:null,total:null,reset_at:null,expires_at:null,status:'待查'})
+  body:JSON.stringify([
+   {name:'Trae',plan:'Free',quota_type:'points',remaining:null,total:null,reset_at:null,expires_at:null,status:'unknown'},
+   {name:'Muse',plan:'Free / Coordinator',quota_type:'daily_requests',remaining:80,total:100,reset_at:null,expires_at:null,status:'idle'}
+  ])
  }),
  {},{role:'edit'},'/api/ai-hq/quotas',H
 );
@@ -64,8 +69,9 @@ const traeQ=patched.quotas.find(q=>q.employee_id==='trae');
 assert.equal(traeQ.remaining,null,'null remaining must not be turned into 0');
 assert.equal(traeQ.total,null,'null total must not be turned into 0');
 assert.equal(traeQ.status,'unknown','null quota must be unknown, not exhausted');
+assert.equal(patched.quotas.find(q=>q.employee_id==='muse').status,'idle','idle status must be preserved');
 
-// 4. Combined /api/ai-hq/sync (eggy 10:36 daily sync) + rolling history + /api/ai-hq/state
+// 4. Combined /api/ai-hq/sync (eggy 10:36 daily sync) with all 5 quota_types & checkins.time=null
 const soonIso=new Date(Date.now()+3*86400*1000).toISOString();
 const syncRes=await aiHqRoute(
  new Request('https://me.louiehub.win/api/ai-hq/sync',{
@@ -73,17 +79,22 @@ const syncRes=await aiHqRoute(
   body:JSON.stringify({
    maintained_by:'Muse (eggy)',
    quotas:[
-    {name:'Gemini 网页版',plan:'Free',quota_type:'daily_requests',remaining:40,total:50,reset_at:'2026-12-30T00:00:00+08:00',expires_at:null,status:'active'},
-    {name:'Codex',plan:'Plus (Paid)',quota_type:'weekly_tasks',remaining:10,total:100,reset_at:'2027-01-04T00:00:00+08:00',expires_at:null,status:'active'},
-    {name:'WorkBuddy',plan:'Free Points',quota_type:'points',remaining:0,total:50,reset_at:'2026-12-30T00:00:00+08:00',expires_at:null,status:'active'},
-    {name:'Google 影像官',plan:'AI Credits (Paid)',quota_type:'video_credits',remaining:400,total:1000,reset_at:null,expires_at:soonIso,status:'active'}
+    {name:'Gemini 网页版',plan:'Google AI Pro (Paid)',quota_type:'daily_requests',remaining:40,total:50,reset_at:'2026-12-30T00:00:00+08:00',expires_at:null,status:'idle'},
+    {name:'Codex',plan:'Plus (Paid)',quota_type:'5h_window',remaining:10,total:100,reset_at:'2027-01-04T00:00:00+08:00',expires_at:null,status:'low'},
+    {name:'Antigravity',plan:'Google AI Pro (Paid)',quota_type:'weekly',remaining:500,total:1000,reset_at:null,expires_at:null,status:'active'},
+    {name:'WorkBuddy',plan:'Free Points',quota_type:'points',remaining:0,total:50,reset_at:'2026-12-30T00:00:00+08:00',expires_at:null,status:'exhausted'},
+    {name:'Google 影像官',plan:'Google AI Pro (Paid)',quota_type:'generation_credits',remaining:400,total:1000,reset_at:null,expires_at:soonIso,status:'active'}
    ],
    daily:{
     date:'2026-12-29',run_time:'10:36',summary:'完成每日积分领取与台账刷新',
-    checkins:[{platform:'Trae',action:'每日签到',reward:'+20',status:'done'}],
-    freebies:[{platform:'Gemini',title:'免费日额',benefit:'每日50次',url:'https://gemini.google.com/',claimed:true}],
-    expiring_alerts:[{name:'Google 影像官',plan:'AI Credits',remaining:400,total:1000,expires_at:soonIso,note:'3天后过期'}],
-    tasks:[{name:'WorkBuddy',status:'exhausted',current_task:'额度耗尽暂停',cost_tier:'free'}]
+    checkins:[{platform:'Trae',action:'每日签到',reward:'+50 积分',status:'done',time:null}],
+    freebies:[{platform:'Trae',title:'每日签到',benefit:'+50 积分',url:'https://www.trae.cn/',claimed:true}],
+    expiring_alerts:[{name:'Google 影像官',plan:'Google AI Pro (Paid)',remaining:400,total:1000,expires_at:soonIso,note:'3天后过期'}],
+    tasks:[
+     {name:'Muse',status:'working',current_task:'统筹巡检',cost_tier:'free'},
+     {name:'Gemini 网页版',status:'idle',current_task:'待命',cost_tier:'paid'},
+     {name:'WorkBuddy',status:'unknown',current_task:'已登录待查',cost_tier:'free'}
+    ]
    }
   })
  }),
@@ -92,9 +103,12 @@ const syncRes=await aiHqRoute(
 assert.equal(syncRes.status,200);
 const synced=await syncRes.json();
 assert.deepEqual(synced.updated,['quotas','daily']);
+assert.equal(synced.quotas.quotas.find(q=>q.employee_id==='gemini').status,'idle');
 assert.equal(synced.quotas.quotas.find(q=>q.employee_id==='codex').status,'low','<=20% auto-derives low');
 assert.equal(synced.quotas.quotas.find(q=>q.employee_id==='workbuddy').status,'exhausted','0 remaining auto-derives exhausted');
 assert.equal(synced.quotas.quotas.find(q=>q.employee_id==='google_media').status,'expiring','<=7d auto-derives expiring');
+assert.equal(synced.daily.checkins[0].time,null,'checkins.time=null must be preserved as null');
+assert.equal(synced.daily.tasks.find(t=>t.employee_id==='workbuddy').status,'unknown','tasks.status=unknown must be preserved');
 
 const stateRes=await aiHqRoute(new Request('https://me.louiehub.win/api/ai-hq/state',{method:'GET'}),{},{role:'edit'},'/api/ai-hq/state',H);
 assert.equal(stateRes.status,200);

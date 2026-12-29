@@ -1,8 +1,8 @@
 {
   "version": 1,
-  "maintained_by": "Muse",
+  "maintained_by": "Muse (eggy)",
   "is_sample": true,
-  "note": "示例占位数据：正式运行由 Muse 通过 PUT/PATCH /api/ai-hq/quotas 自动统计维护，请勿在前端写死。",
+  "note": "初始占位台账（未实测数字均如实标 null / unknown，不编数字）；每日 ~10:36 由 Muse (eggy) 通过 PUT /api/ai-hq/sync 写入实测数据自动覆盖。",
   "routing_policy": {
     "summary": "简单任务优先免费额度，复杂任务才用付费/积分；耗尽自动避让，7天内临期积分优先提醒消纳。",
     "simple_task_tier": "free",
@@ -10,91 +10,91 @@
     "low_threshold_ratio": 0.2,
     "expiring_window_days": 7
   },
-  "updated_at": "2026-12-29T13:30:00+08:00",
+  "updated_at": "2026-12-29T13:50:00+08:00",
   "quotas": [
     {
       "employee_id": "muse",
       "name": "Muse",
       "plan": "Free / Coordinator",
-      "quota_type": "daily_orchestrations",
-      "remaining": 82,
-      "total": 100,
-      "reset_at": "2026-12-30T00:00:00+08:00",
+      "quota_type": "daily_requests",
+      "remaining": null,
+      "total": null,
+      "reset_at": null,
       "expires_at": null,
-      "status": "active",
-      "updated_at": "2026-12-29T13:30:00+08:00"
+      "status": "unknown",
+      "updated_at": "2026-12-29T13:50:00+08:00"
     },
     {
       "employee_id": "codex",
       "name": "Codex",
       "plan": "Plus (Paid)",
-      "quota_type": "weekly_tasks",
-      "remaining": 14,
-      "total": 100,
-      "reset_at": "2027-01-04T00:00:00+08:00",
+      "quota_type": "5h_window",
+      "remaining": null,
+      "total": null,
+      "reset_at": null,
       "expires_at": null,
-      "status": "low",
-      "updated_at": "2026-12-29T13:30:00+08:00"
+      "status": "unknown",
+      "updated_at": "2026-12-29T13:50:00+08:00"
     },
     {
       "employee_id": "antigravity",
       "name": "Antigravity",
-      "plan": "Pro (Paid)",
-      "quota_type": "pro_credits",
-      "remaining": 640,
-      "total": 1000,
-      "reset_at": "2027-01-01T00:00:00+08:00",
+      "plan": "Google AI Pro (Paid)",
+      "quota_type": "weekly",
+      "remaining": null,
+      "total": null,
+      "reset_at": null,
       "expires_at": null,
-      "status": "active",
-      "updated_at": "2026-12-29T13:30:00+08:00"
+      "status": "unknown",
+      "updated_at": "2026-12-29T13:50:00+08:00"
     },
     {
       "employee_id": "trae",
       "name": "Trae",
       "plan": "Free",
-      "quota_type": "fast_requests",
-      "remaining": 118,
-      "total": 200,
-      "reset_at": "2027-01-01T00:00:00+08:00",
+      "quota_type": "points",
+      "remaining": null,
+      "total": null,
+      "reset_at": null,
       "expires_at": null,
-      "status": "active",
-      "updated_at": "2026-12-29T13:30:00+08:00"
+      "status": "unknown",
+      "updated_at": "2026-12-29T13:50:00+08:00"
     },
     {
       "employee_id": "gemini",
       "name": "Gemini 网页版",
-      "plan": "Free",
+      "plan": "Google AI Pro (Paid)",
       "quota_type": "daily_requests",
-      "remaining": 42,
-      "total": 50,
-      "reset_at": "2026-12-30T00:00:00+08:00",
+      "remaining": null,
+      "total": null,
+      "reset_at": null,
       "expires_at": null,
-      "status": "active",
-      "updated_at": "2026-12-29T13:30:00+08:00"
+      "status": "unknown",
+      "updated_at": "2026-12-29T13:50:00+08:00"
     },
     {
       "employee_id": "workbuddy",
       "name": "WorkBuddy",
       "plan": "Free Points",
       "quota_type": "points",
-      "remaining": 0,
-      "total": 50,
-      "reset_at": "2026-12-30T00:00:00+08:00",
+      "remaining": null,
+      "total": null,
+      "reset_at": null,
       "expires_at": null,
-      "status": "exhausted",
-      "updated_at": "2026-12-29T13:30:00+08:00"
+      "status": "unknown",
+      "updated_at": "2026-12-29T13:50:00+08:00"
     },
     {
       "employee_id": "google_media",
       "name": "Google 影像官",
-      "plan": "AI Credits (Paid)",
-      "quota_type": "video_credits",
-      "remaining": 320,
-      "total": 1000,
+      "plan": "Google AI Pro (Paid)",
+      "quota_type": "generation_credits",
+      "remaining": null,
+      "total": null,
       "reset_at": null,
-      "expires_at": "2027-01-02T23:59:59+08:00",
-      "status": "expiring",
-      "updated_at": "2026-12-29T13:30:00+08:00"
+      "expires_at": null,
+      "status": "unknown",
+      "updated_at": "2026-12-29T13:50:00+08:00"
     }
   ]
 }

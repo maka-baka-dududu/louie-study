@@ -18,15 +18,15 @@ export const SAMPLE_QUOTAS_SEED={
  maintained_by:'Muse (eggy)',
  is_sample:true,
  routing_policy:DEFAULT_ROUTING_POLICY,
- updated_at:'2026-12-29T13:30:00+08:00',
+ updated_at:'2026-12-29T13:50:00+08:00',
  quotas:[
-  {employee_id:'muse',name:'Muse',plan:'Free / Coordinator',quota_type:'daily_orchestrations',remaining:82,total:100,reset_at:'2026-12-30T00:00:00+08:00',expires_at:null,status:'active',updated_at:'2026-12-29T13:30:00+08:00'},
-  {employee_id:'codex',name:'Codex',plan:'Plus (Paid)',quota_type:'weekly_tasks',remaining:14,total:100,reset_at:'2027-01-04T00:00:00+08:00',expires_at:null,status:'low',updated_at:'2026-12-29T13:30:00+08:00'},
-  {employee_id:'antigravity',name:'Antigravity',plan:'Pro (Paid)',quota_type:'pro_credits',remaining:640,total:1000,reset_at:'2027-01-01T00:00:00+08:00',expires_at:null,status:'active',updated_at:'2026-12-29T13:30:00+08:00'},
-  {employee_id:'trae',name:'Trae',plan:'Free',quota_type:'fast_requests',remaining:118,total:200,reset_at:'2027-01-01T00:00:00+08:00',expires_at:null,status:'active',updated_at:'2026-12-29T13:30:00+08:00'},
-  {employee_id:'gemini',name:'Gemini 网页版',plan:'Free',quota_type:'daily_requests',remaining:42,total:50,reset_at:'2026-12-30T00:00:00+08:00',expires_at:null,status:'active',updated_at:'2026-12-29T13:30:00+08:00'},
-  {employee_id:'workbuddy',name:'WorkBuddy',plan:'Free Points',quota_type:'points',remaining:0,total:50,reset_at:'2026-12-30T00:00:00+08:00',expires_at:null,status:'exhausted',updated_at:'2026-12-29T13:30:00+08:00'},
-  {employee_id:'google_media',name:'Google 影像官',plan:'AI Credits (Paid)',quota_type:'video_credits',remaining:320,total:1000,reset_at:null,expires_at:'2027-01-02T23:59:59+08:00',status:'expiring',updated_at:'2026-12-29T13:30:00+08:00'}
+  {employee_id:'muse',name:'Muse',plan:'Free / Coordinator',quota_type:'daily_requests',remaining:null,total:null,reset_at:null,expires_at:null,status:'unknown',updated_at:'2026-12-29T13:50:00+08:00'},
+  {employee_id:'codex',name:'Codex',plan:'Plus (Paid)',quota_type:'5h_window',remaining:null,total:null,reset_at:null,expires_at:null,status:'unknown',updated_at:'2026-12-29T13:50:00+08:00'},
+  {employee_id:'antigravity',name:'Antigravity',plan:'Google AI Pro (Paid)',quota_type:'weekly',remaining:null,total:null,reset_at:null,expires_at:null,status:'unknown',updated_at:'2026-12-29T13:50:00+08:00'},
+  {employee_id:'trae',name:'Trae',plan:'Free',quota_type:'points',remaining:null,total:null,reset_at:null,expires_at:null,status:'unknown',updated_at:'2026-12-29T13:50:00+08:00'},
+  {employee_id:'gemini',name:'Gemini 网页版',plan:'Google AI Pro (Paid)',quota_type:'daily_requests',remaining:null,total:null,reset_at:null,expires_at:null,status:'unknown',updated_at:'2026-12-29T13:50:00+08:00'},
+  {employee_id:'workbuddy',name:'WorkBuddy',plan:'Free Points',quota_type:'points',remaining:null,total:null,reset_at:null,expires_at:null,status:'unknown',updated_at:'2026-12-29T13:50:00+08:00'},
+  {employee_id:'google_media',name:'Google 影像官',plan:'Google AI Pro (Paid)',quota_type:'generation_credits',remaining:null,total:null,reset_at:null,expires_at:null,status:'unknown',updated_at:'2026-12-29T13:50:00+08:00'}
  ]
 };
 
@@ -36,27 +36,23 @@ export const SAMPLE_DAILY_SEED={
  is_sample:true,
  date:'2026-12-29',
  run_time:'10:36',
- updated_at:'2026-12-29T10:38:00+08:00',
- summary:'示例占位：已完成 Trae / WorkBuddy 每日积分巡检与可信免费额度检索，发现 Google 影像官付费积分 4 天后到期，建议复杂视觉任务优先消纳。',
+ updated_at:'2026-12-29T13:50:00+08:00',
+ summary:'初始占位：等待 Muse (eggy) 推送第一份真实每日巡检数据。已核对基础事实：Trae 每日签到 +50 积分、WorkBuddy 已登录待查、Gemini 网页版为 Google AI Pro。',
  boundaries:['不花钱','不绑卡','不改账号安全设置','不删除已有数据'],
  checkins:[
-  {platform:'Trae',action:'每日登录与免费快速请求巡检',reward:'+20 fast_requests（示例）',status:'done',time:'2026-12-29T10:36:12+08:00',note:'免费额度充足，适合承接简单前端改动'},
-  {platform:'WorkBuddy',action:'每日积分签到',reward:'待重新领取（当前余量 0，示例）',status:'pending',time:'2026-12-29T10:36:35+08:00',note:'今日额度已耗尽，待次日重置后恢复'}
+  {platform:'Trae',action:'每日积分签到',reward:'+50 积分',status:'done',time:null,note:'实际每日签到奖励为 +50 积分（待 eggy 实测数据覆盖）'},
+  {platform:'WorkBuddy',action:'账号状态与积分巡检',reward:'已登录，余量待查',status:'pending',time:null,note:'非已耗尽；等待 eggy 实测余量回传'}
  ],
- freebies:[
-  {platform:'Google AI Studio / Gemini',title:'Gemini 网页版每日免费额度（示例占位）',benefit:'每日免费高频问答与长文档总结，无需绑卡',url:'https://gemini.google.com/',claimed:true,expires_at:null,note:'简单调研、翻译、初稿优先走此免费通道'}
- ],
- expiring_alerts:[
-  {employee_id:'google_media',name:'Google 影像官',plan:'AI Credits (Paid)',remaining:320,total:1000,expires_at:'2027-01-02T23:59:59+08:00',note:'距离过期不足 7 天，有复杂视频/商业出图需求优先消纳'}
- ],
+ freebies:[],
+ expiring_alerts:[],
  tasks:[
-  {employee_id:'muse',name:'Muse',status:'orchestrating',current_task:'10:36 每日巡检与全员额度台账维护',cost_tier:'free',updated_at:'2026-12-29T10:38:00+08:00'},
-  {employee_id:'gemini',name:'Gemini 网页版',status:'idle',current_task:'待命 · 优先承接简单调研与文档整理（免费）',cost_tier:'free',updated_at:'2026-12-29T10:38:00+08:00'},
-  {employee_id:'trae',name:'Trae',status:'idle',current_task:'待命 · 优先承接轻量页面调整（免费）',cost_tier:'free',updated_at:'2026-12-29T10:38:00+08:00'},
-  {employee_id:'antigravity',name:'Antigravity',status:'working',current_task:'个人网站 3D AI 总部与额度模块迭代',cost_tier:'paid',updated_at:'2026-12-29T10:38:00+08:00'},
-  {employee_id:'codex',name:'Codex',status:'idle',current_task:'低余量保护中 · 仅复杂架构任务启用',cost_tier:'paid',updated_at:'2026-12-29T10:38:00+08:00'},
-  {employee_id:'workbuddy',name:'WorkBuddy',status:'exhausted',current_task:'今日积分已耗尽 · 暂停派单',cost_tier:'free',updated_at:'2026-12-29T10:38:00+08:00'},
-  {employee_id:'google_media',name:'Google 影像官',status:'idle',current_task:'积分 4 天后过期 · 待命承接复杂视频/视觉任务',cost_tier:'paid',updated_at:'2026-12-29T10:38:00+08:00'}
+  {employee_id:'muse',name:'Muse',status:'working',current_task:'统筹全员台账并与网站联调每日同步接口',cost_tier:'free',updated_at:'2026-12-29T13:50:00+08:00'},
+  {employee_id:'trae',name:'Trae',status:'idle',current_task:'待命 · 优先承接轻量任务（免费积分）',cost_tier:'free',updated_at:'2026-12-29T13:50:00+08:00'},
+  {employee_id:'workbuddy',name:'WorkBuddy',status:'unknown',current_task:'已登录 · 剩余积分待查',cost_tier:'free',updated_at:'2026-12-29T13:50:00+08:00'},
+  {employee_id:'gemini',name:'Gemini 网页版',status:'idle',current_task:'Google AI Pro · 待命承接复杂调研分析',cost_tier:'paid',updated_at:'2026-12-29T13:50:00+08:00'},
+  {employee_id:'antigravity',name:'Antigravity',status:'working',current_task:'个人网站 AI 总部额度与同步接口部署',cost_tier:'paid',updated_at:'2026-12-29T13:50:00+08:00'},
+  {employee_id:'codex',name:'Codex',status:'idle',current_task:'待命 · 复杂代码架构任务启用（额度待查）',cost_tier:'paid',updated_at:'2026-12-29T13:50:00+08:00'},
+  {employee_id:'google_media',name:'Google 影像官',status:'idle',current_task:'Google AI Pro 生成积分待查 · 待命视觉/视频创作',cost_tier:'paid',updated_at:'2026-12-29T13:50:00+08:00'}
  ],
  history:[]
 };
@@ -128,7 +124,7 @@ function deriveQuotaStatus(entry,nowMs=Date.now()){
   }
  }
  if(typeof tot==='number'&&tot>0&&rem/tot<=LOW_RATIO)return 'low';
- if(['active','low','expiring','exhausted','paused','unknown'].includes(explicit))return explicit;
+ if(['active','idle','low','expiring','exhausted','paused','unknown'].includes(explicit))return explicit;
  return 'active';
 }
 
@@ -210,7 +206,7 @@ export function normalizeDailyPayload(raw,existing=null){
   action:cleanText(c?.action,140),
   reward:cleanText(c?.reward,140),
   status:['done','pending','failed','skipped'].includes(cleanText(c?.status,20).toLowerCase())?cleanText(c.status,20).toLowerCase():'done',
-  time:cleanIso(c?.time)||updated_at,
+  time:c?.time===null||c?.time===''?null:cleanIso(c?.time),
   note:cleanText(c?.note,240)
  })):[];
 
@@ -234,17 +230,18 @@ export function normalizeDailyPayload(raw,existing=null){
   note:cleanText(a?.note,240)
  })).filter(a=>a.name):[];
 
- const validTaskStatus=new Set(['idle','working','orchestrating','reporting','paused','exhausted']);
+ const validTaskStatus=new Set(['idle','working','unknown','orchestrating','reporting','paused','exhausted']);
  const tasks=Array.isArray(raw.tasks)?raw.tasks.slice(0,24).map(t=>{
   const name=cleanText(t?.name,80);
   const eid=mapEmployeeId(t?.employee_id||t?.employeeId||t?.id,name);
   const st=cleanText(t?.status,24).toLowerCase();
+  const tier=cleanText(t?.cost_tier,16).toLowerCase();
   return {
    employee_id:eid||name,
    name:name||eid,
-   status:validTaskStatus.has(st)?st:'idle',
+   status:validTaskStatus.has(st)?st:'unknown',
    current_task:cleanText(t?.current_task||t?.task,200),
-   cost_tier:['free','paid'].includes(cleanText(t?.cost_tier,16).toLowerCase())?cleanText(t.cost_tier,16).toLowerCase():'free',
+   cost_tier:['free','paid','unknown'].includes(tier)?tier:'unknown',
    updated_at:cleanIso(t?.updated_at)||updated_at
   };
  }).filter(t=>t.employee_id):[];
@@ -438,7 +435,7 @@ export async function aiHqRoute(request,env,identity,path,H){
     const body=await H.readJSON(request,120000);
     const existing=await readQuotasDoc(env,H);
     const nowIsoStr=new Date().toISOString();
-    const updates=Array.isArray(body?.quotas)?body.quotas:[body];
+    const updates=Array.isArray(body)?body:(Array.isArray(body?.quotas)?body.quotas:[body]);
     const byKey=new Map(existing.quotas.map(q=>[(q.employee_id||q.name).toLowerCase(),q]));
     let changed=0;
     for(const item of updates.slice(0,40)){

@@ -134,14 +134,17 @@
     { id: 'idle', label: '待命值守', color: '#9aa3b2' }
   ];
   const QUOTA_TYPE_LABELS = {
-    daily_orchestrations: '每日统筹次数',
+    points: '积分',
+    weekly: '每周额度',
+    '5h_window': '5小时窗口',
     daily_requests: '每日请求',
+    generation_credits: '生成积分',
+    daily_orchestrations: '每日统筹次数',
     weekly_tasks: '每周任务额度',
     fast_requests: '快速请求',
     pro_credits: 'Pro 积分',
     video_credits: '视频/生图积分',
     monthly_credits: '月度积分',
-    points: '点数',
     tokens: 'Tokens',
     requests: '请求数'
   };
@@ -219,7 +222,7 @@
       countdown = '已过期';
     }
     const state = exhausted ? 'exhausted' : (low ? 'low' : (expiringSoon ? 'expiring' : (unknown ? 'unknown' : 'ok')));
-    const stateLabel = exhausted ? '已耗尽' : (low ? '低余量预警' : (expiringSoon ? '7天内过期' : (unknown ? '待查（不编数字）' : '额度健康')));
+    const stateLabel = exhausted ? '已耗尽' : (low ? '低余量预警' : (expiringSoon ? '7天内过期' : (unknown ? '待查（不编数字）' : (q.status === 'idle' ? '空闲待命' : '额度健康'))));
     return { total, remaining, pct, exhausted, unknown, low, expiringSoon, expired, paid, countdown, state, stateLabel };
   }
 
@@ -811,7 +814,7 @@
                 <span class="aihq-chk-st is-${esc(c.status || 'done')}">${c.status === 'done' ? '已领' : (c.status === 'pending' ? '待领' : (c.status === 'failed' ? '失败' : '跳过'))}</span>
               </div>
               <p>${esc(c.action)}${c.reward ? ' · <b>' + esc(c.reward) + '</b>' : ''}</p>
-              <small>${esc(fmtTime(c.time))}${c.note ? ' · ' + esc(c.note) : ''}</small>
+              <small>${c.time ? esc(fmtTime(c.time)) : '时间待补'}${c.note ? ' · ' + esc(c.note) : ''}</small>
             </div>
           `).join('') : '<p class="aihq-muted">今日暂无签到记录。</p>'}
         </div>
@@ -858,7 +861,7 @@
                   <button type="button" class="aihq-emp-jump" data-select-emp="${esc(t.employee_id)}">
                     <strong>${esc(t.name)}</strong>
                   </button>
-                  <span class="aihq-tier-pill ${t.cost_tier === 'paid' ? 'is-paid' : 'is-free'}">${t.cost_tier === 'paid' ? '付费' : '免费'}</span>
+                  <span class="aihq-tier-pill ${t.cost_tier === 'paid' ? 'is-paid' : (t.cost_tier === 'free' ? 'is-free' : 'is-unknown-tier')}">${t.cost_tier === 'paid' ? '付费' : (t.cost_tier === 'free' ? '免费' : '待查')}</span>
                   <span class="aihq-snap-task">${esc(t.current_task || t.status)}</span>
                 </div>
               `).join('')}
@@ -1118,7 +1121,7 @@
         </label>
         <label>状态（status，留 active 时按余量/到期自动判定）
           <select name="status">
-            ${['active', 'low', 'expiring', 'exhausted', 'unknown', 'unlimited'].map(s => `<option value="${s}" ${(q.status || 'active') === s ? 'selected' : ''}>${s}</option>`).join('')}
+            ${['active', 'idle', 'low', 'expiring', 'exhausted', 'unknown', 'unlimited'].map(s => `<option value="${s}" ${(q.status || 'active') === s ? 'selected' : ''}>${s}</option>`).join('')}
           </select>
         </label>
         <div class="actions" style="margin-top:14px">
