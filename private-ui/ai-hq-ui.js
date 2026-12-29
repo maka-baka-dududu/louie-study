@@ -191,6 +191,37 @@
   };
   let selectedDailyDate = '';
 
+  const QUOTA_STALE_MS = 2 * 60 * 60 * 1000;
+  let quotaRefresh = { status: 'idle', id: '', requestedAt: '', completedAt: '', message: '', timer: null, pollUntil: 0, baselineUpdatedAt: '' };
+
+  function quotaUpdatedMs(q) {
+    const t = Date.parse(q?.updated_at || '');
+    return Number.isFinite(t) ? t : NaN;
+  }
+  function isQuotaStale(q) {
+    const t = quotaUpdatedMs(q);
+    return !Number.isFinite(t) || (Date.now() - t > QUOTA_STALE_MS);
+  }
+  function quotaUpdatedText(q) {
+    return Number.isFinite(quotaUpdatedMs(q)) ? fmtTime(q.updated_at) : '时间未知';
+  }
+  function refreshBusy() {
+    return quotaRefresh.status === 'posting' || quotaRefresh.status === 'pending';
+  }
+  function refreshButtonLabel() {
+    if (refreshBusy()) return '刷新中…';
+    if (quotaRefresh.status === 'done' && quotaRefresh.completedAt) return `已更新 ${fmtTime(quotaRefresh.completedAt)}`;
+    return '更新额度';
+  }
+  function quotaRefreshStatusText() {
+    if (quotaRefresh.status === 'posting') return '正在提交刷新请求…';
+    if (quotaRefresh.status === 'pending') return '刷新中：已通知 Muse (eggy) 拉取最新额度，等待上报…';
+    if (quotaRefresh.status === 'done') return `已更新 · ${fmtTime(quotaRefresh.completedAt || nowIso())}`;
+    if (quotaRefresh.status === 'timeout') return '已登记刷新请求，等待 Muse (eggy) 上报；本次等待超时，保留上次数据与时间。';
+    if (quotaRefresh.status === 'error') return `刷新失败：${quotaRefresh.message || '网络异常'}；已保留上次数据与时间。`;
+    return '';
+  }
+
   function isPaidPlan(q) {
     const txt = ((q?.plan || '') + ' ' + (q?.quota_type || '')).toLowerCase();
     if (/free|免费|trial/.test(txt) && !/paid|付费|pro|plus|ultra|max|credit/.test(txt)) return false;
@@ -223,7 +254,7 @@
     }
     const state = exhausted ? 'exhausted' : (low ? 'low' : (expiringSoon ? 'expiring' : (unknown ? 'unknown' : 'ok')));
     const stateLabel = exhausted ? '已耗尽' : (low ? '低余量预警' : (expiringSoon ? '7天内过期' : (unknown ? '待查（不编数字）' : (q.status === 'idle' ? '空闲待命' : '额度健康'))));
-    return { total, remaining, pct, exhausted, unknown, low, expiringSoon, expired, paid, countdown, state, stateLabel };
+    return { total, remaining, pct, exhausted, unknown, low, expiringSoon, expired, paid, countdown, state, stateLabel, stale: isQuotaStale(q) };
   }
 
   function findDailyTask(emp) {
@@ -248,8 +279,40 @@
     }) || null;
   }
 
+  function applyAiHqState(qData, dData) {
+    quotasState = {
+      loading: false,
+      loaded: true,
+      error: '',
+      is_sample: qData.is_sample === true,
+      maintained_by: qData.maintained_by || 'Muse (eggy)',
+      updated_at: qData.updated_at || '',
+      routing_policy: qData.routing_policy || quotasState.routing_policy,
+      quotas: qData.quotas
+    };
+    if (dData && typeof dData === 'object') {
+      dailyState = {
+        loaded: true,
+        is_sample: dData.is_sample === true,
+        maintained_by: dData.maintained_by || 'Muse (eggy)',
+        date: dData.date || '',
+        run_time: dData.run_time || '10:36',
+        updated_at: dData.updated_at || '',
+        summary: dData.summary || '',
+        boundaries: Array.isArray(dData.boundaries) ? dData.boundaries : dailyState.boundaries,
+        checkins: Array.isArray(dData.checkins) ? dData.checkins : [],
+        freebies: Array.isArray(dData.freebies) ? dData.freebies : [],
+        expiring_alerts: Array.isArray(dData.expiring_alerts) ? dData.expiring_alerts : [],
+        tasks: Array.isArray(dData.tasks) ? dData.tasks : [],
+        history: Array.isArray(dData.history) ? dData.history : []
+      };
+      if (!selectedDailyDate) selectedDailyDate = dailyState.date;
+    }
+  }
+
   async function fetchQuotas(silent = false, floorOnly = false) {
     if (quotasState.loading) return;
+    const hadData = !!(quotasState.loaded && Array.isArray(quotasState.quotas) && quotasState.quotas.length);
     quotasState.loading = true;
     quotasState.error = '';
     if (!silent) renderInspector();
@@ -260,7 +323,7 @@
         const combo = await stateRes.json();
         qData = combo.quotas;
         dData = combo.daily;
-      } else {
+      } else if (!hadData) {
         const [qRes, dRes] = await Promise.all([
           fetch('/api/ai-hq/quotas', { cache: 'no-store', signal: AbortSignal.timeout(12000) })
             .then(r => r.ok ? r : fetch(assetUrl('/ai-hq-assets/quotas.json'), { cache: 'no-store' }))
@@ -272,41 +335,87 @@
         qData = qRes;
         dData = dRes;
       }
-      if (!qData || !Array.isArray(qData.quotas)) throw Error('额度数据暂未就绪');
-      quotasState = {
-        loading: false,
-        loaded: true,
-        error: '',
-        is_sample: qData.is_sample === true,
-        maintained_by: qData.maintained_by || 'Muse (eggy)',
-        updated_at: qData.updated_at || '',
-        routing_policy: qData.routing_policy || quotasState.routing_policy,
-        quotas: qData.quotas
-      };
-      if (dData && typeof dData === 'object') {
-        dailyState = {
-          loaded: true,
-          is_sample: dData.is_sample === true,
-          maintained_by: dData.maintained_by || 'Muse (eggy)',
-          date: dData.date || '',
-          run_time: dData.run_time || '10:36',
-          updated_at: dData.updated_at || '',
-          summary: dData.summary || '',
-          boundaries: Array.isArray(dData.boundaries) ? dData.boundaries : dailyState.boundaries,
-          checkins: Array.isArray(dData.checkins) ? dData.checkins : [],
-          freebies: Array.isArray(dData.freebies) ? dData.freebies : [],
-          expiring_alerts: Array.isArray(dData.expiring_alerts) ? dData.expiring_alerts : [],
-          tasks: Array.isArray(dData.tasks) ? dData.tasks : [],
-          history: Array.isArray(dData.history) ? dData.history : []
-        };
-        if (!selectedDailyDate) selectedDailyDate = dailyState.date;
-      }
+      if (!qData || !Array.isArray(qData.quotas)) throw Error(hadData ? '刷新失败，已保留上次数据与时间' : '额度数据暂未就绪');
+      applyAiHqState(qData, dData);
     } catch (err) {
       quotasState.loading = false;
-      quotasState.error = err.message || '额度与日报读取失败';
+      quotasState.error = hadData ? `${err.message || '刷新失败'}（已保留上次数据）` : (err.message || '额度与日报读取失败');
     }
     sync3D();
     if (!floorOnly) renderInspector();
+  }
+
+  async function triggerQuotaRefresh() {
+    if (refreshBusy()) return;
+    clearTimeout(quotaRefresh.timer);
+    quotaRefresh = { ...quotaRefresh, status: 'posting', id: '', requestedAt: '', completedAt: '', message: '', baselineUpdatedAt: quotasState.updated_at || '' };
+    renderInspector();
+    try {
+      const res = await fetch('/api/ai-hq/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(15000)
+      });
+      if (res.status === 401) { location.reload(); return; }
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw Error(data.error || '刷新请求失败');
+      quotaRefresh.status = 'pending';
+      quotaRefresh.id = data.refresh?.id || '';
+      quotaRefresh.requestedAt = data.refresh?.requested_at || nowIso();
+      quotaRefresh.pollUntil = Date.now() + 90000;
+      renderInspector();
+      scheduleQuotaPoll(1500);
+    } catch (err) {
+      quotaRefresh.status = 'error';
+      quotaRefresh.message = err?.name === 'TimeoutError' ? '请求超时' : (err?.message || '网络异常');
+      renderInspector();
+      window.toast?.('刷新请求失败，已保留上次数据与时间');
+    }
+  }
+
+  function scheduleQuotaPoll(delay = 3000) {
+    clearTimeout(quotaRefresh.timer);
+    if (quotaRefresh.status !== 'pending') return;
+    if (document.hidden) { quotaRefresh.timer = setTimeout(() => scheduleQuotaPoll(3000), 3000); return; }
+    quotaRefresh.timer = setTimeout(pollQuotaRefresh, delay);
+  }
+
+  async function pollQuotaRefresh() {
+    if (quotaRefresh.status !== 'pending') return;
+    if (Date.now() > quotaRefresh.pollUntil) {
+      quotaRefresh.status = 'timeout';
+      renderInspector();
+      window.toast?.('已登记刷新请求，等待 Muse (eggy) 上报');
+      return;
+    }
+    try {
+      const [rRes, sRes] = await Promise.all([
+        fetch('/api/ai-hq/refresh', { cache: 'no-store', signal: AbortSignal.timeout(12000) }).catch(() => null),
+        fetch('/api/ai-hq/state', { cache: 'no-store', signal: AbortSignal.timeout(12000) }).catch(() => null)
+      ]);
+      let rf = null;
+      if (rRes && rRes.ok) {
+        const rv = await rRes.json().catch(() => ({}));
+        rf = rv.refresh || null;
+      }
+      let sv = null;
+      if (sRes && sRes.ok) sv = await sRes.json().catch(() => null);
+      const doneByFlag = rf && rf.status === 'done' && (!quotaRefresh.id || rf.id === quotaRefresh.id);
+      const newUpdated = sv?.quotas?.updated_at || '';
+      const doneByData = !!sv && !!newUpdated && newUpdated !== quotaRefresh.baselineUpdatedAt;
+      if (sv && (doneByFlag || doneByData) && sv.quotas && Array.isArray(sv.quotas.quotas)) {
+        applyAiHqState(sv.quotas, sv.daily);
+        sync3D();
+        quotaRefresh.status = 'done';
+        quotaRefresh.completedAt = (doneByFlag ? (rf.completed_at || rf.updated_at) : newUpdated) || nowIso();
+        renderInspector();
+        window.toast?.('额度已更新 · ' + fmtTime(quotaRefresh.completedAt));
+        return;
+      }
+    } catch {}
+    scheduleQuotaPoll(3000);
   }
 
   async function saveQuotasToServer(payload, method = 'PATCH') {
@@ -517,10 +626,11 @@
         <div class="aihq-policy-foot">
           <span>维护方：${esc(quotasState.maintained_by || 'Muse')} · 更新于 ${esc(updatedLabel)}</span>
           <span class="aihq-policy-btns">
-            <button type="button" class="aihq-mini-btn" data-refresh-quotas ${quotasState.loading ? 'disabled' : ''}>${quotasState.loading ? '刷新中…' : '刷新'}</button>
+            <button type="button" class="aihq-refresh-main" data-refresh-quotas ${refreshBusy() ? 'disabled' : ''}>${esc(refreshButtonLabel())}</button>
             <button type="button" class="aihq-mini-btn" data-open-quotas-sync>Muse 写入</button>
           </span>
         </div>
+        <div class="aihq-refresh-status is-${quotaRefresh.status}" id="aihqRefreshStatus">${esc(quotaRefreshStatusText())}</div>
       </div>
     `;
   }
@@ -540,7 +650,7 @@
     }
     const typeLabel = QUOTA_TYPE_LABELS[q.quota_type] || q.quota_type || '额度';
     return `
-      <div class="aihq-qcard is-${qa.state}">
+      <div class="aihq-qcard is-${qa.state} ${qa.stale ? 'is-stale' : ''}">
         <div class="aihq-qcard-head">
           <div class="aihq-qcard-badges">
             <span class="aihq-tier-pill ${qa.paid ? 'is-paid' : 'is-free'}">${qa.paid ? '付费/积分' : '免费优先'}</span>
@@ -560,11 +670,12 @@
           ${qa.low ? '<span class="aihq-qbadge is-low">⚠ 余量不足 20% · 建议节省或改派免费员工</span>' : ''}
           ${qa.expiringSoon ? `<span class="aihq-qbadge is-expiring">⏳ ${esc(qa.countdown)}（${esc(fmtDate(q.expires_at))}）</span>` : ''}
           ${qa.unknown ? '<span class="aihq-qbadge is-unknown">？ 查无实时余量，如实标待查（不编数字）</span>' : ''}
+          ${qa.stale ? `<span class="aihq-qbadge is-stale">⏱ 可能过期 · ${Number.isFinite(quotaUpdatedMs(q)) ? '超2小时未更新' : '时间未知'}</span>` : ''}
         </div>
         <div class="aihq-qmeta">
           ${q.reset_at ? `<span>重置：${esc(fmtTime(q.reset_at))}</span>` : ''}
           ${q.expires_at && !qa.expiringSoon ? `<span>到期：${esc(fmtTime(q.expires_at))}</span>` : ''}
-          <span>更新：${esc(fmtTime(q.updated_at))}</span>
+          <span class="${qa.stale ? 'is-stale-text' : ''}">更新：${esc(quotaUpdatedText(q))}</span>
         </div>
       </div>
     `;
@@ -745,7 +856,7 @@
           ${rows.map(({ emp, q }) => {
             const qa = analyzeQuota(q);
             return `
-              <div class="aihq-qrow ${qa?.exhausted ? 'is-exhausted' : ''} ${qa?.low ? 'is-low' : ''} ${qa?.expiringSoon ? 'is-expiring' : ''}">
+              <div class="aihq-qrow ${qa?.exhausted ? 'is-exhausted' : ''} ${qa?.low ? 'is-low' : ''} ${qa?.expiringSoon ? 'is-expiring' : ''} ${qa?.stale ? 'is-stale' : ''}">
                 <div class="aihq-qrow-top">
                   <button type="button" class="aihq-emp-jump" data-select-emp="${esc(emp.id)}">
                     <i style="background:${esc(qa?.exhausted ? '#6b7280' : (emp.accent || '#f0c46c'))}"></i>
@@ -768,8 +879,9 @@
                     ${qa.low ? '<span class="aihq-qinline is-low">⚠ 低余量变红</span>' : ''}
                     ${qa.expiringSoon ? `<span class="aihq-qinline is-expiring">⏳ ${esc(qa.countdown)}</span>` : ''}
                     ${qa.unknown ? '<span class="aihq-qinline is-unknown">？ 待查</span>' : ''}
+                    ${qa.stale ? '<span class="aihq-qinline is-stale">⏱ 可能过期</span>' : ''}
                     ${q.reset_at ? `<span>重置 ${esc(fmtTime(q.reset_at))}</span>` : ''}
-                    <span>更新 ${esc(fmtTime(q.updated_at))}</span>
+                    <span class="${qa.stale ? 'is-stale-text' : ''}">更新 ${esc(quotaUpdatedText(q))}</span>
                   </div>
                 ` : '<p class="aihq-muted">等待 Muse (eggy) 写入该员工额度。</p>'}
               </div>
@@ -778,7 +890,7 @@
           ${extras.map(q => {
             const qa = analyzeQuota(q);
             return `
-              <div class="aihq-qrow ${qa?.exhausted ? 'is-exhausted' : ''}">
+              <div class="aihq-qrow ${qa?.exhausted ? 'is-exhausted' : ''} ${qa?.stale ? 'is-stale' : ''}">
                 <div class="aihq-qrow-top">
                   <strong>${esc(q.name)}</strong>
                   <span class="aihq-tier-pill ${qa?.paid ? 'is-paid' : 'is-free'}">${esc(q.plan)}</span>
@@ -788,7 +900,7 @@
                   <span class="aihq-qpct is-${qa.state}">${qa.pct === null ? '待查' : qa.pct + '%'}</span>
                 </div>
                 <div class="aihq-qbar-track"><span class="aihq-qbar-fill is-${qa.state}" style="width:${qa.pct === null ? 100 : qa.pct}%"></span></div>
-                <div class="aihq-qmeta"><span>更新 ${esc(fmtTime(q.updated_at))}</span></div>
+                <div class="aihq-qmeta">${qa?.stale ? '<span class="aihq-qinline is-stale">⏱ 可能过期</span>' : ''}<span class="${qa?.stale ? 'is-stale-text' : ''}">更新 ${esc(quotaUpdatedText(q))}</span></div>
               </div>
             `;
           }).join('')}
@@ -1562,7 +1674,7 @@
         return;
       }
 
-      if (btn.dataset.refreshQuotas !== undefined) { fetchQuotas(false); return; }
+      if (btn.dataset.refreshQuotas !== undefined) { void triggerQuotaRefresh(); return; }
       if (btn.dataset.openQuotasSync !== undefined) { openQuotasSyncModal(); return; }
       if (btn.dataset.editQuota) { openQuotaEditModal(btn.dataset.editQuota); return; }
 
@@ -1762,12 +1874,15 @@
               <strong id="aihqBrandTitle">${esc(co.companyName || 'Louie AI Corp')}</strong>
               <span class="aihq-hud-stats" id="aihqHudStats"></span>
             </div>
-            <div class="aihq-cam-bar" role="group" aria-label="视角切换">
-              <button type="button" class="${cameraMode === 'overview' ? 'is-active' : ''}" data-aihq-view="overview">全局俯瞰</button>
-              <button type="button" class="${cameraMode === 'patrol' ? 'is-active' : ''}" data-aihq-view="patrol">老板巡视</button>
-              <button type="button" class="${cameraMode === 'muse' ? 'is-active' : ''}" data-aihq-view="muse">Muse 中控</button>
-              <button type="button" data-aihq-view="fullscreen" title="全屏切换">全屏</button>
-              <a class="aihq-standalone-link" href="https://ai.louiehub.win/" target="_blank" rel="noopener noreferrer" title="打开独立全屏 PWA 应用">独立 App ↗</a>
+            <div class="aihq-hud-actions">
+              <button type="button" class="aihq-refresh-main aihq-refresh-hud" data-refresh-quotas ${refreshBusy() ? 'disabled' : ''} title="请求 Muse (eggy) 更新最新额度">${esc(refreshButtonLabel())}</button>
+              <div class="aihq-cam-bar" role="group" aria-label="视角切换">
+                <button type="button" class="${cameraMode === 'overview' ? 'is-active' : ''}" data-aihq-view="overview">全局俯瞰</button>
+                <button type="button" class="${cameraMode === 'patrol' ? 'is-active' : ''}" data-aihq-view="patrol">老板巡视</button>
+                <button type="button" class="${cameraMode === 'muse' ? 'is-active' : ''}" data-aihq-view="muse">Muse 中控</button>
+                <button type="button" data-aihq-view="fullscreen" title="全屏切换">全屏</button>
+                <a class="aihq-standalone-link" href="https://ai.louiehub.win/" target="_blank" rel="noopener noreferrer" title="打开独立全屏 PWA 应用">独立 App ↗</a>
+              </div>
             </div>
           </div>
 
@@ -1980,6 +2095,20 @@
     .aihq-mini-btn{min-height:25px;padding:2px 8px;border-radius:7px;border:1px solid #ffffff1c;background:#ffffff08;color:#d6d0c4;font-size:11px;cursor:pointer;white-space:nowrap}
     .aihq-mini-btn:hover:not(:disabled){border-color:#f0c46c66;color:#f5d58c}
     .aihq-mini-btn.is-danger:hover{border-color:#ef444488;color:#fca5a5}
+    .aihq-refresh-main{min-height:34px;padding:0 14px;border-radius:9px;border:1px solid #d9b264;background:linear-gradient(135deg,#e2be72,#bd9242);color:#17130d;font-size:12.5px;font-weight:700;cursor:pointer;white-space:nowrap}
+    .aihq-refresh-main:hover:not(:disabled){filter:brightness(1.07)}
+    .aihq-refresh-main:disabled{opacity:.6;cursor:wait;filter:grayscale(.25)}
+    .aihq-refresh-hud{min-height:32px;padding:0 12px;font-size:12px}
+    .aihq-hud-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+    .aihq-refresh-status{font-size:11px;color:#b8b1a3;line-height:1.45}
+    .aihq-refresh-status:empty{display:none}
+    .aihq-refresh-status.is-done{color:#6ee7b7}
+    .aihq-refresh-status.is-error,.aihq-refresh-status.is-timeout{color:#fbbf24}
+    .aihq-qcard.is-stale,.aihq-qrow.is-stale{opacity:.55;filter:grayscale(.8)}
+    .aihq-qcard.is-stale{border-color:#6b728055}
+    .aihq-qbadge.is-stale{background:#64748b2b;border:1px solid #94a3b855;color:#cbd5e1}
+    .aihq-qinline.is-stale{color:#94a3b8;font-weight:650}
+    .aihq-qmeta .is-stale-text{color:#94a3b8}
 
     .aihq-inspector{position:static;width:auto;display:flex;flex-direction:column;min-width:0;min-height:0;background:#14151b;border:1px solid #d6b26a22;border-radius:14px;overflow:hidden}
     .aihq-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:6px;background:#101116;border-bottom:1px solid #ffffff12;flex:none}
