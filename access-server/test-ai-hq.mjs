@@ -12,6 +12,8 @@ const stateCall=async(_env,path,body={})=>{
  if(path==='/ai-hq-quotas-put'){store.set('ai-hq-quotas',body.value);return json({ok:true})}
  if(path==='/ai-hq-daily-get')return json(store.get('ai-hq-daily')||null);
  if(path==='/ai-hq-daily-put'){store.set('ai-hq-daily',body.value);return json({ok:true})}
+ if(path==='/ai-hq-refresh-get')return json(store.get('ai-hq-refresh')||null);
+ if(path==='/ai-hq-refresh-put'){store.set('ai-hq-refresh',body.value);return json({ok:true})}
  return json({ok:true});
 };
 const H={json,fail,readJSON,stateCall};
@@ -36,8 +38,8 @@ assert.equal(visitorDocument(sampleDoc).data.personal.aiCompany,undefined,'visit
 assert.equal(lockedOwnerDocument(sampleDoc).data.personal.aiCompany.companyName,'Louie AI Corp','owner mode must preserve aiCompany');
 
 // 2. Authorization check: read role rejected on all endpoints + AI_HQ_SYNC_TOKEN isolation
-for(const ep of ['/api/ai-hq/orchestrate','/api/ai-hq/quotas','/api/ai-hq/daily','/api/ai-hq/sync','/api/ai-hq/state']){
- const r=await aiHqRoute(new Request('https://me.louiehub.win'+ep,{method:ep==='/api/ai-hq/state'?'GET':'POST',body:ep==='/api/ai-hq/state'?undefined:'{}'}),{},{role:'read'},ep,H);
+for(const ep of ['/api/ai-hq/orchestrate','/api/ai-hq/quotas','/api/ai-hq/daily','/api/ai-hq/sync','/api/ai-hq/state','/api/ai-hq/refresh']){
+ const r=await aiHqRoute(new Request('https://me.louiehub.win'+ep,{method:['/api/ai-hq/state','/api/ai-hq/refresh'].includes(ep)?'GET':'POST',body:['/api/ai-hq/state','/api/ai-hq/refresh'].includes(ep)?undefined:'{}'}),{},{role:'read'},ep,H);
  assert.equal(r.status,403,`${ep} must reject visitor read role`);
 }
 const syntheticToken='unit-test-aihq-token-0123456789abcdef';
@@ -119,6 +121,41 @@ assert.equal(stateRes.status,200);
 const combined=await stateRes.json();
 assert.equal(combined.daily.date,'2026-12-29');
 assert.equal(combined.daily.checkins.length,1);
+
+// 4b. Manual quota refresh request: GET idle -> POST pending (dedupe) -> sync marks done -> GET done
+const refreshIdle=await(await aiHqRoute(new Request('https://me.louiehub.win/api/ai-hq/refresh',{method:'GET'}),{},{role:'edit'},'/api/ai-hq/refresh',H)).json();
+assert.equal(refreshIdle.refresh.status,'idle');
+assert.equal(refreshIdle.refresh.pending,false);
+const refreshPostRes=await aiHqRoute(new Request('https://me.louiehub.win/api/ai-hq/refresh',{method:'POST',body:'{}'}),{},{role:'edit'},'/api/ai-hq/refresh',H);
+assert.equal(refreshPostRes.status,200);
+const refreshPost=await refreshPostRes.json();
+assert.equal(refreshPost.ok,true);
+assert.equal(refreshPost.refresh.status,'pending');
+assert.ok(refreshPost.refresh.id,'refresh request must have an id');
+const refreshDup=await(await aiHqRoute(new Request('https://me.louiehub.win/api/ai-hq/refresh',{method:'POST',body:'{}'}),{},{role:'edit'},'/api/ai-hq/refresh',H)).json();
+assert.equal(refreshDup.deduped,true,'second POST while pending must dedupe');
+assert.equal(refreshDup.refresh.id,refreshPost.refresh.id,'deduped request must keep the same id');
+const refreshGetPending=await(await aiHqRoute(new Request('https://me.louiehub.win/api/ai-hq/refresh',{method:'GET'}),{},{role:'edit'},'/api/ai-hq/refresh',H)).json();
+assert.equal(refreshGetPending.refresh.status,'pending');
+assert.equal(refreshGetPending.refresh.pending,true);
+const refreshSyncRes=await aiHqRoute(
+ new Request('https://me.louiehub.win/api/ai-hq/sync',{method:'PUT',body:JSON.stringify({quotas:[
+  {name:'Trae',plan:'Free',quota_type:'points',remaining:50,total:50,status:'active'},
+  {name:'Gemini 网页版',plan:'Google AI Pro (Paid)',quota_type:'daily_requests',remaining:40,total:50,status:'idle'},
+  {name:'WorkBuddy',plan:'Free Points',quota_type:'points',remaining:0,total:50,status:'exhausted'},
+  {name:'Google 影像官',plan:'Google AI Pro (Paid)',quota_type:'generation_credits',remaining:400,total:1000,status:'active'}
+ ]})}),
+ {},{role:'edit'},'/api/ai-hq/sync',H
+);
+assert.equal(refreshSyncRes.status,200);
+const refreshSync=await refreshSyncRes.json();
+assert.equal(refreshSync.refresh?.status,'done','sync with quotas must complete pending refresh');
+const refreshDone=await(await aiHqRoute(new Request('https://me.louiehub.win/api/ai-hq/refresh',{method:'GET'}),{},{role:'edit'},'/api/ai-hq/refresh',H)).json();
+assert.equal(refreshDone.refresh.status,'done');
+assert.equal(refreshDone.refresh.pending,false);
+assert.ok(refreshDone.refresh.completed_at,'completed refresh must carry completed_at');
+const refreshBadMethod=await aiHqRoute(new Request('https://me.louiehub.win/api/ai-hq/refresh',{method:'DELETE'}),{},{role:'edit'},'/api/ai-hq/refresh',H);
+assert.equal(refreshBadMethod.status,405);
 
 // 5. Muse dispatch orchestration + exhausted employee hard guardrail + costTier
 const realFetch=globalThis.fetch;

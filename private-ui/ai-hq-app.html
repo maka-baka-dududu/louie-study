@@ -68,6 +68,15 @@
     .hq-btn.is-on{background:#f0c46c26;border-color:#f0c46c60;color:#fae0a2}
     .hq-btn.is-gold{background:linear-gradient(135deg,#e3bf72,#ba8f3e);color:#17130d;border-color:#dfba6c;font-weight:650}
     .hq-btn.is-gold:hover{filter:brightness(1.07)}
+    .hq-btn.is-gold:disabled{opacity:.6;cursor:wait;filter:grayscale(.25)}
+    .hq-section.is-stale{opacity:.62;filter:grayscale(.75)}
+    .hq-task-row.is-stale{opacity:.55;filter:grayscale(.8)}
+    .hq-stale-tag{display:inline-flex;align-items:center;padding:2px 7px;border-radius:6px;font-size:10.5px;font-weight:650;background:#64748b2b;border:1px solid #94a3b855;color:#cbd5e1}
+    .hq-qtime{display:block;font-size:10.5px;color:#8f897d;margin-top:3px}
+    .hq-refresh-status{font-size:11px;color:#b8b1a3;line-height:1.45}
+    .hq-refresh-status:empty{display:none}
+    .hq-refresh-status.is-done{color:#6ee7b7}
+    .hq-refresh-status.is-error,.hq-refresh-status.is-timeout{color:#fbbf24}
 
     .hq-patrol-hint{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 54px);left:50%;transform:translateX(-50%);z-index:26;padding:5px 12px;border-radius:999px;background:#13141ad6;backdrop-filter:blur(10px);border:1px solid #f0c46c40;color:#f3d58e;font-size:11.5px;pointer-events:none;opacity:0;transition:opacity .25s}
     .hq-patrol-hint.is-show{opacity:1}
@@ -187,6 +196,7 @@
         <button type="button" class="hq-btn is-on" id="hqBtnOverview" data-mode="overview">全局俯瞰</button>
         <button type="button" class="hq-btn" id="hqBtnPatrol" data-mode="patrol">老板巡视</button>
         <button type="button" class="hq-btn" id="hqBtnDrawer">额度·日报</button>
+        <button type="button" class="hq-btn is-gold" id="hqBtnRefreshQuota" title="请求 Muse (eggy) 更新最新额度">更新额度</button>
         <button type="button" class="hq-btn is-gold" id="hqBtnInstall" hidden>安装 App</button>
       </div>
     </header>

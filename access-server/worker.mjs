@@ -73,6 +73,8 @@ export class AccessState{
   if(path==='/ai-hq-quotas-put'){await this.ctx.storage.put('ai-hq-quotas',body.value);return json({ok:true})}
   if(path==='/ai-hq-daily-get')return json(await this.ctx.storage.get('ai-hq-daily')||null);
   if(path==='/ai-hq-daily-put'){await this.ctx.storage.put('ai-hq-daily',body.value);return json({ok:true})}
+  if(path==='/ai-hq-refresh-get')return json(await this.ctx.storage.get('ai-hq-refresh')||null);
+  if(path==='/ai-hq-refresh-put'){await this.ctx.storage.put('ai-hq-refresh',body.value);return json({ok:true})}
  if(path==='/finance-rates-get')return json(await this.ctx.storage.get('finance-rates')||null);
   if(path==='/finance-rates-put'){await this.ctx.storage.put('finance-rates',body.value);return json({ok:true})}
   if(path==='/snapshot-cleanup-get')return json(await this.ctx.storage.get('snapshot-cleanup')||{enabled:false,lastRun:null});
@@ -276,7 +278,7 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.allSettled(
  }
  if(path==='/auth/logout'&&request.method==='POST'){const prior=await session(tokenFrom(request),env);if(prior?.role==='edit')await stateCall(env,'/private-grant-delete',{parent:prior.nonce});const r=json({ok:true},200,{'Set-Cookie':'__Host-louie=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0'});r.headers.append('Set-Cookie',privateLockCookie());return r}
  if(['/api/work/inquiry-inbox','/api/work/inquiry-trigger','/api/work/inquiry-apply','/api/work/followup-enrich','/api/work/attach-upload'].includes(path)&&request.headers.get('Authorization')?.startsWith('Bearer ')){if(!await verifySyncBearer(request,env))return fail('同步令牌无效',401);return await executeAPI(request,env,{role:'edit',nonce:'inquiry-sync',exp:Math.floor(Date.now()/1000)+60,version:env.AUTH_VERSION||'1'},path)}
- if(['/api/ai-hq/quotas','/api/ai-hq/daily','/api/ai-hq/sync','/api/ai-hq/state'].includes(path)&&request.headers.get('Authorization')?.startsWith('Bearer ')){if(!await verifyAiHqBearer(request,env))return fail('AI 总部同步令牌无效',401);return await executeAPI(request,env,{role:'edit',nonce:'ai-hq-sync',exp:Math.floor(Date.now()/1000)+60,version:env.AUTH_VERSION||'1'},path)}
+ if(['/api/ai-hq/quotas','/api/ai-hq/daily','/api/ai-hq/sync','/api/ai-hq/state','/api/ai-hq/refresh'].includes(path)&&request.headers.get('Authorization')?.startsWith('Bearer ')){if(!await verifyAiHqBearer(request,env))return fail('AI 总部同步令牌无效',401);return await executeAPI(request,env,{role:'edit',nonce:'ai-hq-sync',exp:Math.floor(Date.now()/1000)+60,version:env.AUTH_VERSION||'1'},path)}
 const identity=await session(tokenFrom(request),env);if(!identity)return ['/', '/private'].includes(path)?loginPage():fail('请先输入访客密码',401);
  const privateResult=await privateAuthRoute(request,env,identity,path,{stateCall,json,fail,readJSON});if(privateResult)return privateResult;
  if(path==='/private-recovery'&&identity.role!=='edit')return fail('请先进入个人模式',403);

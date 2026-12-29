@@ -322,6 +322,30 @@ async function readDailyDoc(env,H){
  return structuredClone(SAMPLE_DAILY_SEED);
 }
 
+const REFRESH_PENDING_MS=10*60*1000;
+
+async function readRefreshDoc(env,H){
+ try{
+  const stored=await(await H.stateCall(env,'/ai-hq-refresh-get')).json();
+  if(stored&&typeof stored==='object'&&stored.id&&typeof stored.status==='string')return stored;
+ }catch{}
+ return null;
+}
+
+async function writeRefreshDoc(env,H,value){
+ await H.stateCall(env,'/ai-hq-refresh-put',{value});
+}
+
+function refreshView(cur,nowMs){
+ if(!cur)return {status:'idle',pending:false,age_ms:0};
+ const reqMs=Date.parse(cur.requested_at||'');
+ return {
+  ...cur,
+  pending:cur.status==='pending'&&Number.isFinite(reqMs)&&nowMs-reqMs<REFRESH_PENDING_MS,
+  age_ms:Number.isFinite(reqMs)?Math.max(0,nowMs-reqMs):0
+ };
+}
+
 function validCustomProvider(cfg){
  if(!cfg||typeof cfg!=='object')return null;
  const baseUrl=cleanText(cfg.baseUrl,300).replace(/\/+$/,'');
@@ -393,6 +417,35 @@ function sanitizeRoster(raw){
 export async function aiHqRoute(request,env,identity,path,H){
  if(identity.role!=='edit')return H.fail('仅个人模式可操控 AI 总部',403);
 
+ // ---- Manual Quota Refresh Request (POST writes pending flag; GET reports status; sync marks done) ----
+ if(path==='/api/ai-hq/refresh'){
+  const now=Date.now(),nowIsoStr=new Date(now).toISOString();
+  if(request.method==='GET'){
+   const cur=await readRefreshDoc(env,H);
+   return H.json({refresh:refreshView(cur,now),server_time:nowIsoStr});
+  }
+  if(request.method==='POST'){
+   try{await H.readJSON(request,4096)}catch{}
+   const cur=await readRefreshDoc(env,H);
+   const view=refreshView(cur,now);
+   if(view.pending){
+    return H.json({ok:true,deduped:true,refresh:view,server_time:nowIsoStr});
+   }
+   const next={
+    id:typeof crypto.randomUUID==='function'?crypto.randomUUID():('r-'+now.toString(36)+'-'+Math.random().toString(36).slice(2,10)),
+    status:'pending',
+    requested_at:nowIsoStr,
+    requested_by:'louie',
+    completed_at:null,
+    updated_at:null,
+    note:''
+   };
+   await writeRefreshDoc(env,H,next);
+   return H.json({ok:true,refresh:refreshView(next,now),server_time:nowIsoStr});
+  }
+  return H.fail('仅支持 GET / POST',405);
+ }
+
  // ---- Combined State Read (1 request for UI bootstrap) ----
  if(path==='/api/ai-hq/state'){
   if(request.method!=='GET')return H.fail('请使用 GET',405);
@@ -414,6 +467,15 @@ export async function aiHqRoute(request,env,identity,path,H){
     await H.stateCall(env,'/ai-hq-quotas-put',{value:nextQ});
     result.quotas=nextQ;
     result.updated.push('quotas');
+    try{
+     const curRefresh=await readRefreshDoc(env,H);
+     if(curRefresh&&curRefresh.status==='pending'){
+      const doneAt=new Date().toISOString();
+      const doneRefresh={...curRefresh,status:'done',completed_at:doneAt,updated_at:nextQ.updated_at||doneAt};
+      await writeRefreshDoc(env,H,doneRefresh);
+      result.refresh=doneRefresh;
+     }
+    }catch{}
    }
    if(body?.daily||body?.tasks){
     const existingD=await readDailyDoc(env,H);
