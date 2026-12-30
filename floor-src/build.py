@@ -587,17 +587,17 @@ def build_all():
     import random
     rand = random.Random(352)
     palette = dict(
-        plaster='e4d7c1', ceiling='d0c5b6', tile='c7b79f', carpet='788582',
-        bronze='b18e5d', cacao='473128', moss='27493f', onyx='252725', flax='d4b994',
-        limestone='e2cfad', cove='ffdda2', saddle='b16d42', weave='738177',
-        shell='d8cdbc', ceramic='ece0cb', stone='d3c6ae', snow='ffffff',
-        ash='b3885f', oak='c69a70', walnut='825233', mesh='344843',
-        film='e2eeef', divider='73857b', alloy='82705c', aluminum='ac9982',
-        trim='413a31', graphite='424d53', slate='314453', ink='182126',
-        glass='abcdd6', lamp='fff9ed', down='fff5dd', sky='e2eef6', shadow='737c7f',
+        plaster='f9fafb', ceiling='f6f7fa', tile='e6e9ec', carpet='b5c1cd',
+        bronze='9eafbd', cacao='d6dee5', moss='718797', onyx='283d50', flax='e3e8ec',
+        limestone='f9fafb', cove='f4f8ff', saddle='eff3f7', weave='c8d2dc',
+        shell='f4f6f9', ceramic='ffffff', stone='e2e7ec', snow='ffffff',
+        ash='eceef1', oak='f6f5f1', walnut='ecf0f4', mesh='91a4b6',
+        film='eaf3fa', divider='d9e3ec', alloy='b0bdca', aluminum='bfccd4',
+        trim='667787', graphite='424d53', slate='314453', ink='182126',
+        glass='abcdd6', lamp='fcfdff', down='fafcff', sky='e2eef6', shadow='737c7f',
         fern='23563d', leaf='437644', spring='789844', olive='637e46',
         navy='304865', turquoise='3d8f87', sienna='b66950', memo='fae695', peach='f7b9ad',
-        soil='453933', paper='fafaf6', cup='e8ecee', textile='d7bb96', jade='36786d')
+        soil='453933', paper='fafaf6', cup='e8ecee', textile='eef1f5', jade='36786d')
     for name,h in palette.items():
         c=hex_rgb(h)
         rough=dict(alloy=.34,aluminum=.33,tile=.32,glass=.12,ceramic=.22,cup=.26,carpet=.94,mesh=.92,ceiling=.8)

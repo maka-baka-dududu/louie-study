@@ -20,7 +20,7 @@ function createStudioEnv(renderer) {
     m.lookAt(0, 0, 0);
     env.add(m);
   };
-  panel([4, 7, 5], [8, 5], 0xfff6e6, 2.6);
+  panel([4, 7, 5], [8, 5], 0xfffdf9, 2.6);
   panel([-6, 5, 4], [6, 4], 0xe0ecff, 2.5);
   panel([0, 6, -7], [9, 4], 0xfffbf1, 2.2);
   panel([0, -4, 0], [14, 14], 0xafafaa, 0.92);
@@ -161,20 +161,20 @@ function mount(container, options = {}) {
   controls.autoRotate = false;
   controls.autoRotateSpeed = 0.65;
 
-  // Warm ceiling bounce and cool daylight from the curtain wall
-  const hemi = new THREE.HemisphereLight(0xfff5e8, 0xe5ccb4, .89);
+  // Neutral ceiling bounce and cool daylight from the curtain wall
+  const hemi = new THREE.HemisphereLight(0xfffefc, 0xdbe5ee, .89);
   scene.add(hemi);
   const daylight = new THREE.DirectionalLight(0xe1eeff, .49);
   daylight.position.set(5,3,-3);
   scene.add(daylight);
-  const wash = new THREE.PointLight(0xffe6b6,1.42,4,1.8);
+  const wash = new THREE.PointLight(0xf6fbff,1.42,4,1.8);
   wash.position.set(0,2.68,-.93);
   scene.add(wash);
-  const libraryLight = new THREE.PointLight(0xffd9a0, 2.6, 5, 1.8);
+  const libraryLight = new THREE.PointLight(0xf9fbff, 2.6, 5, 1.8);
   libraryLight.position.set(2.68,2.52,-3.76);
   scene.add(libraryLight);
 
-  const keyLight = new THREE.DirectionalLight(0xffedcf, 1.61);
+  const keyLight = new THREE.DirectionalLight(0xfffaf4, 1.61);
   keyLight.position.set(-10, 9, 4.5);
   keyLight.castShadow = true;
   const shadowSize=container.clientWidth<820?1024:2048;
@@ -230,7 +230,27 @@ function mount(container, options = {}) {
     host.append(el);
     return el;
   }
-  let room = "office";
+  let room = "office", seated = false;
+  // The chair is a collision obstacle for walkers. Approach from its clear left side.
+  function sitDown() {
+    if (!model) return;
+    if (seated) return setMode("patrol");
+    goToRoom("desk");
+    seated = true;
+    eye.set(4.15, 1.285, -5.01);
+    yaw = Math.PI;
+    pitch = -.105;
+    move();
+  }
+  function standUp() {
+    if (!seated) return;
+    seated = false;
+    const [x,z,angle,tilt] = viewpoints.desk;
+    eye.set(x,1.65,z);
+    yaw = angle;
+    pitch = tilt;
+    move();
+  }
   function updateRoom(force = false) {
     const next = roomAt(eye.x,eye.z);
     if (!force && room === next) return;
@@ -240,6 +260,7 @@ function mount(container, options = {}) {
   }
   function goToRoom(id) {
     if (!Object.hasOwn(viewpoints, id)) return;
+    seated = false;
     const [x,z,angle,tilt] = viewpoints[id];
     eye.set(x,1.65,z);
     yaw = angle;
@@ -253,13 +274,20 @@ function mount(container, options = {}) {
   }
   function tools() {
     ui.replaceChildren();
+    container.toggleAttribute("data-seated",seated && mode === "patrol");
     if (focus || mode === "wall") {
       button("↩ 返回巡视", () => setMode("patrol"));
       if (focus && options.onDetails)
         button("员工详情", () => options.onDetails(focus));
       if (focus) button("监控墙", () => setMode("wall"));
     } else if (mode === "patrol" && room === "ceo") {
-      button("办公桌视角", () => goToRoom("desk"));
+      if (seated) {
+        button("起身", standUp).title = "回到办公桌旁 (Esc)";
+        if (options.onWatch) button("工位监控", () => options.onWatch());
+      } else {
+        button("坐下", sitDown).dataset.sit = "true";
+        button("办公桌视角", () => goToRoom("desk"));
+      }
 
     } else if (!options.onDetails)
       button("总裁室 · 监控墙", () => setMode("wall"));
@@ -380,26 +408,26 @@ function mount(container, options = {}) {
     const count=list.filter(e=>["working","orchestrating"].includes(e.status)).length;
     const reported=list.some(e=>["idle","reporting","paused","working","orchestrating","done"].includes(e.status));
     const label = list.some(e=>e.status==="offline") ? "同步中断" : count ? count+" 人上报工作中" : reported ? "暂无工作中上报" : "等待任务同步";
-    g.fillStyle="#102923"; g.fillRect(0,0,1280,720);
+    g.fillStyle="#172d44"; g.fillRect(0,0,1280,720);
     function text(str,x,y,size,color,maxWidth){
       g.fillStyle=color;
       g.font="600 "+size+"px system-ui";
       g.fillText(str,x,y,maxWidth);
     }
-    text("团队概览",58,97,62,"#fff3dc",540);
-    text(label,782,94,45,"#ddb97f",438);
-    g.fillStyle="#416258";g.fillRect(59,137,1162,2);
+    text("团队概览",58,97,62,"#f6faff",540);
+    text(label,782,94,45,"#b4d8ff",438);
+    g.fillStyle="#456789";g.fillRect(59,137,1162,2);
     const rows=Math.ceil(Math.min(8,list.length)/2);
     list.slice(0,8).forEach((e,i)=>{
       const x=63+Math.floor(i/rows)*598, y=233+i%rows*105;
       const meta=STATUS_META[e.status] || STATUS_META.unknown;
       g.fillStyle=meta.color;g.beginPath();g.arc(x+11,y-16,10,0,Math.PI*2);g.fill();
-      text(e.name,x+42,y,46,"#f0f3ea",319);
+      text(e.name,x+42,y,46,"#edf5ff",319);
       text(meta.label,x+383,y,41,meta.color,166);
     });
-    g.fillStyle="#1b433a";g.fillRect(0,600,1280,120);
-    text(list.length+" 个工位",62,678,42,"#e1c694",420);
-    text(options.onWatch?"点击查看工位监控":"点击查看监控墙",835,678,42,"#e1c694",385);
+    g.fillStyle="#214568";g.fillRect(0,600,1280,120);
+    text(list.length+" 个工位",62,678,42,"#d1e8ff",420);
+    text(options.onWatch?"点击查看工位监控":"点击查看监控墙",835,678,42,"#d1e8ff",385);
     summary.needsUpdate=true;
   }
   function rebuild() {
@@ -598,7 +626,10 @@ function mount(container, options = {}) {
   observer.observe(container);
   listen(window, "keydown", (e) => {
     if (feeds.length || e.target?.closest?.("input,textarea,[contenteditable]")) return;
-    if (e.code === "Escape" && (mode === "wall" || focus)) setMode("patrol");
+    if (e.code === "Escape") {
+      if (mode === "wall" || focus) return setMode("patrol");
+      if (seated && mode === "patrol") return standUp();
+    }
     if (mode === "patrol") {
       if (e.code.startsWith("Arrow")) e.preventDefault();
       keys.add(e.code);
@@ -644,6 +675,7 @@ function mount(container, options = {}) {
     });
     let obj = hit?.object;
     while (obj && !obj.userData.emp && !obj.userData.room) obj = obj.parent;
+    if (obj?.userData.room === "chair") return sitDown();
     if (obj?.userData.room === "watch") {
       if (options.onWatch) options.onWatch();
       else setMode("wall");
@@ -660,7 +692,7 @@ function mount(container, options = {}) {
     const step =
       (dt * (held("ShiftLeft", "ShiftRight") ? 4.3 : 2.65)) /
       Math.max(1, Math.hypot(f, s));
-    if (!f && !s) {
+    if (seated || (!f && !s)) {
       camera.position.copy(eye);
       camera.rotation.set(pitch, yaw, 0, "YXZ");
       return;
@@ -793,18 +825,18 @@ function mount(container, options = {}) {
       function plaque(primary, secondary, x,z,y,w,h, large=false) {
         const texture=surface(1024,384),g=texture.image.getContext("2d")
         if (!large) {
-          g.fillStyle="#252725";g.fillRect(0,0,1024,384)
-          g.fillStyle="#c49c65";g.fillRect(0,0,9,384)
+          g.fillStyle="#213649";g.fillRect(0,0,1024,384)
+          g.fillStyle="#7fbbff";g.fillRect(0,0,9,384)
         }
         g.textAlign="center"
-        g.fillStyle=large?"#42301c":"#fff0c8"
+        g.fillStyle=large?"#233951":"#fbfdff"
         g.shadowColor="#2d364444"
         g.shadowOffsetY=large?9:0
         g.shadowBlur=large?9:0
         g.font=large?"600 205px Helvetica Neue,Arial":"600 149px system-ui"
         g.fillText(primary,512,216,970)
         g.shadowBlur=0;g.shadowOffsetY=0
-        g.fillStyle=large?"#614f32":"#d4b983"
+        g.fillStyle=large?"#385673":"#bddefb"
         g.font=large?"600 48px Arial":"500 62px Arial"
         g.fillText(secondary,512,329,936)
         const badge=panel(w,h,x,y,z,model,texture)
@@ -813,7 +845,7 @@ function mount(container, options = {}) {
       }
       plaque("会 议 室","BOARDROOM",-2.23,-1.875,2.626,1.36,.36).userData.room = "meeting";
       plaque("总 裁 室","PRESIDENT",2.23,-1.875,2.626,1.36,.36).userData.room = "ceo";
-      model.getObjectByName("CEO").userData.room = "desk";
+      model.getObjectByName("CEO").userData.room = "chair";
       const consoleGroup = model.getObjectByName("Console");
       if (consoleGroup) {
         const deskPanel = panel(.872,.491,4.152,1.209,-3.853,consoleGroup,summary);

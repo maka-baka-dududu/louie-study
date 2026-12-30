@@ -38,7 +38,7 @@ function grain(rnd,style){
       }
     }
     if(wood){
-      g.fillStyle='#6c543633'
+      g.fillStyle='#66788724'
       for(let i=0;i<512;i+=64)g.fillRect(0,i,512,1)
     }
   })
@@ -171,11 +171,11 @@ export function furnish(model){
     }
     if(['leaf','olive','spring','fern'].includes(name))mat.side=THREE.DoubleSide
     if(name==='lamp'||name==='down'){
-      mat.emissive.set(name==='lamp'?0xfff7e8:0xffebc8)
+      mat.emissive.set(name==='lamp'?0xfffdf8:0xf2f8ff)
       mat.emissiveIntensity=1.45
       mat.toneMapped=false
     }
-    if(name==='cove'){mat.emissive.set(0xffc375);mat.emissiveIntensity=1.6;mat.toneMapped=false}
+    if(name==='cove'){mat.emissive.set(0xe5f2ff);mat.emissiveIntensity=1.6;mat.toneMapped=false}
     if(name==='tile'||name==='ceiling')luminousFinish(mat,name==='tile')
     if(!finishes[name])return
     const [style,scale]=finishes[name]

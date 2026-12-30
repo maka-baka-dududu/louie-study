@@ -282,7 +282,7 @@
       const pending = empDirectiveTasks(emp.id).find(x => x.task.status !== 'done');
       const task = dt?.current_task || (pending ? '派单 · ' + pending.task.title : '暂无任务上报');
       const history = ['offline','stale','unknown'].includes(st) && dt?.current_task;
-      data.innerHTML = `<span class="watch-name"><b>${esc(emp.name)}</b><em style="color:${info.color}">● ${info.label}${dt?.progress != null && isActive(st) ? ' · ' + esc(dt.progress) + '%' : ''}</em></span>
+      data.innerHTML = `<span class="watch-name"><b>${esc(emp.name)}</b><em style="color:color-mix(in srgb, ${info.color} 46%, #142c41)">● ${info.label}${dt?.progress != null && isActive(st) ? ' · ' + esc(dt.progress) + '%' : ''}</em></span>
         <span class="watch-line">${history ? '上次 · ' : ''}${esc(task)}</span>
         <span class="watch-foot"><span>${esc(emp.shortRole || emp.role)}</span><time>${stamp ? esc(fmtTime(stamp)) : '未上报时间'}</time></span>`;
       tile.onclick = () => {
@@ -539,7 +539,7 @@
             ${q.reset_at ? `<span>重置：${esc(fmtTime(q.reset_at))}</span>` : ''}
             <span>更新：${esc(quotaUpdatedText(q))}</span>
           </div>
-        ` : '<p class="hq-doing" style="color:#9b9486">暂无实测数据，等待 Muse (eggy) 同步。</p>'}
+        ` : '<p class="hq-doing" style="color:#5d6b7b">暂无实测数据，等待 Muse (eggy) 同步。</p>'}
       </div>
 
       <div class="hq-actions-row">
@@ -577,7 +577,7 @@
           <span class="hq-badge is-free">简单任务 → 免费额度优先</span>
           <span class="hq-badge is-paid">复杂任务 → 付费/积分</span>
         </div>
-        <p class="hq-doing" style="font-size:12px;color:#cfc8ba">${esc(quotasDoc.routing_policy?.summary || '')}</p>
+        <p class="hq-doing" style="font-size:12px;color:#485d71">${esc(quotasDoc.routing_policy?.summary || '')}</p>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           <button type="button" class="hq-btn is-gold" id="hqRefreshState" ${refreshBusy() ? 'disabled' : ''} title="请求 Muse (eggy) 更新最新额度">${esc(refreshButtonLabel())}</button>
           <a class="hq-link" href="https://me.louiehub.win/" target="_blank" rel="noopener noreferrer">回到完整个人站 ↗</a>
@@ -593,11 +593,11 @@
             <div class="hq-task-row ${qa?.stale ? 'is-stale' : ''}" style="cursor:pointer;${qa?.exhausted ? 'opacity:.58;filter:grayscale(.9)' : ''}" data-drawer-fly="${esc(emp.id)}">
               <div style="flex:1;min-width:0">
                 <div style="display:flex;justify-content:space-between;gap:6px">
-                  <strong>${esc(emp.name)} <small style="font-weight:400;color:#9b9486">${esc(q?.plan || '待查')}</small></strong>
-                  <span style="font-size:11px;color:${qa?.low ? '#f87171' : (qa?.expiringSoon ? '#fbbf24' : '#cbd5e1')}">${qa ? (qa.remaining === null ? '待查' : `${qa.remaining}/${qa.total}`) : '待查'}</span>
+                  <strong>${esc(emp.name)} <small style="font-weight:400;color:#5d6b7b">${esc(q?.plan || '待查')}</small></strong>
+                  <span style="font-size:11px;color:${qa?.low ? '#b72c37' : (qa?.expiringSoon ? '#925105' : '#334c65')}">${qa ? (qa.remaining === null ? '待查' : `${qa.remaining}/${qa.total}`) : '待查'}</span>
                 </div>
                 <div class="hq-bar-track" style="margin-top:5px"><span class="hq-bar-fill is-${qa?.state || 'unknown'}" style="width:${qa ? (qa.pct === null ? 100 : qa.pct) : 100}%"></span></div>
-                ${qa?.expiringSoon ? `<small style="color:#fbbf24">⏳ ${esc(qa.countdown)}</small>` : ''}
+                ${qa?.expiringSoon ? `<small style="color:#925105">⏳ ${esc(qa.countdown)}</small>` : ''}
                 <span class="hq-qtime">更新：${esc(q ? quotaUpdatedText(q) : '待查')}${qa?.stale ? ' · ⏱ 可能过期' : ''}</span>
               </div>
             </div>
