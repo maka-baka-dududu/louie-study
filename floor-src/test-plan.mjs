@@ -1,5 +1,11 @@
 import assert from "node:assert/strict";
-import {blocked, roomAt, viewpoints} from "./plan.mjs";
+import {blocked, nearChiefChair, roomAt, viewpoints} from "./plan.mjs";
+
+assert.equal(nearChiefChair(...viewpoints.ceo), false);
+assert.equal(nearChiefChair(...viewpoints.desk), true);
+assert.equal(nearChiefChair(4.15, -4.1), false);
+assert.equal(nearChiefChair(4.82, -5.08), true);
+assert.deepEqual([3.1, 3.45, 3.1].map(x => nearChiefChair(x, -5.19)), [false, true, false]);
 
 const seats = new Map();
 for (const [i,x] of [-5.1,-1.95,1.95,5.1,-5.1,-1.95,1.95].entries()) {

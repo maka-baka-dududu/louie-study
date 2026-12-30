@@ -6,6 +6,13 @@ export const viewpoints = {
   desk: [3.53, -5.19, Math.PI + .39, -.285],
 };
 
+export const chiefChair = { x: 4.15, z: -5.01 };
+
+export function nearChiefChair(x, z) {
+  // Only the chair side of the desk is accessible.
+  return z <= -4.6 && Math.hypot(x - chiefChair.x, z - chiefChair.z) <= 1;
+}
+
 export function roomAt(x, z) {
   return z >= -2 ? 'office' : x > 0 ? 'ceo' : 'meeting';
 }

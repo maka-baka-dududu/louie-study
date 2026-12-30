@@ -1,4 +1,4 @@
-import { blocked, roomAt, viewpoints } from "./plan.mjs";
+import { blocked, chiefChair, nearChiefChair, roomAt, viewpoints } from "./plan.mjs";
 import {furnish} from "./interior.mjs";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -230,14 +230,15 @@ function mount(container, options = {}) {
     host.append(el);
     return el;
   }
-  let room = "office", seated = false;
+  let room = "office", seated = false, sitAvailable = false;
+  function canSit() {
+    return !!model && !tween && mode === "patrol" && !focus && !seated && nearChiefChair(eye.x, eye.z);
+  }
   // The chair is a collision obstacle for walkers. Approach from its clear left side.
   function sitDown() {
-    if (!model) return;
-    if (seated) return setMode("patrol");
-    goToRoom("desk");
+    if (!canSit()) return;
     seated = true;
-    eye.set(4.15, 1.285, -5.01);
+    eye.set(chiefChair.x, 1.285, chiefChair.z);
     yaw = Math.PI;
     pitch = -.105;
     move();
@@ -253,7 +254,10 @@ function mount(container, options = {}) {
   }
   function updateRoom(force = false) {
     const next = roomAt(eye.x,eye.z);
-    if (!force && room === next) return;
+    if (!force && room === next) {
+      if (sitAvailable !== canSit()) tools();
+      return;
+    }
     room = next;
     options.onRoomChange?.(room);
     tools();
@@ -273,22 +277,17 @@ function mount(container, options = {}) {
     updateRoom(true);
   }
   function tools() {
+    sitAvailable = canSit();
     ui.replaceChildren();
     container.toggleAttribute("data-seated",seated && mode === "patrol");
-    if (focus || mode === "wall") {
+    if (mode !== "patrol") {
       button("↩ 返回巡视", () => setMode("patrol"));
       if (focus && options.onDetails)
         button("员工详情", () => options.onDetails(focus));
-      if (focus) button("监控墙", () => setMode("wall"));
-    } else if (mode === "patrol" && room === "ceo") {
-      if (seated) {
-        button("起身", standUp).title = "回到办公桌旁 (Esc)";
-        if (options.onWatch) button("工位监控", () => options.onWatch());
-      } else {
-        button("坐下", sitDown).dataset.sit = "true";
-        button("办公桌视角", () => goToRoom("desk"));
-      }
-
+    } else if (seated) {
+      button("起身", standUp).title = "回到办公桌旁 (Esc)";
+    } else if (sitAvailable) {
+      button("坐下", sitDown).dataset.sit = "true";
     } else if (!options.onDetails)
       button("总裁室 · 监控墙", () => setMode("wall"));
   }
@@ -627,7 +626,7 @@ function mount(container, options = {}) {
   listen(window, "keydown", (e) => {
     if (feeds.length || e.target?.closest?.("input,textarea,[contenteditable]")) return;
     if (e.code === "Escape") {
-      if (mode === "wall" || focus) return setMode("patrol");
+      if (mode !== "patrol") return setMode("patrol");
       if (seated && mode === "patrol") return standUp();
     }
     if (mode === "patrol") {
@@ -743,7 +742,10 @@ function mount(container, options = {}) {
       camera.position.lerpVectors(tween.p, tween.end, v);
       controls.target.lerpVectors(tween.t, tween.target, v);
       camera.lookAt(controls.target);
-      if (u >= 1) tween = null;
+      if (u >= 1) {
+        tween = null;
+        if (sitAvailable !== canSit()) tools();
+      }
     } else if (mode === "overview") controls.update();
     else if (mode === "patrol") walk(dt);
     camera.updateMatrixWorld();

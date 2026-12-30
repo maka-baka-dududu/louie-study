@@ -162,7 +162,7 @@
     button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
     #hqApp,.aihq-loader{background:var(--pine);color:var(--paper)}
     .hq-topbar{position:fixed;z-index:33;top:max(var(--edge),env(safe-area-inset-top));left:max(var(--edge),env(safe-area-inset-left));right:max(var(--edge),env(safe-area-inset-right));display:grid;grid-template-columns:1fr auto 1fr;align-items:start;pointer-events:none}
-    .hud,.hq-cmdbar,.hq-card,.hq-dpad button,.hq-patrol-hint,.hq-hide,.hq-scene-actions button{
+    .hud,.hq-cmdbar,.hq-card,.hq-dpad button,.hq-hide,.hq-scene-actions button{
       color:var(--paper);background:var(--glass);border:1px solid #c6d4e3bc;border-radius:15px;
       backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);box-shadow:0 4px 16px #07171222,0 1px 3px #07171225}
     .hud{pointer-events:auto;display:flex;align-items:center;padding:5px;gap:3px}
@@ -176,32 +176,32 @@
     .hud button:is(.is-on,[aria-current=location],[aria-expanded=true]),.hq-btn.is-gold,.hq-dpad button:active{background:var(--brass);color:white;font-weight:650}
     :is(.hud,.hq-hide,.watch) svg{width:18px;height:18px;pointer-events:none;flex:none}
     .hq-controls{justify-self:end;position:relative}
-    #hqWatch svg{color:var(--brass)}
-    .hq-controls .hq-jump-strip{position:absolute;top:calc(100% + 8px);right:0;display:grid;width:min(290px,92vw);padding:7px;max-height:calc(100dvh - 160px);overflow:auto;background:#102824f5}
+    .hq-controls .hq-jump-strip{position:absolute;top:calc(100% + 8px);right:0;display:grid;width:min(290px,92vw);padding:7px;max-height:calc(100dvh - 160px);overflow:auto;background:#fff;color:var(--paper);overscroll-behavior:contain}
     .hq-jump-strip button{justify-content:start;height:44px;font-size:14px;gap:10px}
     .hq-jump-strip button span:nth-child(2){white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .hq-jump-strip small{margin-left:auto;flex:none;color:var(--muted)}
-    .hq-jump-strip .is-active{background:#ffffff15}
+    .hq-jump-strip button:focus-visible{outline:2px solid var(--brass);outline-offset:-2px}
+    .hq-controls #hqMorePanel{width:min(212px,92vw)}
+    #hqMorePanel button{justify-content:flex-start}
+    #hqMorePanel svg{color:var(--brass)}
+    #hqMorePanel .is-on svg{color:inherit}
     .hq-dot{width:7px;height:7px;border-radius:50%;flex:none}
-    .hq-dock{position:fixed;z-index:31;bottom:var(--base);left:50%;transform:translateX(-50%)}
-    .hq-dock button{font-size:13px;padding:0 13px}
-    .hq-dock svg{color:var(--brass)}
-    .hq-dock :is(.is-on,[aria-expanded=true]) svg{color:inherit}
-    .hq-cmdwrap{bottom:calc(var(--base) + 62px);width:min(520px,calc(100% - 24px));z-index:35}
+    .hq-cmdwrap{bottom:var(--base);width:min(520px,calc(100% - 24px));z-index:35}
     .hq-cmdbar{background:var(--glass)}
     .hq-cmdbar input::placeholder{color:#637990}
     .hq-cmdbar:focus-within{border-color:var(--brass)}
     .hq-cmd-tag{background:none;border:none;font-size:13px;color:var(--brass)}
-    .hq-patrol-hint{position:fixed;bottom:var(--base);left:var(--edge);padding:8px 14px;pointer-events:none;display:none;gap:14px;align-items:center;height:44px;font-size:12px;color:var(--muted)}
+    .hq-patrol-hint{margin:4px 8px 0;border-top:1px solid var(--line);padding:12px 4px 5px;display:none;gap:12px;font-size:12px;color:var(--muted)}
     .hq-patrol-hint.is-show{display:flex}
     .hq-patrol-hint b{letter-spacing:.12em;color:var(--brass)}
     .hq-hide{position:fixed;bottom:var(--base);right:var(--edge);height:44px;z-index:32;font-size:13px}
-    .no-ui :is(.hq-topbar,.hq-cmdwrap,.hq-patrol-hint,.hq-dock,.hq-card){display:none}
-    .no-ui .hq-hide{opacity:.48}
+    .no-ui :is(.hq-topbar,.hq-cmdwrap,.hq-patrol-hint,.hq-card){display:none}
+    .hq-hide{display:none}
+    .no-ui .hq-hide{display:flex;opacity:.85}
     .no-ui .hq-hide:is(:hover,:focus){opacity:1}
-    .hq-dpad{grid-template-rows:repeat(2,46px);grid-template-columns:repeat(3,46px);left:var(--edge);bottom:calc(var(--base) + 64px)}
+    .hq-dpad{grid-template-rows:repeat(2,46px);grid-template-columns:repeat(3,46px);left:var(--edge);bottom:var(--base)}
     .hq-dpad button{font-size:20px}
-    .hq-scene-actions{bottom:calc(var(--base) + 66px)!important}
+    .hq-scene-actions{bottom:var(--base)!important}
     .hq-scene-actions button{background:var(--glass)!important;color:var(--paper)!important;border:1px solid var(--line)!important}
 
     .no-ui .hq-scene-actions{display:none!important}
@@ -230,7 +230,6 @@
     .hq-qtime,.hq-task-row small{color:var(--muted)}
     .hq-toast{top:calc(max(var(--edge),env(safe-area-inset-top)) + 64px)}
     @media(max-width:1160px){
-      .hq-patrol-hint .click-hint{display:none}
       .hq-brand-meta{max-width:162px}
     }
     @media(max-width:940px){
@@ -256,22 +255,16 @@
       .hq-controls button{gap:6px}
       .hq-rooms button{min-width:76px}
       .hq-topbar .hq-controls .hq-jump-strip{top:calc(100% + 6px)}
-      #hqApp:has(.hq-card.is-open) :is(.hq-dock,.hq-scene-actions){display:none!important}
+      #hqApp:has(.hq-card.is-open) .hq-scene-actions{display:none!important}
       #hqApp:has(.hq-dpad.is-show) .hq-scene-actions{
-        left:auto!important;right:var(--edge);bottom:calc(var(--base) + 116px)!important;
+        left:auto!important;right:var(--edge);bottom:var(--base)!important;
         transform:none!important;flex-direction:column;align-items:stretch
       }
       #hqApp:has(.hq-dpad.is-show) .hq-scene-actions button{min-width:108px;min-height:44px}
       .hq-card .hq-card-head{padding-right:46px}
       .hq-card .hq-avatar{width:34px;height:34px}
       .hq-card .hq-close{width:38px;height:38px}
-      .hq-controls .hq-jump-strip{z-index:3}
-      .hq-dock{max-width:calc(100% - 16px);overflow-x:auto;scrollbar-width:none}
-      .hq-dock button{flex:none;padding:0 10px}
-      .hq-dock svg{display:none}
-      .hq-hide{bottom:calc(var(--base) + 64px)}
-      .no-ui .hq-hide{bottom:var(--base)}
-      .hq-controls .hq-jump-strip{max-height:calc(100dvh - 110px)}
+      .hq-controls .hq-jump-strip{z-index:3;max-height:calc(100dvh - 110px)}
       .hq-cmd-tag{display:none}
       .hq-cmdbar input,.hq-chat-input-row input{font-size:16px}
       .hq-card{top:auto;bottom:var(--base);right:var(--edge);left:var(--edge);width:auto;max-height:min(36dvh,calc(100dvh - 142px))}
@@ -280,7 +273,7 @@
       .hq-card-title h2{font-size:16px}
       .hq-toast{top:115px;width:max-content;max-width:90vw}
     }
-    @media(max-width:370px){.hq-controls svg{display:none}.hq-dock button{padding:0 8px}}
+    @media(max-width:370px){.hq-controls svg{display:none}}
     @media(pointer:coarse){.hq-patrol-hint.is-show{display:none}}
     @media(max-height:520px){
       :root{--edge:6px}
@@ -290,7 +283,7 @@
       .hq-controls button,.hq-rooms button{padding:0 8px;min-width:0}
       .hq-controls svg{display:none}
       .hq-patrol-hint.is-show{display:none}
-      .hq-dpad{bottom:calc(var(--base) + 52px)}
+      .hq-dpad{bottom:var(--base)}
       .hq-hide{bottom:calc(var(--base) + 58px)}
     }
     @media(max-width:390px) and (max-height:520px){
@@ -381,18 +374,25 @@
         <button type="button" id="hqCeo" data-room="ceo" title="进入总裁办公室"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 21h16M6 21V4h12v17M9 4v17m5-9h1"/></svg>总裁室</button>
       </nav>
       <div class="hud hq-controls">
-        <button type="button" id="hqWatch" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 4h18v16H3zM3 12h18M12 4v16"/></svg>工位监控</button>
         <button type="button" id="hqTeam" aria-controls="hqJumpStrip" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M14 20v-2a5 5 0 0 0-5-5H7a5 5 0 0 0-5 5v2M8 10a3.5 3.5 0 1 0 0-7 3.5 3.5 0 1 0 0 7M16 4a3 3 0 0 1 0 6m1 4a5 5 0 0 1 5 5"/></svg>员工</button>
         <nav hidden class="hud hq-jump-strip" id="hqJumpStrip" aria-label="直达员工工位"></nav>
+        <button type="button" id="hqMore" aria-controls="hqMorePanel" aria-expanded="false"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>更多</button>
+        <nav hidden class="hud hq-jump-strip" id="hqMorePanel" aria-label="更多操作">
+          <button type="button" id="hqDesk" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M2 10h20M5 10v10m14-10v10M8 10V4h8v6"/></svg>到桌旁</button>
+          <button type="button" id="hqWatch" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 4h18v16H3zM3 12h18M12 4v16"/></svg>工位监控</button>
+          <button type="button" id="hqDispatch" aria-controls="hqCmdForm" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 10l18-7-7 18-3-8zM11 13 21 3"/></svg>派单</button>
+          <button type="button" id="hqBtnDrawer" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 4h16v16H4zM8 15v-3m4 3V8m4 7v-5"/></svg>额度日报</button>
+          <button type="button" id="hqBtnOverview" data-mode="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 9l10-6 10 6-10 6zM2 15l10 6 10-6"/></svg>全局俯瞰</button>
+          <button type="button" id="hqWall" data-mode="wall"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 4h20v13H2zM8 21h8m-4 0v-4"/></svg>监控墙</button>
+          <button type="button" id="hqHide" aria-pressed="false" title="切换沉浸模式 (H)">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg>
+            <span>沉浸巡视</span>
+          </button>
+          <button type="button" id="hqBtnInstall" hidden>安装 App</button>
+          <div class="hq-patrol-hint" id="hqPatrolHint"><span><b>WASD</b> 移动</span><span>拖动环顾</span></div>
+        </nav>
       </div>
     </header>
-    <nav class="hud hq-dock" aria-label="巡视工具">
-      <button type="button" id="hqBtnOverview" data-mode="overview"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 9l10-6 10 6-10 6zM2 15l10 6 10-6"/></svg>全局俯瞰</button>
-      <button type="button" id="hqWall" data-mode="wall"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M2 4h20v13H2zM8 21h8m-4 0v-4"/></svg>监控墙</button>
-      <button type="button" id="hqBtnDrawer" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M4 4h16v16H4zM8 15v-3m4 3V8m4 7v-5"/></svg>额度日报</button>
-      <button type="button" id="hqDispatch" aria-controls="hqCmdForm" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M3 10l18-7-7 18-3-8zM11 13 21 3"/></svg>派单</button>
-      <button type="button" id="hqBtnInstall" hidden>安装 App</button>
-    </nav>
 
     <dialog class="watch" id="watchBoard" aria-labelledby="watchTitle">
       <div class="watch-shell">
@@ -404,12 +404,8 @@
         <p class="watch-note">3D 工位视角 · 点击查看员工详情。状态依据任务上报，超过 2 小时标为过期。所有时间均为北京时间。</p>
       </div>
     </dialog>
-    <div class="hq-patrol-hint" id="hqPatrolHint"><span><b>WASD</b> 移动</span><span>拖动环顾</span><span class="click-hint">点击员工查看</span></div>
 
-    <button type="button" id="hqHide" class="hq-hide" aria-pressed="false" title="切换沉浸模式 (H)">
-      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg>
-      <span>沉浸巡视</span>
-    </button>
+    <button type="button" id="hqRestore" class="hq-hide" title="显示菜单 (H)">显示菜单</button>
     <section class="hq-card" id="hqEmpCard" aria-live="polite">
       <button type="button" class="hq-close" id="hqCardClose" aria-label="关闭状态卡">×</button>
       <div class="hq-card-scroll" id="hqEmpCardBody"></div>

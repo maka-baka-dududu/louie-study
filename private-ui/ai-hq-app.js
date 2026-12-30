@@ -368,16 +368,19 @@
     hideUI.setAttribute('aria-pressed', String(on));
     hideUI.querySelector('span').textContent = on ? '显示菜单' : '沉浸巡视';
   }
+  document.getElementById('hqRestore').onclick = () => setImmersion(false);
   hideUI.addEventListener('click', () => setImmersion(hideUI.getAttribute('aria-pressed') !== 'true'));
   window.addEventListener('keydown', e => {
     if (board.open || currentMode !== 'patrol' || e.repeat || e.ctrlKey || e.metaKey || e.altKey ||
         e.target?.closest?.('input,textarea,[contenteditable]') || document.querySelector('#hqDrawer.is-open')) return;
-    if (e.code === 'KeyH') { togglePanel(teamButton, false); togglePanel(dispatchButton, false); hideUI.click(); }
+    if (e.code === 'KeyH') { togglePanel(teamButton, false); togglePanel(moreButton, false); togglePanel(dispatchButton, false); hideUI.click(); }
     if (e.key === 'Escape') setImmersion(false);
   });
 
   const roomButtons = document.querySelectorAll('[data-room]');
   let currentRoom = 'office';
+  const deskButton = document.getElementById('hqDesk');
+  deskButton.onclick = () => stageCtrl?.goToRoom('desk');
   function showRoom(room) {
     currentRoom = room;
     roomButtons.forEach(button => {
@@ -392,14 +395,25 @@
 
   // Keep drafts intact when users switch rooms or dismiss a tool.
   const teamButton = document.getElementById('hqTeam');
+  const moreButton = document.getElementById('hqMore');
+  const morePanel = document.getElementById('hqMorePanel');
+  morePanel.addEventListener('click', e => {
+    if (!e.target.closest('button')) return;
+    togglePanel(moreButton, false);
+    moreButton.focus({preventScroll:true});
+  }, true);
   const dispatchButton = document.getElementById('hqDispatch');
   function togglePanel(button, open) {
     const panel = document.getElementById(button.getAttribute('aria-controls'));
     panel.hidden = !open;
     button.setAttribute('aria-expanded', String(open));
-    if (open) panel.querySelector('input,button')?.focus({preventScroll:true});
+    if (open && button === moreButton) {
+      deskButton.hidden = currentMode !== 'patrol' || currentRoom !== 'ceo' ||
+        !!document.querySelector('#hqStage[data-seated], .hq-scene-actions [data-sit]');
+    }
+    if (open) panel.querySelector('input:not([hidden]),button:not([hidden])')?.focus({preventScroll:true});
   }
-  for (const button of [teamButton, dispatchButton]) {
+  for (const button of [teamButton, moreButton, dispatchButton]) {
     button.onclick = () => togglePanel(button, button.getAttribute('aria-expanded') !== 'true');
     document.addEventListener('click', e => {
       if (!button.contains(e.target) && !document.getElementById(button.getAttribute('aria-controls')).contains(e.target)) {
@@ -410,10 +424,10 @@
       if (e.key !== 'Escape' || button.getAttribute('aria-expanded') !== 'true') return;
       e.stopImmediatePropagation();
       togglePanel(button, false);
-      button.focus();
+      (button === dispatchButton ? moreButton : button).focus();
     }, true);
   }
-  document.getElementById('hqCancel').onclick = () => { togglePanel(dispatchButton, false); dispatchButton.focus(); };
+  document.getElementById('hqCancel').onclick = () => { togglePanel(dispatchButton, false); moreButton.focus(); };
   function renderTopBar() {
     hideUI.hidden = currentMode !== 'patrol';
     if (hideUI.hidden) setImmersion(false);
@@ -909,7 +923,7 @@
       return;
     }
     if (e.target.id === 'hqDrawerClose' || e.target.id === 'hqDrawer') {
-      document.getElementById('hqBtnDrawer')?.focus();
+      moreButton.focus();
       document.getElementById('hqDrawer')?.classList.remove('is-open');
       return;
     }
