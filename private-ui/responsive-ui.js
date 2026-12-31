@@ -295,23 +295,19 @@ dialog::backdrop{
   dialog[open]::backdrop{opacity:0}
 }
 
-/* Native View Transitions & Staggered Reveal */
-::view-transition-old(root){animation:dkVtOut .16s ease both}
-::view-transition-new(root){animation:dkVtIn .24s var(--dk-ease) both}
-@keyframes dkVtOut{from{opacity:1}to{opacity:0}}
-@keyframes dkVtIn{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+/* Subtle content-only reveal (never animate root/aside so sidebar stays rock-solid) */
 @keyframes dkPulse{0%,100%{box-shadow:0 0 0 4px var(--accent-soft)}50%{box-shadow:0 0 0 7px color-mix(in srgb,var(--accent-soft) 50%,transparent)}}
-@keyframes dkFadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
-.home-introduction{animation:dkFadeUp .42s var(--dk-ease) both}
-.home-gateway{animation:dkFadeUp .44s var(--dk-ease) both}
-.home-gateway:nth-child(2){animation-delay:60ms}
-.home-gateway:nth-child(3){animation-delay:120ms}
-.direction-grid>.project-card{animation:dkFadeUp .34s var(--dk-ease) both}
-.direction-grid>.project-card:nth-child(2){animation-delay:35ms}
-.direction-grid>.project-card:nth-child(3){animation-delay:70ms}
-.direction-grid>.project-card:nth-child(4){animation-delay:105ms}
-.direction-grid>.project-card:nth-child(5){animation-delay:140ms}
-.direction-grid>.project-card:nth-child(6){animation-delay:175ms}
+@keyframes dkFadeUp{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+.home-introduction{animation:dkFadeUp .36s var(--dk-ease) both}
+.home-gateway{animation:dkFadeUp .38s var(--dk-ease) both}
+.home-gateway:nth-child(2){animation-delay:50ms}
+.home-gateway:nth-child(3){animation-delay:100ms}
+.direction-grid>.project-card{animation:dkFadeUp .28s var(--dk-ease) both}
+.direction-grid>.project-card:nth-child(2){animation-delay:30ms}
+.direction-grid>.project-card:nth-child(3){animation-delay:60ms}
+.direction-grid>.project-card:nth-child(4){animation-delay:90ms}
+.direction-grid>.project-card:nth-child(5){animation-delay:120ms}
+.direction-grid>.project-card:nth-child(6){animation-delay:150ms}
 
 /* Scroll-Driven Subtle Lift for Below-the-Fold Cards (Progressive Enhancement) */
 @supports (animation-timeline:view()){
@@ -351,25 +347,6 @@ if(mainEl&&!document.querySelector('.dk-skip-link')){
   skip.href='#mainContent';
   skip.textContent='跳到正文内容';
   document.body.prepend(skip);
-}
-
-/* Progressive-enhancement View Transitions on lightweight page switches */
-const reducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
-const heavyPages=new Set(['aiHq','travelGlobe','travelPlan','travelJournal','algorithms','teacher']);
-if(typeof go==='function'&&typeof document.startViewTransition==='function'&&!window.__louieVtPatched){
-  window.__louieVtPatched=true;
-  const origGo=go;
-  go=function(target){
-    const current=typeof page==='string'?page:'';
-    if(reducedMotion()||window.LouiePrivatePage||heavyPages.has(target)||heavyPages.has(current)||target===current){
-      return origGo.apply(this,arguments);
-    }
-    try{
-      document.startViewTransition(()=>origGo.apply(this,arguments));
-    }catch{
-      return origGo.apply(this,arguments);
-    }
-  };
 }
 })();
 window.LouieResponsiveReady=true;
